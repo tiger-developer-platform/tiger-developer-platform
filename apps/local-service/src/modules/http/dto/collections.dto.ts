@@ -18,6 +18,8 @@ import {
 } from 'class-validator';
 
 const NAME_MAX = 200;
+/** Longest pre-request script. */
+const SCRIPT_MAX = 200_000;
 
 export class HttpCollectionNameDto {
   @IsString()
@@ -65,6 +67,11 @@ export class HttpImportItemDto {
   auth?: Record<string, unknown> | null;
 
   @IsOptional()
+  @IsString()
+  @MaxLength(SCRIPT_MAX)
+  script?: string;
+
+  @IsOptional()
   @IsArray()
   @ArrayMaxSize(5_000)
   @ValidateNested({ each: true })
@@ -94,6 +101,11 @@ export class ImportHttpCollectionDto {
   @IsOptional()
   @IsObject()
   auth?: Record<string, unknown> | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(SCRIPT_MAX)
+  script?: string;
 }
 
 export class UpdateHttpNodeDto {
@@ -111,6 +123,12 @@ export class UpdateHttpNodeDto {
   @IsOptional()
   @IsObject()
   auth?: Record<string, unknown> | null;
+
+  /** Folders only. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(SCRIPT_MAX)
+  script?: string;
 }
 
 export class MoveHttpNodeDto {
@@ -174,4 +192,10 @@ export class UpdateHttpCollectionSettingsDto {
   @IsOptional()
   @IsObject()
   auth!: Record<string, unknown> | null;
+
+  /** Omitted: unchanged. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(SCRIPT_MAX)
+  script?: string;
 }

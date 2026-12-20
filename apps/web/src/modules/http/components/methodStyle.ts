@@ -1,4 +1,5 @@
 import type { HttpMethod } from '@tiger-developer-platform/contracts';
+import type { ScriptLogLevel } from '../lib/script';
 
 /** Text color of each method (badges, the method picker, history). */
 export const METHOD_COLORS: Record<HttpMethod, string> = {
@@ -22,3 +23,12 @@ export function statusColor(status: number | null): string {
   if (status < 500) return 'text-amber-400';
   return 'text-red-400';
 }
+
+/** Text colors of script console lines. */
+export const LOG_COLORS: Record<ScriptLogLevel, string> = {
+  log: 'text-(--c-aab1bd)',
+  info: 'text-sky-300',
+  debug: 'text-(--c-858d9b)',
+  warn: 'text-amber-300',
+  error: 'text-red-300',
+};

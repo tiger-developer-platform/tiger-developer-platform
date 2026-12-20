@@ -20,6 +20,15 @@ import { useEnvironments } from './hooks/useEnvironments';
 import { useHttpHistory } from './lib/history';
 import { graphqlVariablesProblem, INTROSPECTION_QUERY, parseSchema } from './lib/graphql';
 import { runOrder, type RunItem } from './lib/runner';
+import {
+  applyScriptRequest,
+  hasChanges,
+  runScripts,
+  scriptRequestOf,
+  scriptVariables,
+  type ScriptSource,
+  type VariableChanges,
+} from './lib/script';
 import { extractValues, runTests, setVariables, type ExtractResult, type VariableScope } from './lib/tests';
 import type { ExportTarget } from './lib/transfer.ts';
 import { fileBase64, pickedFiles } from './lib/pickedFiles';
@@ -140,6 +149,50 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
     };
   };
 
+  /** Scripts run before a request: the collection's, its folders' (outermost first), then its own. */
+  const scriptsFor = (node: HttpCollectionNode | undefined, request: HttpRequestDraft): ScriptSource[] => {
+    const scripts: ScriptSource[] = [];
+    const collection = node ? tree?.collections.find((item) => item.id === node.collectionId) : undefined;
+    if (node && collection) {
+      if (collection.script.trim()) scripts.push({ source: `Collection "${collection.name}"`, code: collection.script });
+      const folders: HttpCollectionNode[] = [];
+      for (let folder = node.parentId ? nodesById.get(node.parentId) : undefined; folder; folder = folder.parentId ? nodesById.get(folder.parentId) : undefined) {
+        folders.unshift(folder);
+      }
+      for (const folder of folders) if (folder.script.trim()) scripts.push({ source: `Folder "${folder.name}"`, code: folder.script });
+    }
+    if (request.preRequestScript.trim()) scripts.push({ source: 'Request', code: request.preRequestScript });
+    return scripts;
+  };
+
+  /**
+   * Runs the scripts of a request with the given variables (collection and
+   * environment layers); the scopes a script may change follow the active
+   * environment and whether the request is in a collection.
+   */
+  const runScriptsFor = (
+    scripts: ScriptSource[],
+    request: HttpRequestDraft,
+    variables: Record<VariableScope, Variables>,
+    inCollection: boolean,
+    requestName: string,
+    iteration: number,
+    signal: AbortSignal,
+  ) =>
+    runScripts(
+      scripts,
+      {
+        variables,
+        locals: {},
+        request: scriptRequestOf(request),
+        scopes: { environment: environments.active !== null, collection: inCollection },
+        environmentName: environments.active?.name ?? null,
+        requestName,
+        iteration,
+      },
+      { send: (sent, abort) => httpApi.send(sent, abort), signal, insecure: request.options.insecure },
+    );
+
   /** Whose OAuth token a request uses: its own (saved or unsaved), or that of the folder or collection it inherits from. */
   const oauthOwnerFor = (tab: HttpTab): string | null => {
     if (tab.request.auth.type === 'inherit') return inheritedFor(tab)?.owner ?? null;
@@ -159,8 +212,8 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
   const saveSettings = async (target: SettingsTarget, settings: SettingsChange) =>
     (await change<unknown>(() =>
       target.kind === 'collection'
-        ? httpApi.updateCollectionSettings(target.collection.id, { variables: settings.variables ?? [], auth: settings.auth })
-        : httpApi.updateNode(target.folder.id, { auth: settings.auth }),
+        ? httpApi.updateCollectionSettings(target.collection.id, { variables: settings.variables ?? [], auth: settings.auth, script: settings.script })
+        : httpApi.updateNode(target.folder.id, { auth: settings.auth, script: settings.script }),
     )) !== null;
 
   // Linked tabs follow the collections: renamed requests rename the tab, deleted ones unlink it.
@@ -206,10 +259,15 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
    * Saves extracted values into the active environment or the request's
    * collection. Results that could not be saved get a message.
    */
-  const saveExtracted = async (collectionId: string | null, results: ExtractResult[]): Promise<ExtractResult[]> => {
+  const saveExtracted = async (
+    collectionId: string | null,
+    results: ExtractResult[],
+    /** Changes the pre-request scripts already saved: kept, since the lists here predate them. */
+    prior: VariableChanges = { environment: {}, collection: {} },
+  ): Promise<ExtractResult[]> => {
     const environment = environments.active;
     const collection = collectionId ? tree?.collections.find((item) => item.id === collectionId) : undefined;
-    const values: Record<VariableScope, Record<string, string>> = { environment: {}, collection: {} };
+    const values: VariableChanges = { environment: { ...prior.environment }, collection: { ...prior.collection } };
     const checked = results.map((result) => {
       if (result.value === null) return result;
       if (result.scope === 'environment' && !environment) return { ...result, message: 'Not saved: no environment is selected.' };
@@ -255,22 +313,50 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
     inFlight.set(id, controller);
     update(id, { sending: true, error: null });
     const request = standalone(tab);
+    const node = tab.saved ? nodesById.get(tab.saved.nodeId) : undefined;
+    const collection = node ? tree?.collections.find((item) => item.id === node.collectionId) : undefined;
     try {
+      // Pre-request scripts may change the request and the variables it is filled in with.
+      let sent = request;
+      let variables = variablesFor(tab);
+      let scriptChanges: VariableChanges = { environment: {}, collection: {} };
+      const scripts = scriptsFor(node, tab.request);
+      if (scripts.length) {
+        const outcome = await runScriptsFor(
+          scripts,
+          request,
+          { environment: { ...environments.variables }, collection: collection ? variablesOf(collection) : {} },
+          Boolean(collection),
+          tab.saved?.name || tab.title || urlLabel(request.url),
+          1,
+          controller.signal,
+        );
+        update(id, { scriptLogs: outcome.logs });
+        if (hasChanges(outcome.changes)) await saveExtracted(collection?.id ?? null, [], outcome.changes);
+        if (controller.signal.aborted) throw new Error('Cancelled.');
+        if (outcome.error) {
+          update(id, { sending: false, response: null, testResults: null, extractResults: null, error: `Pre-request script failed: ${outcome.error}` });
+          return;
+        }
+        scriptChanges = outcome.changes;
+        sent = applyScriptRequest(request, outcome.state.request);
+        variables = scriptVariables(outcome.state);
+      } else {
+        update(id, { scriptLogs: null });
+      }
+      if (!sent.url.trim()) throw new Error('The pre-request script left the request without an address.');
       // Files chosen in the browser are sent as base64; the desktop app sends their paths.
       const contents: Record<string, string> = {};
-      for (const row of filesInMemory(request)) {
+      for (const row of filesInMemory(sent)) {
         const file = pickedFiles.get(row.id);
         if (!file) throw new Error(`Choose the file for "${row.name}" again: files chosen in the browser are not kept after a reload.`);
         contents[row.id] = await fileBase64(file);
       }
-      const response = await httpApi.send(
-        toSendRequest(request, variablesFor(tab), null, contents, oauthOwnerFor(tab)),
-        controller.signal,
-      );
-      const variables = variablesFor(tab);
+      const response = await httpApi.send(toSendRequest(sent, variables, null, contents, oauthOwnerFor(tab)), controller.signal);
       const testResults = runTests(request.tests, response, (text) => resolveVariables(text, variables));
-      const collectionId = tab.saved ? (nodesById.get(tab.saved.nodeId)?.collectionId ?? null) : null;
-      const extractResults = request.extracts.length ? await saveExtracted(collectionId, extractValues(request.extracts, response)) : [];
+      const extractResults = request.extracts.length
+        ? await saveExtracted(collection?.id ?? null, extractValues(request.extracts, response), scriptChanges)
+        : [];
       update(id, {
         sending: false,
         response,
@@ -392,6 +478,7 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
             items: collection.items,
             variables: collection.variables.map((variable) => ({ id: newId(), ...variable })),
             auth: collection.auth as unknown as Record<string, unknown> | null,
+            script: collection.script,
           }),
         );
         if (!imported) return false;
@@ -411,6 +498,7 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
         items: parsed.items,
         variables,
         auth: parsed.auth as unknown as Record<string, unknown> | null,
+        script: parsed.script,
       }),
     );
     if (!imported) return false;
@@ -668,6 +756,12 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
               collectionVariables={variablesOf(collection)}
               environmentVariables={environments.variables}
               prepare={prepareRun}
+              preRequest={(item, variables, iteration, signal) => {
+                const scripts = scriptsFor(item.node, item.request);
+                return scripts.length
+                  ? runScriptsFor(scripts, item.request, variables, true, item.node.name, iteration, signal)
+                  : Promise.resolve(null);
+              }}
               send={(request, signal) => httpApi.send(request, signal)}
               saveVariables={async (values) => {
                 if (environment && Object.keys(values.environment).length) {

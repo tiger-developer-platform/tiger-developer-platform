@@ -379,7 +379,8 @@ async function stopLocalService() {
 
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
-  "script-src 'self'",
+  // WebAssembly compiles only: the HTTP client's pre-request scripts run in a QuickJS sandbox.
+  "script-src 'self' 'wasm-unsafe-eval'",
   // CodeMirror injects styles at runtime.
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",

@@ -389,4 +389,12 @@ export const migrations: Migration[] = [
       );
     `,
   },
+  {
+    version: 15,
+    description: 'HTTP client pre-request scripts of collections and folders',
+    up: `
+      ALTER TABLE http_collections ADD COLUMN script TEXT NOT NULL DEFAULT '';
+      ALTER TABLE http_nodes ADD COLUMN script TEXT NOT NULL DEFAULT '';
+    `,
+  },
 ];

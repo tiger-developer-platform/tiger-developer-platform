@@ -191,16 +191,18 @@ describe('Postman test scripts', () => {
     assert.deepEqual(saved, { 'env.token': 'abc.def', 'col.ids': '[{"id":1},{"id":2}]' });
   });
 
-  it('are read back on import, other scripts are reported', () => {
+  it('are read back on import with the pre-request script; other test scripts are reported', () => {
     const exec = toPostmanTestScript(rows, extracts);
     const back = readPostmanEvents([
       { listen: 'test', script: { exec } },
-      { listen: 'prerequest', script: { exec: ['console.log(1)'] } },
+      { listen: 'prerequest', script: { exec: ['console.log(1);', 'pm.environment.set("a", 2);'] } },
     ]);
     assert.deepEqual(back.tests, rows);
     assert.deepEqual(back.extracts, extracts);
-    assert.equal(back.otherScripts, true);
-    assert.deepEqual(readPostmanEvents([{ listen: 'test', script: { exec: [''] } }]), { tests: [], extracts: [], otherScripts: false });
+    assert.equal(back.preRequest, 'console.log(1);\npm.environment.set("a", 2);');
+    assert.equal(back.otherScripts, false);
+    assert.equal(readPostmanEvents([{ listen: 'test', script: { exec: ['pm.test("x", () => {});'] } }]).otherScripts, true);
+    assert.deepEqual(readPostmanEvents([{ listen: 'test', script: { exec: [''] } }]), { preRequest: '', tests: [], extracts: [], otherScripts: false });
     assert.deepEqual(toPostmanTestScript([], []), []);
   });
 });

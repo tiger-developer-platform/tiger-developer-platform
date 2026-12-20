@@ -22,6 +22,7 @@ interface CollectionRow {
   name: string;
   variables_json: string;
   auth_json: string | null;
+  script: string;
   position: number;
   created_at: string;
   updated_at: string;
@@ -35,6 +36,7 @@ interface NodeRow {
   name: string;
   request_json: string | null;
   auth_json: string | null;
+  script: string;
   position: number;
   updated_at: string;
 }
@@ -102,6 +104,7 @@ export class HttpCollectionsService {
       name: row.name,
       request,
       auth: row.kind === 'folder' ? this.authSecrets.load(owner, parseRequest(row.auth_json)) : null,
+      script: row.kind === 'folder' ? (row.script ?? '') : '',
       position: row.position,
       updatedAt: row.updated_at,
     };
@@ -168,6 +171,7 @@ export class HttpCollectionsService {
       name: row.name,
       variables: this.secrets.load(secretOwner(row.id), storedVariables(row.variables_json)),
       auth: this.authSecrets.load(collectionAuthOwner(row.id), parseRequest(row.auth_json)),
+      script: row.script ?? '',
       position: row.position,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
@@ -219,15 +223,15 @@ export class HttpCollectionsService {
     return this.toCollection(this.collectionRow(id));
   }
 
-  /** Replaces the collection's variables (secrets to the credential store) and auth. */
+  /** Replaces the collection's variables (secrets to the credential store), auth and (when given) pre-request script. */
   updateCollectionSettings(id: string, payload: UpdateHttpCollectionSettingsPayload): HttpCollection {
     const row = this.collectionRow(id);
     const stored = this.secrets.save(secretOwner(id), payload.variables, storedVariables(row.variables_json));
     this.db
       .prepare(
-        'UPDATE http_collections SET variables_json = ?, auth_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+        'UPDATE http_collections SET variables_json = ?, auth_json = ?, script = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
       )
-      .run(JSON.stringify(stored), authJson(this.authSecrets.save(payload.auth)), id);
+      .run(JSON.stringify(stored), authJson(this.authSecrets.save(payload.auth)), payload.script ?? row.script ?? '', id);
     return this.toCollection(this.collectionRow(id));
   }
 
@@ -257,8 +261,8 @@ export class HttpCollectionsService {
     if (count > IMPORT_LIMIT) throw new BadRequestException(`A collection can import at most ${IMPORT_LIMIT} items.`);
 
     const insert = this.db.prepare(
-      `INSERT INTO http_nodes (id, collection_id, parent_id, kind, name, request_json, auth_json, position)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO http_nodes (id, collection_id, parent_id, kind, name, request_json, auth_json, script, position)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     const created = this.db.transaction(() => {
       const collection = this.createCollection(payload.name);
@@ -267,6 +271,7 @@ export class HttpCollectionsService {
           .prepare('UPDATE http_collections SET auth_json = ? WHERE id = ?')
           .run(authJson(this.authSecrets.save(payload.auth)), collection.id);
       }
+      if (payload.script) this.db.prepare('UPDATE http_collections SET script = ? WHERE id = ?').run(payload.script, collection.id);
       const add = (items: HttpImportItem[], parentId: string | null) =>
         items.forEach((item, position) => {
           const id = randomUUID();
@@ -278,6 +283,7 @@ export class HttpCollectionsService {
             item.name.trim(),
             item.kind === 'request' ? this.storedRequest(item.request) : null,
             item.kind === 'folder' ? authJson(this.authSecrets.save(item.auth)) : null,
+            item.kind === 'folder' ? (item.script ?? '') : '',
             position,
           );
           if (item.kind === 'folder') add(item.children ?? [], id);
@@ -287,7 +293,7 @@ export class HttpCollectionsService {
     })();
     // Secret variables go to the credential store once the rows exist.
     return payload.variables?.length
-      ? this.updateCollectionSettings(created.id, { variables: payload.variables, auth: payload.auth ?? null })
+      ? this.updateCollectionSettings(created.id, { variables: payload.variables, auth: payload.auth ?? null, script: payload.script ?? '' })
       : this.toCollection(this.collectionRow(created.id));
   }
 
@@ -356,12 +362,16 @@ export class HttpCollectionsService {
     if (payload.auth !== undefined && row.kind !== 'folder') {
       throw new BadRequestException('Only folders have their own auth; requests keep theirs in the request.');
     }
+    if (payload.script !== undefined && row.kind !== 'folder') {
+      throw new BadRequestException('Only folders have their own script; requests keep theirs in the request.');
+    }
     this.db
       .prepare(
         `UPDATE http_nodes
          SET name = COALESCE(?, name),
              request_json = COALESCE(?, request_json),
              auth_json = CASE WHEN ? THEN ? ELSE auth_json END,
+             script = COALESCE(?, script),
              updated_at = CURRENT_TIMESTAMP
          WHERE id = ?`,
       )
@@ -370,6 +380,7 @@ export class HttpCollectionsService {
         payload.request ? this.storedRequest(payload.request) : null,
         payload.auth !== undefined ? 1 : 0,
         payload.auth !== undefined ? authJson(this.authSecrets.save(payload.auth)) : null,
+        payload.script ?? null,
         id,
       );
     return this.toNode(this.nodeRow(id));
@@ -425,12 +436,12 @@ export class HttpCollectionsService {
   duplicateNode(id: string): HttpCollectionNode {
     const row = this.nodeRow(id);
     const insert = this.db.prepare(
-      `INSERT INTO http_nodes (id, collection_id, parent_id, kind, name, request_json, auth_json, position)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO http_nodes (id, collection_id, parent_id, kind, name, request_json, auth_json, script, position)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     const copy = (source: NodeRow, parentId: string | null, name: string, position: number): string => {
       const newId = randomUUID();
-      insert.run(newId, source.collection_id, parentId, source.kind, name, source.request_json, source.auth_json, position);
+      insert.run(newId, source.collection_id, parentId, source.kind, name, source.request_json, source.auth_json, source.script ?? '', position);
       const children = this.db
         .prepare('SELECT * FROM http_nodes WHERE parent_id = ? ORDER BY position, created_at')
         .all(source.id) as NodeRow[];

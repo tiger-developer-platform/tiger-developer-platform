@@ -1,6 +1,6 @@
 import type { HttpCollection, HttpCollectionNode, HttpEnvironment, HttpEnvironmentVariable } from '@tiger-developer-platform/contracts';
 
-import { toPostmanTestScript } from './postman-tests.ts';
+import { toPostmanPreRequestEvent, toPostmanTestScript } from './postman-tests.ts';
 import { createAuth, createRequest, withoutSecrets, type KeyValue, type RequestAuth } from './request.ts';
 
 const SCHEMA = 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json';
@@ -163,7 +163,12 @@ export function exportPostmanCollection(
       .map((node) => {
         if (node.kind === 'folder') {
           const auth = node.auth ? toPostmanAuth(createAuth(node.auth), options.includeSecrets) : null;
-          return { name: node.name, item: children(node.id), ...(auth ? { auth } : {}) };
+          return {
+            name: node.name,
+            item: children(node.id),
+            ...(auth ? { auth } : {}),
+            ...(node.script.trim() ? { event: [toPostmanPreRequestEvent(node.script)] } : {}),
+          };
         }
         const draft = createRequest(node.request);
         if (draft.options.timeoutSeconds !== 30) warnings.add('Request timeouts are not part of the Postman format and were left out.');
@@ -178,10 +183,15 @@ export function exportPostmanCollection(
           ...(draft.options.insecure ? { strictSSL: false } : {}),
         };
         const script = toPostmanTestScript(draft.tests, draft.extracts);
+        if (/pm\.crypto\./.test(draft.preRequestScript)) warnings.add('Postman has no pm.crypto; scripts that use it need CryptoJS there.');
+        const events = [
+          ...(draft.preRequestScript.trim() ? [toPostmanPreRequestEvent(draft.preRequestScript)] : []),
+          ...(script.length ? [{ listen: 'test', script: { type: 'text/javascript', exec: script } }] : []),
+        ];
         return {
           name: node.name,
           request: toPostmanRequest(node.request, node.name, options, warnings),
-          ...(script.length ? { event: [{ listen: 'test', script: { type: 'text/javascript', exec: script } }] } : {}),
+          ...(events.length ? { event: events } : {}),
           ...(Object.keys(behavior).length ? { protocolProfileBehavior: behavior } : {}),
           response: [],
         };
@@ -192,6 +202,7 @@ export function exportPostmanCollection(
     info: { name: collection.name, schema: SCHEMA },
     item: children(null),
     ...(auth ? { auth } : {}),
+    ...(collection.script.trim() ? { event: [toPostmanPreRequestEvent(collection.script)] } : {}),
     variable: collection.variables.map((variable) => ({
       ...toPostmanVariable(variable, options.includeSecrets),
       ...(variable.enabled ? {} : { disabled: true }),

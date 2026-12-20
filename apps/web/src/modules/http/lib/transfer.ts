@@ -62,6 +62,8 @@ export interface HttpFileItem {
   request?: HttpRequestDraft;
   /** Folders only; null: the auth of the folder or collection above. */
   auth?: RequestAuth | null;
+  /** Folders only: pre-request script (requests keep theirs in the request). */
+  script?: string;
   /** Folders only. */
   items?: HttpFileItem[];
 }
@@ -71,6 +73,8 @@ export interface HttpFileCollection {
   variables: HttpFileVariable[];
   /** Auth of the requests that inherit it; null: none. */
   auth: RequestAuth | null;
+  /** Pre-request script run before each request. */
+  script?: string;
   items: HttpFileItem[];
 }
 
@@ -91,7 +95,11 @@ export interface HttpFile {
 
 const safeFileName = (name: string) => name.replace(/[\\/:*?"<>|\r\n]+/g, '_').trim() || 'export';
 
-/** A folder exported on its own: a collection named after it, holding its contents and the auth they inherit. */
+/**
+ * A folder exported on its own: a collection named after it, holding its
+ * contents, the auth they inherit and the scripts that run before them (the
+ * collection's and the folders' above it, in order, then its own).
+ */
 export function folderAsCollection(
   collection: HttpCollection,
   folder: HttpCollectionNode,
@@ -105,6 +113,11 @@ export function folderAsCollection(
       break;
     }
   }
+  const scripts: string[] = [];
+  for (let current: HttpCollectionNode | undefined = folder; current; current = current.parentId ? byId.get(current.parentId) : undefined) {
+    if (current.script.trim()) scripts.unshift(`// Folder "${current.name}"\n${current.script.trim()}`);
+  }
+  if (collection.script.trim()) scripts.unshift(`// Collection "${collection.name}"\n${collection.script.trim()}`);
   const inside = new Set([folder.id]);
   // Nodes are flat: repeat until no new descendant turns up.
   for (let grew = true; grew; ) {
@@ -117,7 +130,13 @@ export function folderAsCollection(
     }
   }
   return {
-    collection: { ...collection, name: folder.name, auth: auth ?? collection.auth },
+    collection: {
+      ...collection,
+      name: folder.name,
+      auth: auth ?? collection.auth,
+      // One script needs no label.
+      script: scripts.length === 1 && folder.script.trim() && !collection.script.trim() ? folder.script : scripts.join('\n\n'),
+    },
     nodes: nodes
       .filter((node) => node.id !== folder.id && inside.has(node.id))
       .map((node) => (node.parentId === folder.id ? { ...node, parentId: null } : node)),
@@ -149,7 +168,13 @@ function fileCollection(
       .sort((a, b) => a.position - b.position)
       .map((node): HttpFileItem => {
         if (node.kind === 'folder') {
-          return { kind: 'folder', name: node.name, auth: fileAuth(node.auth, options.includeSecrets), items: items(node.id) };
+          return {
+            kind: 'folder',
+            name: node.name,
+            auth: fileAuth(node.auth, options.includeSecrets),
+            ...(node.script.trim() ? { script: node.script } : {}),
+            items: items(node.id),
+          };
         }
         const request = createRequest(node.request);
         if (!options.includeSecrets) request.auth = withoutSecrets(request.auth);
@@ -162,6 +187,7 @@ function fileCollection(
     name: collection.name,
     variables: collection.variables.map((variable) => fileVariable(variable, options.includeSecrets)),
     auth: fileAuth(collection.auth, options.includeSecrets),
+    ...(collection.script.trim() ? { script: collection.script } : {}),
     items: items(null),
   };
 }
@@ -240,6 +266,7 @@ export interface NativeImportCollection {
   items: HttpImportItem[];
   variables: ImportedVariable[];
   auth: RequestAuth | null;
+  script: string;
 }
 
 export interface NativeImport {
@@ -280,22 +307,27 @@ export function parseNative(data: unknown): NativeImport {
   }
   let requests = 0;
   let folders = 0;
+  let scripts = 0;
   const items = (value: unknown): HttpImportItem[] =>
     list(value)
       .filter(isObject)
       .map((item): HttpImportItem => {
         if (item.kind === 'folder') {
           folders += 1;
+          if (text(item.script).trim()) scripts += 1;
           return {
             kind: 'folder',
             name: text(item.name, 'Folder'),
             auth: isObject(item.auth) ? (createAuth(item.auth) as unknown as Json) : null,
+            script: text(item.script),
             children: items(item.items),
           };
         }
         requests += 1;
         // Normalized like a saved request: unknown fields go, missing ones get their defaults.
-        return { kind: 'request', name: text(item.name, 'Request'), request: createRequest(item.request) as unknown as Json };
+        const request = createRequest(item.request);
+        if (request.preRequestScript.trim()) scripts += 1;
+        return { kind: 'request', name: text(item.name, 'Request'), request: request as unknown as Json };
       });
 
   const collections = list(file.collections)
@@ -305,13 +337,20 @@ export function parseNative(data: unknown): NativeImport {
       items: items(collection.items),
       variables: readVariables(collection.variables),
       auth: isObject(collection.auth) ? createAuth(collection.auth) : null,
+      script: text(collection.script),
     }));
   const environments = list(file.environments)
     .filter(isObject)
     .map((environment) => ({ name: text(environment.name, 'Imported environment'), variables: readVariables(environment.variables) }));
   if (collections.length === 0 && environments.length === 0) throw new Error('The file holds no collections or environments.');
 
+  scripts += collections.filter((collection) => collection.script.trim()).length;
   const warnings: string[] = [];
+  if (scripts) {
+    warnings.push(
+      `${scripts === 1 ? 'A pre-request script is' : `${scripts} pre-request scripts are`} in this file. Scripts run when the requests are sent and can send your variables elsewhere: read them first if you do not know where the file comes from.`,
+    );
+  }
   if (file.secretsIncluded !== true) {
     warnings.push('Secrets (passwords, tokens, keys and secret variables) were left out of this file; enter them again where needed.');
   }

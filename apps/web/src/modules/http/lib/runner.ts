@@ -1,6 +1,7 @@
 import type { HttpCollectionNode, HttpMethod, HttpSendRequest, HttpSendResponse } from '@tiger-developer-platform/contracts';
 
 import { createRequest, resolveVariables, type HttpRequestDraft, type Variables } from './request.ts';
+import { applyScriptRequest, type ScriptLog, type ScriptOutcome, type VariableChanges } from './script.ts';
 import { extractValues, runTests, type ExtractResult, type TestResult, type VariableScope } from './tests.ts';
 
 /** A request to run, in collection order. */
@@ -26,6 +27,8 @@ export interface RunStep {
   error: string | null;
   tests: TestResult[];
   extracts: ExtractResult[];
+  /** What the pre-request scripts wrote to the console. */
+  logs: ScriptLog[];
 }
 
 export interface RunOptions {
@@ -45,8 +48,13 @@ export interface RunDependencies {
   prepare: (item: RunItem, variables: Variables) => HttpSendRequest | Promise<HttpSendRequest>;
   send: (request: HttpSendRequest, signal: AbortSignal) => Promise<HttpSendResponse>;
   onStep: (step: RunStep) => void;
-  /** Values saved by a request, by scope, all of the run so far (for saving them). */
-  onVariables?: (values: Record<VariableScope, Record<string, string>>) => void | Promise<void>;
+  /**
+   * Runs the item's pre-request scripts with the run's variables so far
+   * (null when it has none).
+   */
+  preRequest?: (item: RunItem, variables: Record<VariableScope, Variables>, iteration: number, signal: AbortSignal) => Promise<ScriptOutcome | null>;
+  /** Values set (null: removed) by scripts and saves, by scope, all of the run so far (for saving them). */
+  onVariables?: (values: VariableChanges) => void | Promise<void>;
   /** Waits; replaceable in tests. */
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
 }
@@ -106,7 +114,17 @@ export async function runCollection(items: RunItem[], options: RunOptions, deps:
     collection: { ...deps.collectionVariables },
     environment: { ...deps.environmentVariables },
   };
-  const saved: Record<VariableScope, Record<string, string>> = { collection: {}, environment: {} };
+  const saved: VariableChanges = { collection: {}, environment: {} };
+  const keep = (scope: VariableScope, values: Record<string, string | null>) => {
+    if (!Object.keys(values).length) return false;
+    for (const [name, value] of Object.entries(values)) {
+      if (value === null) delete layers[scope][name];
+      else layers[scope][name] = value;
+      saved[scope][name] = value;
+    }
+    return true;
+  };
+  const report = () => deps.onVariables?.({ collection: { ...saved.collection }, environment: { ...saved.environment } });
   const sleep = deps.sleep ?? defaultSleep;
   const summary: RunSummary = { requests: 0, failedRequests: 0, checks: 0, failedChecks: 0, stopped: false, totalMs: 0 };
 
@@ -121,8 +139,6 @@ export async function runCollection(items: RunItem[], options: RunOptions, deps:
         summary.stopped = true;
         break run;
       }
-      // The environment wins over the collection, as when sending one request.
-      const variables = { ...layers.collection, ...layers.environment };
       const step: RunStep = {
         key: `${iteration}-${index}-${item.node.id}`,
         nodeId: item.node.id,
@@ -135,22 +151,38 @@ export async function runCollection(items: RunItem[], options: RunOptions, deps:
         error: null,
         tests: [],
         extracts: [],
+        logs: [],
       };
       try {
-        if (!item.request.url.trim()) throw new Error('The request has no URL.');
-        const response = await deps.send(await deps.prepare(item, variables), options.signal);
+        let request = item.request;
+        let locals: Variables = {};
+        const scripted = deps.preRequest
+          ? await deps.preRequest(item, { collection: { ...layers.collection }, environment: { ...layers.environment } }, iteration, options.signal)
+          : null;
+        if (scripted) {
+          step.logs = scripted.logs;
+          const setCollection = keep('collection', scripted.changes.collection);
+          const setEnvironment = keep('environment', scripted.changes.environment);
+          if (setCollection || setEnvironment) await report();
+          if (options.signal.aborted) throw new Error('Cancelled.');
+          if (scripted.error) throw new Error(`Pre-request script failed: ${scripted.error}`);
+          request = applyScriptRequest(item.request, scripted.state.request);
+          locals = scripted.state.locals;
+          step.method = request.method;
+        }
+        if (!request.url.trim()) throw new Error('The request has no URL.');
+        // The environment wins over the collection, as when sending one request; pm.variables win over both.
+        const variables = { ...layers.collection, ...layers.environment, ...locals };
+        const response = await deps.send(await deps.prepare({ ...item, request }, variables), options.signal);
         step.status = response.status;
         step.totalMs = response.totalMs;
-        step.tests = runTests(item.request.tests, response, (text) => resolveVariables(text, variables));
-        step.extracts = extractValues(item.request.extracts, response);
-        let changed = false;
-        for (const extract of step.extracts) {
-          if (extract.value === null) continue;
-          layers[extract.scope][extract.variable] = extract.value;
-          saved[extract.scope][extract.variable] = extract.value;
-          changed = true;
-        }
-        if (changed) await deps.onVariables?.({ collection: { ...saved.collection }, environment: { ...saved.environment } });
+        step.tests = runTests(request.tests, response, (text) => resolveVariables(text, variables));
+        step.extracts = extractValues(request.extracts, response);
+        const values: Record<VariableScope, Record<string, string>> = { collection: {}, environment: {} };
+        for (const extract of step.extracts) if (extract.value !== null) values[extract.scope][extract.variable] = extract.value;
+        const setCollection = keep('collection', values.collection);
+        const setEnvironment = keep('environment', values.environment);
+        if (setCollection || setEnvironment) await report();
       } catch (error) {
         if (options.signal.aborted) {
           summary.stopped = true;

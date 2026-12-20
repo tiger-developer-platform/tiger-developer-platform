@@ -5,8 +5,10 @@ import CodeEditor from '../../../core/components/CodeEditor';
 import { AlertTriangle, Check, Copy, Download, Loader2, Send, X } from '../../../core/icons';
 import { formatShortcut } from '../../../core/lib/menu';
 import { formatBytes, formatDuration, prettyBody } from '../lib/request';
+import type { ScriptLog } from '../lib/script';
 import type { ExtractResult, TestResult } from '../lib/tests';
 import { statusColor } from './methodStyle';
+import ScriptConsole from './ScriptConsole';
 import SubTabs from './SubTabs';
 
 interface ResponsePanelProps {
@@ -14,12 +16,14 @@ interface ResponsePanelProps {
   /** Results of the request's checks and variable saves (null: it has none). */
   testResults?: TestResult[] | null;
   extractResults?: ExtractResult[] | null;
+  /** What the pre-request scripts logged (null: no scripts ran). */
+  scriptLogs?: ScriptLog[] | null;
   error: string | null;
   sending: boolean;
   onCancel: () => void;
 }
 
-type View = 'body' | 'headers' | 'tests';
+type View = 'body' | 'headers' | 'tests' | 'console';
 
 const smallButtonClass =
   'flex items-center gap-1.5 rounded px-2 py-1 text-[11px] text-(--c-9ca3af) hover:bg-(--c-252a34) hover:text-white';
@@ -46,7 +50,7 @@ function saveBody(response: HttpSendResponse) {
 }
 
 /** Response of the last send: status line, body (pretty or raw) and headers. */
-export default function ResponsePanel({ response, testResults, extractResults, error, sending, onCancel }: ResponsePanelProps) {
+export default function ResponsePanel({ response, testResults, extractResults, scriptLogs, error, sending, onCancel }: ResponsePanelProps) {
   const [view, setView] = useState<View>('body');
   const [raw, setRaw] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -65,11 +69,20 @@ export default function ResponsePanel({ response, testResults, extractResults, e
   }
 
   if (error) {
+    const logs = scriptLogs ?? [];
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
-        <AlertTriangle size={20} className="text-red-400" />
-        <p className="text-sm font-medium text-(--c-e5e7eb)">Could not send the request</p>
-        <p className="max-w-[520px] break-words font-mono text-xs text-red-300">{error}</p>
+      <div className="flex h-full min-h-0 flex-col">
+        <div className={`flex flex-col items-center justify-center gap-2 px-6 text-center ${logs.length ? 'shrink-0 py-6' : 'flex-1'}`}>
+          <AlertTriangle size={20} className="text-red-400" />
+          <p className="text-sm font-medium text-(--c-e5e7eb)">Could not send the request</p>
+          <p className="max-w-[520px] whitespace-pre-wrap break-words font-mono text-xs text-red-300">{error}</p>
+        </div>
+        {logs.length > 0 && (
+          <div className="min-h-0 flex-1 overflow-auto border-t border-(--c-252a33)">
+            <p className="px-3 pt-2 text-[10.5px] font-semibold uppercase tracking-wide text-(--c-626b7a)">Console</p>
+            <ScriptConsole logs={logs} />
+          </div>
+        )}
       </div>
     );
   }
@@ -91,7 +104,8 @@ export default function ResponsePanel({ response, testResults, extractResults, e
   const extracts = extractResults ?? [];
   const hasTests = tests.length > 0 || extracts.length > 0;
   const passed = tests.filter((result) => result.passed).length;
-  const shownView = view === 'tests' && !hasTests ? 'body' : view;
+  const logs = scriptLogs ?? [];
+  const shownView = (view === 'tests' && !hasTests) || (view === 'console' && !logs.length) ? 'body' : view;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -103,6 +117,7 @@ export default function ResponsePanel({ response, testResults, extractResults, e
           { id: 'body', label: 'Body' },
           { id: 'headers', label: 'Headers', badge: response.headers.length },
           ...(hasTests ? [{ id: 'tests' as const, label: 'Tests', badge: tests.length ? `${passed}/${tests.length}` : null }] : []),
+          ...(logs.length ? [{ id: 'console' as const, label: 'Console', badge: logs.length }] : []),
         ]}
         actions={
           <div className="flex items-center gap-3 text-[11px]">
@@ -135,7 +150,11 @@ export default function ResponsePanel({ response, testResults, extractResults, e
         </p>
       )}
 
-      {shownView === 'tests' ? (
+      {shownView === 'console' ? (
+        <div className="min-h-0 flex-1 overflow-auto">
+          <ScriptConsole logs={logs} />
+        </div>
+      ) : shownView === 'tests' ? (
         <div className="min-h-0 flex-1 overflow-auto p-2">
           {tests.length > 0 && (
             <ul aria-label="Check results" className="space-y-0.5">

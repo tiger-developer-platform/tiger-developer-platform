@@ -343,16 +343,25 @@ export function extractValues(rows: ExtractRow[], response: HttpSendResponse): E
     });
 }
 
-/** The variables with `values` set: existing rows keep their place and secret flag (and are enabled), new ones are added. */
-export function setVariables(variables: HttpEnvironmentVariable[], values: Record<string, string>): HttpEnvironmentVariable[] {
+/**
+ * The variables with `values` set: existing rows keep their place and secret
+ * flag (and are enabled), new ones are added; a null value removes the
+ * variable (every row of that name).
+ */
+export function setVariables(variables: HttpEnvironmentVariable[], values: Record<string, string | null>): HttpEnvironmentVariable[] {
   const pending = new Map(Object.entries(values));
-  const next = variables.map((variable) => {
+  const next: HttpEnvironmentVariable[] = [];
+  for (const variable of variables) {
     const name = variable.name.trim();
-    if (!pending.has(name)) return variable;
-    const value = pending.get(name)!;
+    if (!pending.has(name)) {
+      next.push(variable);
+      continue;
+    }
+    const value = pending.get(name);
+    if (value === null) continue;
     pending.delete(name);
-    return { ...variable, value, enabled: true };
-  });
-  for (const [name, value] of pending) next.push({ id: newId(), name, value, enabled: true, secret: false });
+    next.push({ ...variable, value: value!, enabled: true });
+  }
+  for (const [name, value] of pending) if (value !== null) next.push({ id: newId(), name, value, enabled: true, secret: false });
   return next;
 }

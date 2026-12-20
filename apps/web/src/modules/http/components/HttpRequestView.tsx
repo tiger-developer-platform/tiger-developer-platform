@@ -32,6 +32,7 @@ import KeyValueEditor from './KeyValueEditor';
 import MultipartEditor from './MultipartEditor';
 import { METHOD_COLORS } from './methodStyle';
 import ResponsePanel from './ResponsePanel';
+import ScriptEditor from './ScriptEditor';
 import SubTabs from './SubTabs';
 import TestsEditor from './TestsEditor';
 
@@ -68,7 +69,7 @@ interface HttpRequestViewProps {
   onManageCertificates: () => void;
 }
 
-type Section = 'params' | 'headers' | 'body' | 'auth' | 'tests' | 'settings';
+type Section = 'params' | 'headers' | 'body' | 'auth' | 'script' | 'tests' | 'settings';
 
 const DEFAULT_SPLIT = 0.45;
 const enabledCount = (rows: Array<{ enabled: boolean; name: string }>) =>
@@ -263,6 +264,7 @@ export default function HttpRequestView({
               { id: 'headers', label: 'Headers', badge: enabledCount(request.headers) },
               { id: 'body', label: 'Body', badge: canHaveBody && request.bodyMode !== 'none' ? '•' : null },
               { id: 'auth', label: 'Auth', badge: request.auth.type !== 'none' ? '•' : null },
+              { id: 'script', label: 'Script', badge: request.preRequestScript.trim() ? '•' : null },
               {
                 id: 'tests',
                 label: 'Tests',
@@ -382,6 +384,15 @@ export default function HttpRequestView({
               </div>
             )}
 
+            {section === 'script' && (
+              <ScriptEditor
+                value={request.preRequestScript}
+                onChange={(preRequestScript) => update({ preRequestScript })}
+                runs={tab.saved ? "before this request (after the collection's and folders' scripts)" : 'before this request'}
+                onRun={onSend}
+              />
+            )}
+
             {section === 'tests' && (
               <TestsEditor
                 tests={request.tests}
@@ -445,6 +456,7 @@ export default function HttpRequestView({
             response={tab.response}
             testResults={tab.testResults}
             extractResults={tab.extractResults}
+            scriptLogs={tab.scriptLogs}
             error={tab.error}
             sending={tab.sending}
             onCancel={onCancel}

@@ -5,19 +5,24 @@ import Modal, { primaryButtonClass, secondaryButtonClass } from '../../../core/c
 import { Folder, FolderTree } from '../../../core/icons';
 import { createAuth, filledVariables, NO_AUTH, variablesOf, type RequestAuth, type Variables } from '../lib/request';
 import AuthEditor from './AuthEditor';
+import ScriptEditor from './ScriptEditor';
 import SubTabs from './SubTabs';
 import VariablesTable from './VariablesTable';
 import { confirmDialog } from '../../../core/lib/dialogs';
 
+type Section = 'variables' | 'auth' | 'script';
+
 export type SettingsTarget =
-  | { kind: 'collection'; collection: HttpCollection; section?: 'variables' | 'auth' }
-  | { kind: 'folder'; folder: HttpCollectionNode };
+  | { kind: 'collection'; collection: HttpCollection; section?: Section }
+  | { kind: 'folder'; folder: HttpCollectionNode; section?: Exclude<Section, 'variables'> };
 
 export interface SettingsChange {
   /** Collections only. */
   variables?: HttpEnvironmentVariable[];
   /** null: none (collection) or inherit (folder). */
   auth: Record<string, unknown> | null;
+  /** Pre-request script ('' for none). */
+  script: string;
 }
 
 interface NodeSettingsDialogProps {
@@ -31,12 +36,10 @@ interface NodeSettingsDialogProps {
 
 const INHERIT: RequestAuth = { ...NO_AUTH, type: 'inherit' };
 
-/** Variables and auth of a collection, or auth of a folder. */
+/** Variables, auth and pre-request script of a collection, or auth and script of a folder. */
 export default function NodeSettingsDialog({ target, onSave, onClose, variables: outerVariables }: NodeSettingsDialogProps) {
   const isCollection = target.kind === 'collection';
-  const [section, setSection] = useState<'variables' | 'auth'>(
-    target.kind === 'collection' ? (target.section ?? 'variables') : 'auth',
-  );
+  const [section, setSection] = useState<Section>(target.section ?? (target.kind === 'collection' ? 'variables' : 'auth'));
   const [variables, setVariables] = useState<HttpEnvironmentVariable[]>(() =>
     target.kind === 'collection' ? target.collection.variables.map((variable) => ({ ...variable })) : [],
   );
@@ -44,16 +47,19 @@ export default function NodeSettingsDialog({ target, onSave, onClose, variables:
     if (target.kind === 'collection') return target.collection.auth ? createAuth(target.collection.auth) : NO_AUTH;
     return target.folder.auth ? createAuth(target.folder.auth) : INHERIT;
   });
-  const [initial] = useState(() => JSON.stringify({ variables, auth }));
+  const [script, setScript] = useState(() => (target.kind === 'collection' ? target.collection.script : target.folder.script));
+  const [initial] = useState(() => JSON.stringify({ variables, auth, script }));
   const [busy, setBusy] = useState(false);
-  const dirty = JSON.stringify({ variables, auth }) !== initial;
+  const dirty = JSON.stringify({ variables, auth, script }) !== initial;
   const name = target.kind === 'collection' ? target.collection.name : target.folder.name;
 
   const save = async () => {
     setBusy(true);
     const stored = auth.type === 'none' || auth.type === 'inherit' ? null : (auth as unknown as Record<string, unknown>);
     const done = await onSave(
-      isCollection ? { variables: filledVariables(variables), auth: stored } : { auth: auth.type === 'inherit' ? null : (auth as unknown as Record<string, unknown>) },
+      isCollection
+        ? { variables: filledVariables(variables), auth: stored, script }
+        : { auth: auth.type === 'inherit' ? null : (auth as unknown as Record<string, unknown>), script },
     );
     setBusy(false);
     if (done) onClose();
@@ -66,10 +72,10 @@ export default function NodeSettingsDialog({ target, onSave, onClose, variables:
   return (
     <Modal
       title={name}
-      subtitle={isCollection ? 'Collection variables and auth' : 'Folder auth'}
+      subtitle={isCollection ? 'Collection variables, auth and script' : 'Folder auth and script'}
       icon={isCollection ? <FolderTree size={18} /> : <Folder size={18} />}
       onClose={close}
-      widthClass={isCollection ? 'max-w-[760px]' : 'max-w-[560px]'}
+      widthClass="max-w-[760px]"
       footer={
         <>
           <button type="button" onClick={close} className={secondaryButtonClass}>
@@ -81,18 +87,26 @@ export default function NodeSettingsDialog({ target, onSave, onClose, variables:
         </>
       }
     >
-      {isCollection && (
-        <SubTabs
-          label="Collection settings"
-          value={section}
-          onChange={setSection}
-          items={[
-            { id: 'variables', label: 'Variables', badge: variables.length || null },
-            { id: 'auth', label: 'Auth' },
-          ]}
-        />
-      )}
-      <div className={`space-y-4 p-5 ${isCollection ? 'h-[min(420px,56vh)] overflow-auto' : ''}`}>
+      <SubTabs<Section>
+        label={isCollection ? 'Collection settings' : 'Folder settings'}
+        value={section}
+        onChange={setSection}
+        items={[
+          ...(isCollection ? [{ id: 'variables' as const, label: 'Variables', badge: variables.length || null }] : []),
+          { id: 'auth', label: 'Auth' },
+          { id: 'script', label: 'Script', badge: script.trim() ? '•' : null },
+        ]}
+      />
+      {section === 'script' ? (
+        <div className="h-[min(420px,56vh)]">
+          <ScriptEditor
+            value={script}
+            onChange={setScript}
+            runs={isCollection ? 'before each request in this collection' : "before each request in this folder (after the collection's script)"}
+          />
+        </div>
+      ) : (
+      <div className="h-[min(420px,56vh)] space-y-4 overflow-auto p-5">
         {section === 'variables' ? (
           <>
             <p className="text-xs leading-relaxed text-(--c-858d9b)">
@@ -122,6 +136,7 @@ export default function NodeSettingsDialog({ target, onSave, onClose, variables:
           </>
         )}
       </div>
+      )}
     </Modal>
   );
 }

@@ -168,6 +168,32 @@ describe('HttpCollectionsService', () => {
       auth_json: string | null;
     };
 
+  it('keeps pre-request scripts of collections and folders', () => {
+    const api = service.createCollection('API');
+    expect(api.script).toBe('');
+    const folder = service.createNode({ collectionId: api.id, kind: 'folder', name: 'Users' });
+    const request = service.createNode({ collectionId: api.id, kind: 'request', name: 'List', request: {} });
+
+    // Settings saved without a script keep the one there is.
+    service.updateCollectionSettings(api.id, { variables: [], auth: null, script: 'pm.environment.set("a", 1);' });
+    expect(service.updateCollectionSettings(api.id, { variables: [], auth: null }).script).toBe('pm.environment.set("a", 1);');
+
+    expect(service.updateNode(folder.id, { script: 'console.log(1);' }).script).toBe('console.log(1);');
+    expect(service.updateNode(folder.id, { name: 'People' }).script).toBe('console.log(1);');
+    expect(() => service.updateNode(request.id, { script: 'x' })).toThrow('Only folders');
+    expect(service.duplicateNode(folder.id).script).toBe('console.log(1);');
+
+    const imported = service.importCollection({
+      name: 'Imported',
+      script: 'collection();',
+      items: [{ kind: 'folder', name: 'F', script: 'folder();', children: [{ kind: 'request', name: 'R', request: {} }] }],
+    });
+    expect(imported.script).toBe('collection();');
+    const tree = service.tree();
+    expect(tree.nodes.find((node) => node.collectionId === imported.id && node.kind === 'folder')?.script).toBe('folder();');
+    expect(tree.nodes.find((node) => node.collectionId === imported.id && node.kind === 'request')?.script).toBe('');
+  });
+
   it('keeps auth secrets encrypted, not in plain text', () => {
     const jwt = `eyJ${'a'.repeat(3000)}`;
     const api = service.createCollection('API');

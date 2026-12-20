@@ -1165,6 +1165,8 @@ export interface HttpCollection {
   variables: HttpEnvironmentVariable[];
   /** Auth of requests set to inherit it (opaque to the service); null: none. */
   auth: Record<string, unknown> | null;
+  /** JavaScript run before each of its requests is sent ('' for none). */
+  script: string;
   position: number;
   createdAt: string;
   updatedAt: string;
@@ -1182,6 +1184,8 @@ export interface HttpCollectionNode {
   request: Record<string, unknown> | null;
   /** Folders: auth of the requests in it that inherit it; null: the collection's. */
   auth: Record<string, unknown> | null;
+  /** Folders: JavaScript run before each request in it ('' for none; requests keep theirs in the request). */
+  script: string;
   position: number;
   updatedAt: string;
 }
@@ -1211,6 +1215,8 @@ export interface HttpImportItem {
   request?: Record<string, unknown> | null;
   /** Folders only. */
   auth?: Record<string, unknown> | null;
+  /** Folders only: pre-request script. */
+  script?: string;
   children?: HttpImportItem[];
 }
 
@@ -1220,11 +1226,14 @@ export interface ImportHttpCollectionPayload {
   items: HttpImportItem[];
   variables?: HttpEnvironmentVariable[];
   auth?: Record<string, unknown> | null;
+  script?: string;
 }
 
 export interface UpdateHttpCollectionSettingsPayload {
   variables: HttpEnvironmentVariable[];
   auth: Record<string, unknown> | null;
+  /** Pre-request script; omitted: unchanged. */
+  script?: string;
 }
 
 export interface UpdateHttpNodePayload {
@@ -1232,6 +1241,8 @@ export interface UpdateHttpNodePayload {
   request?: Record<string, unknown>;
   /** Folders only; null: inherit the collection's. */
   auth?: Record<string, unknown> | null;
+  /** Folders only: pre-request script. */
+  script?: string;
 }
 
 /** Moves a node to another folder or collection, at `index` among its new siblings (default: last). */

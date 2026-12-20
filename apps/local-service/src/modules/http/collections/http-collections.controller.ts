@@ -40,7 +40,7 @@ export class HttpCollectionsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: UpdateHttpCollectionSettingsDto,
   ): HttpCollection {
-    return this.collections.updateCollectionSettings(id, { variables: body.variables, auth: body.auth ?? null });
+    return this.collections.updateCollectionSettings(id, { variables: body.variables, auth: body.auth ?? null, script: body.script });
   }
 
   @Delete('collections/:id')

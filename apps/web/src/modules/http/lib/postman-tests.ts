@@ -99,18 +99,34 @@ export function toPostmanTestScript(tests: TestRow[], extracts: ExtractRow[]): s
   return lines;
 }
 
+/** A pre-request script as a Postman event. */
+export const toPostmanPreRequestEvent = (script: string) => ({
+  listen: 'prerequest',
+  script: { type: 'text/javascript', exec: script.replace(/\r\n/g, '\n').split('\n') },
+});
+
 /**
- * Reads a Postman item's events: the rows this app wrote, and whether there
- * are other scripts (which are left out).
+ * Reads a Postman item's events: its pre-request script, the check rows this
+ * app wrote, and whether there are other test scripts (which are left out).
  */
-export function readPostmanEvents(events: unknown): { tests: TestRow[]; extracts: ExtractRow[]; otherScripts: boolean } {
+export function readPostmanEvents(events: unknown): {
+  preRequest: string;
+  tests: TestRow[];
+  extracts: ExtractRow[];
+  otherScripts: boolean;
+} {
   let tests: TestRow[] = [];
   let extracts: ExtractRow[] = [];
   let otherScripts = false;
+  const preRequest: string[] = [];
   for (const event of Array.isArray(events) ? events.filter(isObject) : []) {
     const script = isObject(event.script) ? event.script : {};
     const exec = Array.isArray(script.exec) ? script.exec.filter((line): line is string => typeof line === 'string') : typeof script.exec === 'string' ? script.exec.split('\n') : [];
     if (exec.every((line) => !line.trim())) continue;
+    if (event.listen === 'prerequest') {
+      if (event.disabled !== true) preRequest.push(exec.join('\n'));
+      continue;
+    }
     const marker =
       event.listen === 'test' ? exec.find((line) => line.startsWith(MARKER) || line.startsWith(LEGACY_MARKER)) : undefined;
     if (!marker) {
@@ -127,5 +143,5 @@ export function readPostmanEvents(events: unknown): { tests: TestRow[]; extracts
       otherScripts = true;
     }
   }
-  return { tests, extracts, otherScripts };
+  return { preRequest: preRequest.join('\n\n'), tests, extracts, otherScripts };
 }

@@ -5,6 +5,7 @@ import { createRequest, newId, type HttpRequestDraft } from './lib/request';
 import type { GraphqlSchema } from './lib/graphql';
 import { createWebSocketDraft, type WebSocketDraft, type WebSocketEntry } from './lib/websocket';
 import type { ExtractResult, TestResult } from './lib/tests';
+import type { ScriptLog } from './lib/script';
 
 export const HTTP_REQUEST_KIND = 'http:request';
 
@@ -20,6 +21,8 @@ export interface HttpTab extends BaseTab {
   extractResults: ExtractResult[] | null;
   /** GraphQL schema read from the server (memory only). */
   graphqlSchema: GraphqlSchema | null;
+  /** What the pre-request scripts wrote to the console on the last send (memory only); null: no scripts ran. */
+  scriptLogs: ScriptLog[] | null;
   error: string | null;
   sending: boolean;
   /** The saved request the tab edits (null: not saved in a collection). */
@@ -74,6 +77,7 @@ export function createHttpTab(
     testResults: null,
     extractResults: null,
     graphqlSchema: null,
+    scriptLogs: null,
     error: null,
     sending: false,
   };

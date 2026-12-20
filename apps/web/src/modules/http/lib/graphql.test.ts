@@ -46,7 +46,7 @@ describe('GraphQL requests', () => {
   });
 
   it('round-trip through Postman', () => {
-    const collection: HttpCollection = { id: 'c1', name: 'API', variables: [], auth: null, createdAt: '', updatedAt: '' } as unknown as HttpCollection;
+    const collection: HttpCollection = { id: 'c1', name: 'API', variables: [], auth: null, script: '', createdAt: '', updatedAt: '' } as unknown as HttpCollection;
     const node = {
       id: 'r1',
       collectionId: 'c1',
@@ -55,6 +55,7 @@ describe('GraphQL requests', () => {
       name: 'User',
       position: 0,
       auth: null,
+      script: '',
       updatedAt: '',
       request: createRequest({ method: 'POST', url: 'https://api.test/graphql', bodyMode: 'graphql', graphql: { query, variables: '{"id":1}' } }),
     } as unknown as HttpCollectionNode;

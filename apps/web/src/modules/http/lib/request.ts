@@ -109,6 +109,8 @@ export interface HttpRequestDraft {
   tests: TestRow[];
   /** Values saved into variables from each response. */
   extracts: ExtractRow[];
+  /** JavaScript run before the request is sent (after the collection's and folders'). */
+  preRequestScript: string;
 }
 
 export const newId = () => crypto.randomUUID();
@@ -258,6 +260,7 @@ export function createRequest(partial: unknown = {}): HttpRequestDraft {
     },
     tests: createTests(draft.tests),
     extracts: createExtracts(draft.extracts),
+    preRequestScript: text(draft.preRequestScript),
   };
 }
 

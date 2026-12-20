@@ -185,7 +185,7 @@ export default function CollectionsPanel({ tree, error, activeNodeId, dirtyNodeI
     ...containerMenu(collection.id, null),
     { separator: true },
     { label: 'Run Collection…', onSelect: () => actions.run(collection.id, null) },
-    { label: 'Variables and Auth…', onSelect: () => actions.settings({ kind: 'collection', collection }) },
+    { label: 'Variables, Auth and Script…', onSelect: () => actions.settings({ kind: 'collection', collection }) },
     { label: 'Export…', onSelect: () => actions.exportCollection(collection) },
     { label: 'Rename', shortcut: 'F2', onSelect: () => setRenaming(collection.id) },
     { label: 'Delete', onSelect: () => actions.deleteCollection(collection) },
@@ -197,7 +197,7 @@ export default function CollectionsPanel({ tree, error, activeNodeId, dirtyNodeI
           ...containerMenu(node.collectionId, node.id),
           { separator: true } satisfies MenuEntry,
           { label: 'Run Folder…', onSelect: () => actions.run(node.collectionId, node.id) } satisfies MenuEntry,
-          { label: 'Auth…', onSelect: () => actions.settings({ kind: 'folder', folder: node }) } satisfies MenuEntry,
+          { label: 'Auth and Script…', onSelect: () => actions.settings({ kind: 'folder', folder: node }) } satisfies MenuEntry,
           { label: 'Export…', onSelect: () => actions.exportFolder(node) } satisfies MenuEntry,
         ]
       : [

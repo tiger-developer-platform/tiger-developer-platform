@@ -324,7 +324,7 @@ describe('parsePostman', () => {
     assert.equal(result.requests, 3);
     assert.equal(result.folders, 1);
     assert.deepEqual(result.variables, [{ name: 'base', value: 'https://shop.test', enabled: true, secret: false }]);
-    assert.deepEqual(result.warnings, ['Pre-request and test scripts were left out.']);
+    assert.deepEqual(result.warnings, ["Test scripts were left out (checks are set in each request's Tests tab)."]);
 
     const [products, login] = result.items;
     assert.deepEqual(result.auth, { ...NO_AUTH, type: 'bearer', token: '{{token}}' });

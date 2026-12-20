@@ -32,6 +32,8 @@ export type PostmanImport =
       variables: ImportedVariable[];
       /** Auth of the collection (requests inherit it). */
       auth: RequestAuth | null;
+      /** Pre-request script of the collection. */
+      script: string;
       requests: number;
       folders: number;
       warnings: string[];
@@ -84,6 +86,7 @@ export function parsePostman(text: string): PostmanImport {
   const warnings = new Set<string>();
   let requests = 0;
   let folders = 0;
+  let scripts = 0;
 
   /** Postman "auth" → our auth. null: inherit from the parent. */
   const readAuth = (auth: unknown, where: string): RequestAuth | null => {
@@ -243,7 +246,8 @@ export function parsePostman(text: string): PostmanImport {
     items.filter(isObject).map((item) => {
       const name = str(item.name).trim().slice(0, 200) || 'Untitled';
       const events = readPostmanEvents(item.event);
-      if (events.otherScripts) warnings.add('Pre-request and test scripts were left out.');
+      if (events.otherScripts) warnings.add('Test scripts were left out (checks are set in each request\'s Tests tab).');
+      if (events.preRequest) scripts += 1;
       if (Array.isArray(item.item)) {
         folders += 1;
         const own = readAuth(item.auth, `folder "${name}"`);
@@ -252,6 +256,7 @@ export function parsePostman(text: string): PostmanImport {
           kind: 'folder',
           name,
           ...(auth ? { auth: auth as unknown as Record<string, unknown> } : {}),
+          ...(events.preRequest ? { script: events.preRequest } : {}),
           children: readItems(item.item),
         };
       }
@@ -263,6 +268,7 @@ export function parsePostman(text: string): PostmanImport {
       if (behavior.strictSSL === false) request.options.insecure = true;
       request.tests = events.tests;
       request.extracts = events.extracts;
+      request.preRequestScript = events.preRequest;
       return {
         kind: 'request',
         name,
@@ -270,14 +276,22 @@ export function parsePostman(text: string): PostmanImport {
       };
     });
 
-  if (list(data.event).length) warnings.add('Pre-request and test scripts were left out.');
+  const collectionEvents = readPostmanEvents(data.event);
+  if (collectionEvents.otherScripts) warnings.add('Test scripts were left out (checks are set in each request\'s Tests tab).');
+  if (collectionEvents.preRequest) scripts += 1;
   const collectionAuth = readAuth(data.auth, 'collection');
   const items = readItems(data.item);
+  if (scripts) {
+    warnings.add(
+      `${scripts === 1 ? 'A pre-request script was' : `${scripts} pre-request scripts were`} imported. Scripts run when the requests are sent and can send your variables elsewhere: read them first if you do not know where the collection comes from.`,
+    );
+  }
   return {
     kind: 'collection',
     name: str(data.info.name).trim().slice(0, 200) || 'Imported collection',
     items,
     auth: collectionAuth,
+    script: collectionEvents.preRequest,
     variables: list(data.variable)
       .filter(isObject)
       .filter((row) => str(row.key))

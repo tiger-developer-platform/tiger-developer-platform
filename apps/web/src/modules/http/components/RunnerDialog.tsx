@@ -5,9 +5,9 @@ import Modal, { labelClass, primaryButtonClass, secondaryButtonClass } from '../
 import { NumberField, Toggle } from '../../../core/components/settingsControls';
 import { AlertTriangle, Check, Loader2, Play, Square, X } from '../../../core/icons';
 import { formatDuration, type Variables } from '../lib/request';
-import { runCollection, type RunItem, type RunStep, type RunSummary } from '../lib/runner';
-import type { VariableScope } from '../lib/tests';
-import { METHOD_COLORS, statusColor } from './methodStyle';
+import { runCollection, type RunDependencies, type RunItem, type RunStep, type RunSummary } from '../lib/runner';
+import type { VariableChanges } from '../lib/script';
+import { LOG_COLORS, METHOD_COLORS, statusColor } from './methodStyle';
 import { confirmDialog } from '../../../core/lib/dialogs';
 
 interface RunnerDialogProps {
@@ -19,9 +19,11 @@ interface RunnerDialogProps {
   collectionVariables: Variables;
   environmentVariables: Variables;
   prepare: (item: RunItem, variables: Variables) => Promise<HttpSendRequest>;
+  /** Runs an item's pre-request scripts. */
+  preRequest: NonNullable<RunDependencies['preRequest']>;
   send: (request: HttpSendRequest, signal: AbortSignal) => Promise<HttpSendResponse>;
-  /** Keeps the values the run saved (all of them so far). */
-  saveVariables: (values: Record<VariableScope, Record<string, string>>) => Promise<void>;
+  /** Keeps the values the run saved or removed (all of them so far). */
+  saveVariables: (values: VariableChanges) => Promise<void>;
   onClose: () => void;
 }
 
@@ -35,6 +37,7 @@ export default function RunnerDialog({
   collectionVariables,
   environmentVariables,
   prepare,
+  preRequest,
   send,
   saveVariables,
   onClose,
@@ -75,6 +78,7 @@ export default function RunnerDialog({
           collectionVariables,
           environmentVariables,
           prepare,
+          preRequest,
           send,
           onStep: (step) => setSteps((previous) => [...previous, step]),
           onVariables: keepVariables ? saveVariables : undefined,
@@ -216,7 +220,13 @@ export default function RunnerDialog({
                             {`{{${extract.variable}}}`} {extract.value === null ? `not saved: ${extract.message}` : `= ${extract.value.slice(0, 120)}`}
                           </p>
                         ))}
-                        {!step.error && step.tests.length === 0 && step.extracts.length === 0 && (
+                        {step.logs.map((log, index) => (
+                          <p key={`log-${index}`} className={`whitespace-pre-wrap break-words font-mono text-[11px] ${LOG_COLORS[log.level]}`}>
+                            <span className="text-(--c-626b7a)">{log.source} › </span>
+                            {log.text}
+                          </p>
+                        ))}
+                        {!step.error && step.tests.length === 0 && step.extracts.length === 0 && step.logs.length === 0 && (
                           <p className="text-[11px] text-(--c-626b7a)">No checks; add them in the request's Tests tab.</p>
                         )}
                       </div>

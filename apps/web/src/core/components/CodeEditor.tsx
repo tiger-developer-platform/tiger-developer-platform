@@ -1,13 +1,13 @@
 import { useEffect, useRef } from 'react';
 import { basicSetup } from 'codemirror';
 import { javascript } from '@codemirror/lang-javascript';
-import { Compartment, EditorState, Prec } from '@codemirror/state';
+import { Compartment, EditorState, Prec, type Extension } from '@codemirror/state';
 import { EditorView, keymap, placeholder as placeholderText } from '@codemirror/view';
 
 import { codeThemeExtension } from '../lib/codeTheme';
 import { useTheme } from '../lib/theme';
 
-export type CodeLanguage = 'json' | 'text';
+export type CodeLanguage = 'json' | 'javascript' | 'text';
 
 interface CodeEditorProps {
   value: string;
@@ -18,9 +18,11 @@ interface CodeEditorProps {
   /** Ctrl/Cmd+Enter. */
   onRun?: () => void;
   ariaLabel?: string;
+  /** More editor extensions (read once, when the editor is created). */
+  extensions?: Extension;
 }
 
-const languageExtension = (language: CodeLanguage) => (language === 'json' ? javascript() : []);
+const languageExtension = (language: CodeLanguage) => (language === 'text' ? [] : javascript());
 
 /**
  * A small CodeMirror editor in the app's editor theme (bodies, payloads, JSON).
@@ -34,6 +36,7 @@ export default function CodeEditor({
   placeholder,
   onRun,
   ariaLabel,
+  extensions,
 }: CodeEditorProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -43,7 +46,7 @@ export default function CodeEditor({
   useEffect(() => {
     callbacks.current = { onChange, onRun };
   });
-  const initial = useRef({ value, language, readOnly, theme, placeholder, ariaLabel });
+  const initial = useRef({ value, language, readOnly, theme, placeholder, ariaLabel, extensions });
 
   useEffect(() => {
     const { value: doc, language: lang, readOnly: locked, theme: initialTheme } = initial.current;
@@ -68,6 +71,7 @@ export default function CodeEditor({
           ),
           initial.current.placeholder ? placeholderText(initial.current.placeholder) : [],
           initial.current.ariaLabel ? EditorView.contentAttributes.of({ 'aria-label': initial.current.ariaLabel }) : [],
+          initial.current.extensions ?? [],
           EditorView.updateListener.of((update) => {
             if (update.docChanged) callbacks.current.onChange?.(update.state.doc.toString());
           }),
