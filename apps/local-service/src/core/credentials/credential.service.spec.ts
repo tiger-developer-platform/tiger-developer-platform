@@ -60,20 +60,38 @@ describe('CredentialService', () => {
     expect(EntryMock.withTarget).not.toHaveBeenCalled();
     expect(service.getPassword('ghi')).toBeNull();
   });
-  it('takes over secrets saved under the previous app name, and deletes both', () => {
+
+  it('moves secrets saved under the previous app name to the new one', () => {
     setPlatform('win32');
     const service = new CredentialService();
     new Entry('connection-old', 'tiger-database-studio').setPassword('legacy-secret');
     new Entry('http-env-1-token', 'tiger-database-studio').setPassword('legacy-token');
 
     expect(service.getPassword('old')).toBe('legacy-secret');
-    // Now stored under the new name too.
+    // Now stored under the new name only.
     expect(new Entry('connection-old', 'tiger-developer-platform').getPassword()).toBe('legacy-secret');
+    expect(new Entry('connection-old', 'tiger-database-studio').getPassword()).toBeNull();
     expect(service.getSecret('http-env-1-token')).toBe('legacy-token');
 
     service.deleteSecret('http-env-1-token');
     expect(service.getSecret('http-env-1-token')).toBeNull();
     expect(new Entry('http-env-1-token', 'tiger-database-studio').getPassword()).toBeNull();
     expect(service.getPassword('missing')).toBeNull();
+  });
+
+  it('deletes an old-name entry left next to the new one by an earlier version', () => {
+    setPlatform('win32');
+    const service = new CredentialService();
+    new Entry('http-vault-key', 'tiger-database-studio').setPassword('key');
+    new Entry('http-vault-key', 'tiger-developer-platform').setPassword('key');
+
+    expect(service.getSecret('http-vault-key')).toBe('key');
+    expect(new Entry('http-vault-key', 'tiger-database-studio').getPassword()).toBeNull();
+    expect(new Entry('http-vault-key', 'tiger-developer-platform').getPassword()).toBe('key');
+
+    // Later reads do not look at the old name again.
+    EntryMock.mockClear();
+    service.getSecret('http-vault-key');
+    expect(EntryMock).not.toHaveBeenCalledWith('http-vault-key', 'tiger-database-studio');
   });
 });

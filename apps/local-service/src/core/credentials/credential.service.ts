@@ -16,11 +16,14 @@ export class CredentialService {
   private readonly serviceName = 'tiger-developer-platform';
 
   /**
-   * Service name before the app was renamed (Tiger Database Studio). Secrets
-   * saved under it are read once and copied to the new name; they are kept for
-   * an old install that may still be in use, and deleted with the new copy.
+   * Service name before the app was renamed (Tiger Database Studio). A secret
+   * saved under it is moved to the new name when it is first read, and the old
+   * entry is then deleted.
    */
   private readonly legacyServiceName = 'tiger-database-studio';
+
+  /** Accounts whose old-name entry has been dealt with in this process. */
+  private readonly legacyChecked = new Set<string>();
 
   private getEntry(connectionId: string, kind: SecretKind): Entry {
     return this.entryFor(this.accountOf(connectionId, kind));
@@ -38,10 +41,18 @@ export class CredentialService {
     return new Entry(serviceName, account);
   }
 
-  /** Reads a secret, taking it over from the old service name when only that has it. */
+  /**
+   * Reads a secret. One still saved under the old service name is moved to the
+   * new name; an old entry left next to a new one (by an earlier version, which
+   * copied without deleting) is deleted.
+   */
   private read(account: string): string | null {
     const secret = this.entryFor(account).getPassword();
-    if (secret !== null && secret !== undefined) return secret;
+    if (this.legacyChecked.has(account)) return secret ?? null;
+    if (secret !== null && secret !== undefined) {
+      this.removeLegacy(account);
+      return secret;
+    }
     let legacy: string | null = null;
     try {
       legacy = this.entryFor(account, this.legacyServiceName).getPassword() ?? null;
@@ -50,9 +61,23 @@ export class CredentialService {
     }
     if (legacy) {
       this.entryFor(account).setPassword(legacy);
-      this.logger.log(`Secret ${account} taken over from the previous app name.`);
+      this.logger.log(`Secret ${account} moved from the previous app name.`);
+      this.removeLegacy(account);
+    } else {
+      this.legacyChecked.add(account);
     }
     return legacy;
+  }
+
+  /** Deletes the old-name entry of an account, if there is one. */
+  private removeLegacy(account: string): void {
+    this.legacyChecked.add(account);
+    try {
+      this.entryFor(account, this.legacyServiceName).deletePassword();
+      this.logger.log(`Old entry of ${account} under the previous app name deleted.`);
+    } catch {
+      // Not stored under the old name.
+    }
   }
 
   /** Deletes a secret under both names, so the old copy cannot come back. */

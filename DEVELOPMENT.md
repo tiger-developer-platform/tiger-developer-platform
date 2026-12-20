@@ -43,7 +43,7 @@ PostgreSQL, MySQL and SQLite are tested against real servers. The SQL Server, Or
 
 Connections, history, saved queries and HTTP collections are stored in `studio.sqlite` in the platform's application data folder (see the [README](README.md#data-locations)). Passwords are stored in the OS credential store, not in this file. Schema migrations run on startup (`apps/local-service/src/core/storage/migrations.ts`).
 
-When the app starts under its current name for the first time, data of the former Tiger Database Studio is copied from the old folders: `studio.sqlite` and drivers by the local service, the UI settings and custom fonts by the desktop app, and saved passwords from the old credential store entries when they are first read.
+When the app starts under its current name for the first time, data of the former Tiger Database Studio is copied from the old folders: `studio.sqlite` and drivers by the local service, the UI settings and custom fonts by the desktop app, and saved passwords from the old credential store entries when they are first read (the old entries are then deleted).
 
 ## Environment variables
 
