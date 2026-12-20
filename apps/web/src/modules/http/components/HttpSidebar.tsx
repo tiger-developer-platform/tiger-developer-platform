@@ -68,22 +68,24 @@ export default function HttpSidebar({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-10 shrink-0 items-center justify-between px-3">
-        <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-(--c-858d9b)">HTTP Client</span>
-        <div className="flex items-center gap-1">
+      {/* Same header as the database explorer's. */}
+      <div className="flex shrink-0 items-center justify-between px-3 pb-2 pl-4 pt-3">
+        <span className="text-[11px] font-semibold uppercase tracking-widest text-(--c-858d9b)">HTTP Client</span>
+        <div className="flex items-center gap-0.5">
           <button
             type="button"
             onClick={onNewWebSocket}
             title="New WebSocket connection"
             aria-label="New WebSocket connection"
-            className="rounded-md p-1 text-violet-400 hover:bg-(--c-252a34) hover:text-violet-300"
+            className="rounded-md p-1.5 text-gray-400 hover:bg-(--c-292e39)"
           >
-            <Zap size={14} />
+            <Zap size={15} />
           </button>
           <button
             type="button"
             onClick={onNew}
-            className="flex items-center gap-1 rounded-md bg-blue-600 px-2 py-1 text-[11px] font-medium text-[white] hover:bg-blue-500"
+            title="New request"
+            className="flex items-center gap-1 rounded-md bg-blue-500/15 px-2 py-1 text-[11px] font-medium text-blue-300 hover:bg-blue-500/25"
           >
             <Plus size={13} />
             New
