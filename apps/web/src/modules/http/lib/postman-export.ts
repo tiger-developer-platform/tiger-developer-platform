@@ -149,6 +149,12 @@ const toPostmanVariable = (variable: HttpEnvironmentVariable, includeSecrets: bo
   type: variable.secret ? 'secret' : 'default',
 });
 
+/** Warnings for script parts Postman does not have: the tdp name and tdp.crypto / pm.crypto. */
+function warnScripts(script: string, warnings: Set<string>) {
+  if (/\btdp\./.test(script)) warnings.add('Postman knows the script API only as pm: replace tdp. with pm. in scripts for Postman.');
+  if (/\b(?:tdp|pm)\.crypto\./.test(script)) warnings.add('Postman has no crypto helpers (tdp.crypto); scripts that use them need CryptoJS there.');
+}
+
 /** A collection as a Postman Collection v2.1 file. */
 export function exportPostmanCollection(
   collection: HttpCollection,
@@ -162,6 +168,7 @@ export function exportPostmanCollection(
       .sort((a, b) => a.position - b.position)
       .map((node) => {
         if (node.kind === 'folder') {
+          warnScripts(node.script, warnings);
           const auth = node.auth ? toPostmanAuth(createAuth(node.auth), options.includeSecrets) : null;
           return {
             name: node.name,
@@ -183,7 +190,7 @@ export function exportPostmanCollection(
           ...(draft.options.insecure ? { strictSSL: false } : {}),
         };
         const script = toPostmanTestScript(draft.tests, draft.extracts);
-        if (/pm\.crypto\./.test(draft.preRequestScript)) warnings.add('Postman has no pm.crypto; scripts that use it need CryptoJS there.');
+        warnScripts(draft.preRequestScript, warnings);
         const events = [
           ...(draft.preRequestScript.trim() ? [toPostmanPreRequestEvent(draft.preRequestScript)] : []),
           ...(script.length ? [{ listen: 'test', script: { type: 'text/javascript', exec: script } }] : []),
@@ -197,6 +204,7 @@ export function exportPostmanCollection(
         };
       });
 
+  warnScripts(collection.script, warnings);
   const auth = collection.auth ? toPostmanAuth(createAuth(collection.auth), options.includeSecrets) : null;
   const data = {
     info: { name: collection.name, schema: SCHEMA },

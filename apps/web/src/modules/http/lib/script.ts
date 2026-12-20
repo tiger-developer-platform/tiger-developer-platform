@@ -8,9 +8,9 @@ import type { VariableScope } from './tests.ts';
 /**
  * Pre-request scripts: JavaScript run before a request is sent, in a QuickJS
  * interpreter compiled to WebAssembly. A script has no DOM, storage or
- * network of its own: it reaches the outside only through the `pm` API
- * (variables, the request being sent, and pm.sendRequest, which goes
- * through the service like any other request).
+ * network of its own: it reaches the outside only through the `tdp` API
+ * (also named `pm`, as in Postman): variables, the request being sent, and
+ * tdp.sendRequest, which goes through the service like any other request.
  */
 
 /** The request as a script sees and changes it ({{variables}} not yet filled in). */

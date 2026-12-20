@@ -1,6 +1,7 @@
 /**
  * JavaScript run in the script sandbox before a pre-request script. It
- * defines the Postman-style `pm` API, `console`, `btoa`/`atob` and
+ * defines the script API as `tdp` (and as `pm`, its Postman name, so that
+ * Postman scripts run unchanged), `console`, `btoa`/`atob` and
  * `crypto.randomUUID` on top of a few host functions:
  *
  *   __host_log(level, text)
@@ -47,8 +48,8 @@ for (const level of ['log', 'info', 'warn', 'error', 'debug']) {
 globalThis.console = __console;
 
 const __SCOPE_ERRORS = {
-  environment: 'No environment is selected: choose one to keep variables in it, or use pm.variables.',
-  collection: 'The request is not saved in a collection: use pm.environment or pm.variables.',
+  environment: 'No environment is selected: choose one to keep variables in it, or use tdp.variables.',
+  collection: 'The request is not saved in a collection: use tdp.environment or tdp.variables.',
 };
 
 function __scope(name) {
@@ -232,7 +233,7 @@ const __body = {
     if (!__req.body) throw new Error('Only a JSON or text body can be changed by a script; this request has none.');
     if (typeof value === 'string') __req.body.raw = value;
     else if (value && typeof value === 'object' && (value.mode === undefined || value.mode === 'raw')) __req.body.raw = __text(value.raw);
-    else throw new Error('pm.request.body.update takes the new text, or { mode: "raw", raw }.');
+    else throw new Error('tdp.request.body.update takes the new text, or { mode: "raw", raw }.');
   },
   toString: () => (__req.body ? __req.body.raw : ''),
 };
@@ -262,9 +263,9 @@ const __request = {
 
 function __sendSpec(options) {
   const spec = typeof options === 'string' ? { url: options } : options;
-  if (!spec || typeof spec !== 'object') throw new Error('pm.sendRequest takes a URL or { url, method, header, body }.');
+  if (!spec || typeof spec !== 'object') throw new Error('tdp.sendRequest takes a URL or { url, method, header, body }.');
   const url = __variables.replaceIn(spec.url && typeof spec.url === 'object' ? String(spec.url) : __text(spec.url)).trim();
-  if (!url) throw new Error('pm.sendRequest needs a URL.');
+  if (!url) throw new Error('tdp.sendRequest needs a URL.');
   const headers = [];
   const header = spec.header !== undefined ? spec.header : spec.headers;
   if (Array.isArray(header)) {
@@ -288,11 +289,11 @@ function __sendSpec(options) {
         .map((item) => encodeURIComponent(__variables.replaceIn(item.key)) + '=' + encodeURIComponent(__variables.replaceIn(__text(item.value))))
         .join('&');
       if (!hasHeader('content-type')) headers.push({ name: 'Content-Type', value: 'application/x-www-form-urlencoded' });
-    } else if (mode === 'formdata' || mode === 'file') throw new Error('pm.sendRequest: ' + mode + ' bodies are not supported; use raw or urlencoded.');
+    } else if (mode === 'formdata' || mode === 'file') throw new Error('tdp.sendRequest: ' + mode + ' bodies are not supported; use raw or urlencoded.');
     else if (mode === undefined) {
       body = JSON.stringify(source);
       if (!hasHeader('content-type')) headers.push({ name: 'Content-Type', value: 'application/json' });
-    } else throw new Error('pm.sendRequest: unknown body mode "' + mode + '".');
+    } else throw new Error('tdp.sendRequest: unknown body mode "' + mode + '".');
   }
   return { method: __text(spec.method || 'GET').toUpperCase(), url, headers, body };
 }
@@ -411,18 +412,22 @@ const __crypto = {
 const __environment = __scope('environment');
 Object.defineProperty(__environment, 'name', { value: __state.environmentName, enumerable: true });
 
-globalThis.pm = {
+const __api = {
   environment: __environment,
   collectionVariables: __scope('collection'),
   variables: __variables,
   get globals() {
-    throw new Error('pm.globals is not supported: use pm.environment or pm.collectionVariables.');
+    throw new Error('pm.globals is not supported: use tdp.environment or tdp.collectionVariables.');
   },
   request: __request,
   sendRequest: __sendRequest,
   crypto: __crypto,
   info: { eventName: 'prerequest', requestName: __state.requestName, iteration: __state.iteration },
 };
+
+// tdp is the app's name for the API; pm, Postman's, is the same object.
+globalThis.tdp = __api;
+globalThis.pm = __api;
 
 /** Waits for requests sent without await (callbacks may send more). */
 globalThis.__settle = async () => {

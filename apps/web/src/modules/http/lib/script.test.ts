@@ -182,6 +182,17 @@ describe('pre-request scripts', () => {
     assert.match(locals.uuid, /^[0-9a-f-]{36}$/);
   });
 
+  it('has the API as tdp and as pm, the same object', async () => {
+    const outcome = await run(`
+      tdp.environment.set('a', '1');
+      pm.environment.set('b', tdp.environment.get('a') + '2');
+      tdp.variables.set('same', String(tdp === pm));
+    `);
+    assert.equal(outcome.error, null);
+    assert.deepEqual(outcome.changes.environment, { a: '1', b: '12' });
+    assert.equal(outcome.state.locals.same, 'true');
+  });
+
   it('does nothing without scripts', async () => {
     const outcome = await runScripts([{ source: 'Request', code: '  ' }], state(), host());
     assert.deepEqual(outcome, { state: state(), changes: { environment: {}, collection: {} }, logs: [], error: null });

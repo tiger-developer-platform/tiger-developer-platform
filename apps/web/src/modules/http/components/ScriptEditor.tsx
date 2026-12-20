@@ -7,7 +7,7 @@ import ContextMenu from '../../../core/components/ContextMenu';
 import { ChevronDown } from '../../../core/icons';
 import { SCRIPT_COMPLETIONS, SCRIPT_SNIPPETS } from '../lib/script-snippets';
 
-/** Completes pm.…, console.… and the other script globals. */
+/** Completes tdp.…, pm.…, console.… and the other script globals. */
 function completeScriptApi(context: CompletionContext) {
   const word = context.matchBefore(/[\w$.]+/);
   if (!word || (word.from === word.to && !context.explicit)) return null;
@@ -36,9 +36,13 @@ export default function ScriptEditor({ value, onChange, runs, onRun }: ScriptEdi
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 items-center gap-2 px-3 py-1.5 text-[11px] text-(--c-737d8d)">
-        <p className="min-w-0 flex-1 truncate" title="pm.environment, pm.collectionVariables, pm.variables, pm.request, pm.sendRequest, pm.crypto, console">
-          JavaScript run {runs}. Use <span className="font-mono text-(--c-aab1bd)">pm</span> to read and set variables, change the request
-          or send other requests; <span className="font-mono text-(--c-aab1bd)">await</span> works.
+        <p
+          className="min-w-0 flex-1 truncate"
+          title="tdp.environment, tdp.collectionVariables, tdp.variables, tdp.request, tdp.sendRequest, tdp.crypto, console. pm is the same API under its Postman name, so Postman scripts run as they are."
+        >
+          JavaScript run {runs}. Use <span className="font-mono text-(--c-aab1bd)">tdp</span> (or Postman's{' '}
+          <span className="font-mono text-(--c-aab1bd)">pm</span>) to read and set variables, change the request or send other requests;{' '}
+          <span className="font-mono text-(--c-aab1bd)">await</span> works.
         </p>
         <button
           type="button"
@@ -59,7 +63,7 @@ export default function ScriptEditor({ value, onChange, runs, onRun }: ScriptEdi
           onChange={onChange}
           language="javascript"
           extensions={completions}
-          placeholder="// e.g. pm.environment.set('timestamp', Date.now());"
+          placeholder="// e.g. tdp.environment.set('timestamp', Date.now());"
           onRun={onRun}
           ariaLabel="Pre-request script"
         />

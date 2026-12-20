@@ -56,6 +56,14 @@ describe('pre-request scripts in files', () => {
     assert.match(back.warnings.join('\n'), /3 pre-request scripts were imported/);
   });
 
+  it('warn on export to Postman when they use tdp or its crypto helpers', () => {
+    const withTdp = { ...collection, script: "tdp.environment.set('sig', await tdp.crypto.hash('SHA-256', 'x'));" };
+    const { warnings } = exportPostmanCollection(withTdp, [], { includeSecrets: false });
+    assert.match(warnings.join('\n'), /replace tdp\. with pm\./);
+    assert.match(warnings.join('\n'), /no crypto helpers/);
+    assert.deepEqual(exportPostmanCollection(collection, [], { includeSecrets: false }).warnings, []);
+  });
+
   it('go to the native file and back, with a warning on import', () => {
     const file = JSON.parse(exportNative({ kind: 'collection', collection, nodes }, { includeSecrets: false }).json);
     assert.equal(file.collections[0].script, collection.script);
