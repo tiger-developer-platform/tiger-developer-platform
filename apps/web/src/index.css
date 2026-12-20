@@ -1,0 +1,240 @@
+
+@import "tailwindcss";
+@import "./theme-colors.css";
+
+/*
+ * Light theme: the Tailwind gray scale is inverted, and light accent shades
+ * (300/400) chosen for dark backgrounds are replaced with readable dark shades.
+ * `text-[white]` (colored buttons) is not affected.
+ */
+:root[data-theme='light'] {
+  --color-white: #0f172a;
+  --color-gray-100: #111827;
+  --color-gray-200: #1f2937;
+  --color-gray-300: #374151;
+  --color-gray-400: #4b5563;
+  --color-gray-500: #6b7280;
+  --color-gray-600: #9ca3af;
+  --color-gray-700: #d1d5db;
+  --color-sky-300: #0369a1;
+  --color-sky-400: #0284c7;
+  --color-blue-300: #1d4ed8;
+  --color-blue-400: #2563eb;
+  --color-emerald-300: #047857;
+  --color-emerald-400: #059669;
+  --color-amber-100: #78350f;
+  --color-amber-200: #92400e;
+  --color-amber-300: #b45309;
+  --color-amber-400: #d97706;
+  --color-red-200: #991b1b;
+  --color-red-300: #b91c1c;
+  --color-red-400: #dc2626;
+  --color-purple-300: #7e22ce;
+  --color-purple-400: #9333ea;
+  --color-orange-300: #c2410c;
+  --color-orange-400: #ea580c;
+  --color-yellow-300: #a16207;
+  --color-pink-400: #db2777;
+  --color-rose-400: #e11d48;
+  --color-teal-400: #0d9488;
+
+  /* Document tree values (see below). */
+  --tree-key: #075985;
+  --tree-string: #92400e;
+  --tree-number: #047857;
+  --tree-bool: #6d28d9;
+  --tree-special: #0e7490;
+  --tree-muted: #6b7280;
+}
+
+/* Dimmed: pure white text is too bright on its mid-gray surfaces. */
+:root[data-theme='dimmed'] {
+  --color-white: #e2e5ea;
+  --color-gray-100: #d9dce2;
+  --color-gray-200: #c9ced6;
+}
+
+/*
+ * Tiger: the blue accent becomes tiger orange everywhere (buttons, focus,
+ * selection, active tabs). Amber moves toward yellow so warnings and edited
+ * cells stay distinct from the orange selection.
+ */
+:root[data-theme='tiger'] {
+  --color-white: #f3efea;
+  --color-blue-300: #fdba74;
+  --color-blue-400: #fb923c;
+  --color-blue-500: #f97316;
+  --color-blue-600: #ea580c;
+  --color-blue-700: #c2410c;
+  /* Secondary blue (table icons, links) follows the accent in a lighter tone. */
+  --color-sky-300: #fed7aa;
+  --color-sky-400: #fdba74;
+  --color-sky-500: #fb923c;
+  --color-amber-100: #fef9c3;
+  --color-amber-200: #fef08a;
+  --color-amber-300: #fde047;
+  --color-amber-400: #facc15;
+  --color-amber-500: #eab308;
+  --selection: rgba(249, 115, 22, 0.32);
+}
+
+/*
+ * Result grid text: softer than the UI's near-white in the dark themes, so
+ * large tables are easier on the eyes.
+ */
+:root {
+  --grid-text: #b8bec8;
+  --grid-head: #8f97a4;
+  --grid-head-active: #d3d7de;
+}
+:root[data-theme='dimmed'] {
+  --grid-text: #b2b8c2;
+  --grid-head: #8c94a0;
+  --grid-head-active: #cdd1d8;
+}
+:root[data-theme='tiger'] {
+  --grid-text: #c4bdb5;
+  --grid-head: #9a9189;
+  --grid-head-active: #e2ddd7;
+}
+:root[data-theme='light'] {
+  --grid-text: #374151;
+  --grid-head: #4b5563;
+  --grid-head-active: #0f172a;
+}
+
+/* Document tree (MongoDB) value colors; the light theme overrides them above. */
+:root {
+  --tree-key: #7dd3fc;
+  --tree-string: #fde68a;
+  --tree-number: #6ee7b7;
+  --tree-bool: #c4b5fd;
+  --tree-special: #bae6fd;
+  --tree-muted: #6b7280;
+}
+
+:root {
+  font-family: var(--app-font-ui, Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+  color: var(--c-d5d8df);
+  background: var(--c-111318);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  min-width: 1024px;
+  min-height: 600px;
+}
+
+/*
+ * Must be layered: unlayered rules override Tailwind v4 utility classes
+ * (e.g. text-xs).
+ */
+@layer base {
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  textarea {
+    tab-size: 2;
+  }
+}
+
+::selection {
+  background: var(--selection, rgba(59, 130, 246, 0.35));
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--c-151820);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--c-343a46);
+  border-radius: 8px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--c-4b5563);
+}
+
+.sql-editor-container {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.sql-editor-container .cm-editor {
+  height: 100%;
+}
+
+.sql-editor-container .cm-editor.cm-focused {
+  outline: none;
+}
+
+/* Electron title bar: the window is dragged from this area; buttons are excluded. */
+.app-drag {
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+.app-drag button,
+.app-drag input,
+.app-no-drag {
+  -webkit-app-region: no-drag;
+}
+
+/* Quick Open → Reveal in Explorer: brief highlight of the revealed tree item. */
+@keyframes tree-reveal-flash {
+  0%, 35% { background-color: color-mix(in srgb, var(--color-blue-500) 35%, transparent); }
+  100% { background-color: transparent; }
+}
+.tree-reveal {
+  animation: tree-reveal-flash 1.6s ease-out;
+  border-radius: 0.25rem;
+}
+
+/* Confirm and alert dialogs (DialogHost). */
+@keyframes dialog-pop {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+.dialog-pop {
+  animation: dialog-pop 140ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dialog-pop {
+    animation: none;
+  }
+}

@@ -1,0 +1,3 @@
+# The bundled Java runtime and jars are binary files (no line-ending conversion).
+vendor/** binary
+vendor/**/*.json text eol=lf

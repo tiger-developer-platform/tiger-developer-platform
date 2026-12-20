@@ -1,0 +1,657 @@
+import { useEffect, useMemo, useState } from 'react';
+import type { HttpCollectionNode } from '@tiger-developer-platform/contracts';
+
+import { errorMessage } from '../../core/api/client';
+import { Globe, Loader2 } from '../../core/icons';
+import type { ModuleWorkbench, ShellApi, TabPresentation } from '../../core/workbench/types';
+import { httpApi } from './api';
+import CollectionsPanel, { type CollectionsActions } from './components/CollectionsPanel';
+import CertificatesDialog from './components/CertificatesDialog';
+import EnvironmentsDialog from './components/EnvironmentsDialog';
+import ExportDialog from './components/ExportDialog';
+import HttpRequestView from './components/HttpRequestView';
+import HttpSidebar from './components/HttpSidebar';
+import ImportDialog, { type ParsedImport } from './components/ImportDialog';
+import { METHOD_COLORS, methodShort } from './components/methodStyle';
+import RunnerDialog from './components/RunnerDialog';
+import SaveRequestDialog, { type SaveTarget } from './components/SaveRequestDialog';
+import { useCollections } from './hooks/useCollections';
+import { useEnvironments } from './hooks/useEnvironments';
+import { useHttpHistory } from './lib/history';
+import { graphqlVariablesProblem, INTROSPECTION_QUERY, parseSchema } from './lib/graphql';
+import { runOrder, type RunItem } from './lib/runner';
+import { extractValues, runTests, setVariables, type ExtractResult, type VariableScope } from './lib/tests';
+import type { ExportTarget } from './lib/transfer.ts';
+import { fileBase64, pickedFiles } from './lib/pickedFiles';
+import {
+  createAuth,
+  createRequest,
+  filesInMemory,
+  newId,
+  resolveVariables,
+  toCurl,
+  toSendRequest,
+  urlLabel,
+  variablesOf,
+  withInheritedAuth,
+  type HttpRequestDraft,
+  type Variables,
+} from './lib/request';
+import NodeSettingsDialog, { type SettingsChange, type SettingsTarget } from './components/NodeSettingsDialog';
+import type { InheritedAuth } from './components/HttpRequestView';
+import { createHttpTab, inFlight, isDirty, isHttpModuleTab, isHttpTab, isWebSocketTab, requestSnapshot, type HttpModuleTab, type HttpTab, type SavedLink } from './tabs';
+import { presentWebSocketTab, useWebSockets } from './useWebSockets';
+import { confirmDialog } from '../../core/lib/dialogs';
+
+function presentHttpTab(tab: HttpTab): TabPresentation {
+  const { method, url } = tab.request;
+  const label = tab.saved?.name || tab.title || urlLabel(url) || 'New Request';
+  const dirty = isDirty(tab);
+  return {
+    label,
+    title: `${method} ${url || label}`,
+    tooltip: `${method} ${url || '(no URL)'}`,
+    icon: <span className={`font-mono text-[9.5px] font-bold ${METHOD_COLORS[method]}`}>{methodShort(method)}</span>,
+    renamable: true,
+    markers:
+      tab.sending || dirty ? (
+        <>
+          {tab.sending && <Loader2 size={11} className="animate-spin text-blue-400" />}
+          {dirty && <span className="h-1.5 w-1.5 rounded-full bg-amber-400" title="Unsaved changes" />}
+        </>
+      ) : undefined,
+  };
+}
+
+const linkTo = (node: HttpCollectionNode, request: HttpRequestDraft): SavedLink => ({
+  nodeId: node.id,
+  name: node.name,
+  snapshot: requestSnapshot(request),
+});
+
+/** The HTTP client in the window: request tabs, collections, environments and history. */
+export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbench<HttpModuleTab> {
+  const store = shell.tabs;
+  const { setTabs } = store;
+  const { history, add: addHistory, remove: removeHistory, clear: clearHistory } = useHttpHistory();
+  const collections = useCollections();
+  const environments = useEnvironments();
+  const [saveDialogTabId, setSaveDialogTabId] = useState<string | null>(null);
+  const [environmentsOpen, setEnvironmentsOpen] = useState(false);
+  const [certificatesOpen, setCertificatesOpen] = useState(false);
+  const [exportTarget, setExportTarget] = useState<ExportTarget | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const [settingsTarget, setSettingsTarget] = useState<SettingsTarget | null>(null);
+  /** The collection, or a folder of it, being run. */
+  const [runTarget, setRunTarget] = useState<{ collectionId: string; folderId: string | null } | null>(null);
+  const { tree, change } = collections;
+  const websockets = useWebSockets(store, environments, () => setEnvironmentsOpen(true));
+
+  const httpTabs = store.tabs.filter(isHttpTab);
+  const tabById = (id: string) => store.tabsRef.current.find((tab): tab is HttpTab => tab.id === id && isHttpTab(tab));
+  const update = (id: string, patch: Partial<HttpTab>) => store.updateTab<HttpTab>(id, patch);
+
+  const nodesById = useMemo(() => new Map((tree?.nodes ?? []).map((node) => [node.id, node])), [tree]);
+
+  /** "Collection / Folder / Folder" of a saved request. */
+  const locationOf = (nodeId: string): string | null => {
+    const node = nodesById.get(nodeId);
+    if (!node) return null;
+    const path: string[] = [];
+    for (let parent = node.parentId ? nodesById.get(node.parentId) : undefined; parent; parent = parent.parentId ? nodesById.get(parent.parentId) : undefined) {
+      path.unshift(parent.name);
+    }
+    const collection = tree?.collections.find((item) => item.id === node.collectionId);
+    return [collection?.name ?? 'Collection', ...path].join(' / ');
+  };
+
+  /** Variables for a request: its collection's, then the active environment's (which win). */
+  const variablesFor = (tab: HttpTab | undefined): Variables => {
+    const node = tab?.saved ? nodesById.get(tab.saved.nodeId) : undefined;
+    const collection = node ? tree?.collections.find((item) => item.id === node.collectionId) : undefined;
+    return collection ? { ...variablesOf(collection), ...environments.variables } : environments.variables;
+  };
+
+  /** What a saved request inherits: the nearest folder auth, else the collection's. */
+  const inheritedFor = (tab: HttpTab | undefined): InheritedAuth | null =>
+    inheritedForNode(tab?.saved ? nodesById.get(tab.saved.nodeId) : undefined);
+
+  const inheritedForNode = (node: HttpCollectionNode | undefined): InheritedAuth | null => {
+    const collection = node ? tree?.collections.find((item) => item.id === node.collectionId) : undefined;
+    if (!node || !collection) return null;
+    for (let folder = node.parentId ? nodesById.get(node.parentId) : undefined; folder; folder = folder.parentId ? nodesById.get(folder.parentId) : undefined) {
+      if (folder.auth) {
+        const owner = folder;
+        return {
+          auth: createAuth(owner.auth),
+          source: `the folder "${owner.name}"`,
+          owner: `node-${owner.id}`,
+          onEdit: () => setSettingsTarget({ kind: 'folder', folder: owner }),
+        };
+      }
+    }
+    return {
+      auth: collection.auth ? createAuth(collection.auth) : null,
+      source: `the collection "${collection.name}"`,
+      owner: `col-${collection.id}`,
+      onEdit: () => setSettingsTarget({ kind: 'collection', collection, section: 'auth' }),
+    };
+  };
+
+  /** Whose OAuth token a request uses: its own (saved or unsaved), or that of the folder or collection it inherits from. */
+  const oauthOwnerFor = (tab: HttpTab): string | null => {
+    if (tab.request.auth.type === 'inherit') return inheritedFor(tab)?.owner ?? null;
+    return tab.saved ? `node-${tab.saved.nodeId}` : `tab-${tab.id}`;
+  };
+
+  /** The request with inherited auth written in (for copies that leave the collection). */
+  const standalone = (tab: HttpTab) => withInheritedAuth(tab.request, inheritedFor(tab)?.auth ?? null);
+
+  /** Variables for OAuth token requests in the settings dialog (the dialog adds the collection's own as edited). */
+  const settingsVariables = (target: SettingsTarget): Variables => {
+    if (target.kind === 'collection') return environments.variables;
+    const collection = tree?.collections.find((item) => item.id === target.folder.collectionId);
+    return collection ? { ...variablesOf(collection), ...environments.variables } : environments.variables;
+  };
+
+  const saveSettings = async (target: SettingsTarget, settings: SettingsChange) =>
+    (await change<unknown>(() =>
+      target.kind === 'collection'
+        ? httpApi.updateCollectionSettings(target.collection.id, { variables: settings.variables ?? [], auth: settings.auth })
+        : httpApi.updateNode(target.folder.id, { auth: settings.auth }),
+    )) !== null;
+
+  // Linked tabs follow the collections: renamed requests rename the tab, deleted ones unlink it.
+  useEffect(() => {
+    if (!tree) return;
+    const nodes = new Map(tree.nodes.map((node) => [node.id, node]));
+    setTabs((tabs) => {
+      let changed = false;
+      const next = tabs.map((tab) => {
+        if (!isHttpTab(tab) || !tab.saved) return tab;
+        const node = nodes.get(tab.saved.nodeId);
+        if (node && node.name === tab.saved.name) return tab;
+        changed = true;
+        return { ...tab, saved: node ? { ...tab.saved, name: node.name } : null };
+      });
+      return changed ? next : tabs;
+    });
+  }, [tree, setTabs]);
+
+  const openTab = (request?: Partial<HttpRequestDraft>, after?: string, saved: SavedLink | null = null) => {
+    const tab = createHttpTab(request, null, saved);
+    store.addTab(tab, { after });
+    return tab.id;
+  };
+
+  /** Opens a saved request (or shows the tab that already has it). */
+  const openNode = (node: HttpCollectionNode) => {
+    if (node.kind !== 'request') return;
+    const open = httpTabs.find((tab) => tab.saved?.nodeId === node.id);
+    if (open) {
+      store.setActiveTabId(open.id);
+      return;
+    }
+    const request = createRequest(node.request);
+    openTab(request, undefined, linkTo(node, request));
+  };
+
+  // ---------------------------------------------------------------------------
+  // Sending
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Saves extracted values into the active environment or the request's
+   * collection. Results that could not be saved get a message.
+   */
+  const saveExtracted = async (collectionId: string | null, results: ExtractResult[]): Promise<ExtractResult[]> => {
+    const environment = environments.active;
+    const collection = collectionId ? tree?.collections.find((item) => item.id === collectionId) : undefined;
+    const values: Record<VariableScope, Record<string, string>> = { environment: {}, collection: {} };
+    const checked = results.map((result) => {
+      if (result.value === null) return result;
+      if (result.scope === 'environment' && !environment) return { ...result, message: 'Not saved: no environment is selected.' };
+      if (result.scope === 'collection' && !collection) return { ...result, message: 'Not saved: the request is not in a collection.' };
+      values[result.scope][result.variable] = result.value;
+      return result;
+    });
+    const failed = new Set<VariableScope>();
+    if (environment && Object.keys(values.environment).length) {
+      const saved = await environments.save(environment.id, {
+        name: environment.name,
+        variables: setVariables(environment.variables, values.environment),
+      });
+      if (!saved) failed.add('environment');
+    }
+    if (collection && Object.keys(values.collection).length) {
+      const saved = await change(() =>
+        httpApi.updateCollectionSettings(collection.id, {
+          variables: setVariables(collection.variables, values.collection),
+          auth: collection.auth,
+        }),
+      );
+      if (!saved) failed.add('collection');
+    }
+    return checked.map((result) =>
+      result.message === null && failed.has(result.scope) ? { ...result, message: `Not saved: the ${result.scope} could not be updated.` } : result,
+    );
+  };
+
+  const send = async (id: string) => {
+    const tab = tabById(id);
+    if (!tab || tab.sending) return;
+    if (!tab.request.url.trim()) {
+      update(id, { error: 'Enter the address to send the request to.', response: null });
+      return;
+    }
+    const graphqlProblem = tab.request.bodyMode === 'graphql' ? graphqlVariablesProblem(tab.request.graphql.variables) : null;
+    if (graphqlProblem) {
+      update(id, { error: graphqlProblem, response: null, testResults: null, extractResults: null });
+      return;
+    }
+    const controller = new AbortController();
+    inFlight.set(id, controller);
+    update(id, { sending: true, error: null });
+    const request = standalone(tab);
+    try {
+      // Files chosen in the browser are sent as base64; the desktop app sends their paths.
+      const contents: Record<string, string> = {};
+      for (const row of filesInMemory(request)) {
+        const file = pickedFiles.get(row.id);
+        if (!file) throw new Error(`Choose the file for "${row.name}" again: files chosen in the browser are not kept after a reload.`);
+        contents[row.id] = await fileBase64(file);
+      }
+      const response = await httpApi.send(
+        toSendRequest(request, variablesFor(tab), null, contents, oauthOwnerFor(tab)),
+        controller.signal,
+      );
+      const variables = variablesFor(tab);
+      const testResults = runTests(request.tests, response, (text) => resolveVariables(text, variables));
+      const collectionId = tab.saved ? (nodesById.get(tab.saved.nodeId)?.collectionId ?? null) : null;
+      const extractResults = request.extracts.length ? await saveExtracted(collectionId, extractValues(request.extracts, response)) : [];
+      update(id, {
+        sending: false,
+        response,
+        error: null,
+        testResults: testResults.length ? testResults : null,
+        extractResults: extractResults.length ? extractResults : null,
+      });
+      addHistory({ request, status: response.status, totalMs: response.totalMs });
+    } catch (error) {
+      if (controller.signal.aborted) {
+        update(id, { sending: false });
+        return;
+      }
+      update(id, { sending: false, response: null, testResults: null, extractResults: null, error: errorMessage(error, 'The request failed.') });
+      addHistory({ request, status: null, totalMs: null });
+    } finally {
+      if (inFlight.get(id) === controller) inFlight.delete(id);
+    }
+  };
+
+  /** Reads a GraphQL schema with an introspection query to the tab's address (its headers and auth). */
+  const fetchSchema = async (id: string) => {
+    const tab = tabById(id);
+    if (!tab) return;
+    if (!tab.request.url.trim()) throw new Error('Enter the GraphQL address first.');
+    const request = { ...standalone(tab), method: 'POST' as const, bodyMode: 'graphql' as const, graphql: { query: INTROSPECTION_QUERY, variables: '' } };
+    const response = await httpApi.send(toSendRequest(request, variablesFor(tab), null, {}, oauthOwnerFor(tab)));
+    if (response.truncated) throw new Error('The schema is larger than the response size limit.');
+    try {
+      update(id, { graphqlSchema: parseSchema(response.bodyEncoding === 'text' ? response.body : '') });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(response.status >= 400 ? `${reason} (HTTP ${response.status})` : reason, { cause: error });
+    }
+  };
+
+  /** The request of a run step for the service: inherited auth, files and the run's variables. */
+  const prepareRun = async (item: RunItem, variables: Variables) => {
+    const graphqlProblem = item.request.bodyMode === 'graphql' ? graphqlVariablesProblem(item.request.graphql.variables) : null;
+    if (graphqlProblem) throw new Error(graphqlProblem);
+    const inherited = inheritedForNode(item.node);
+    const contents: Record<string, string> = {};
+    for (const row of filesInMemory(withInheritedAuth(item.request, inherited?.auth ?? null))) {
+      const file = pickedFiles.get(row.id);
+      if (!file) throw new Error(`Choose the file for "${row.name}" again: files chosen in the browser are not kept after a reload.`);
+      contents[row.id] = await fileBase64(file);
+    }
+    const owner = item.request.auth.type === 'inherit' ? (inherited?.owner ?? null) : `node-${item.node.id}`;
+    return toSendRequest(item.request, variables, inherited?.auth ?? null, contents, owner);
+  };
+
+  const cancel = (id: string) => {
+    inFlight.get(id)?.abort();
+    inFlight.delete(id);
+    update(id, { sending: false });
+  };
+
+  // ---------------------------------------------------------------------------
+  // Saving
+  // ---------------------------------------------------------------------------
+
+  /** Saves the tab into its saved request, or asks where to save it. */
+  const save = async (id: string, saveAs = false) => {
+    const tab = tabById(id);
+    if (!tab) return;
+    if (!tab.saved || saveAs || !nodesById.has(tab.saved.nodeId)) {
+      if (tree) setSaveDialogTabId(id);
+      return;
+    }
+    const request = tab.request;
+    const node = await change(() => httpApi.updateNode(tab.saved!.nodeId, { request: request as unknown as Record<string, unknown> }));
+    if (node) update(id, { saved: linkTo(node, request), title: null });
+  };
+
+  const saveTo = async (tabId: string, target: SaveTarget) => {
+    const tab = tabById(tabId);
+    setSaveDialogTabId(null);
+    if (!tab) return;
+    const request = tab.request;
+    const node = await change(async () => {
+      const collectionId = target.collectionId ?? (await httpApi.createCollection(target.newCollection)).id;
+      return httpApi.createNode({
+        collectionId,
+        parentId: target.parentId,
+        kind: 'request',
+        name: target.name,
+        request: request as unknown as Record<string, unknown>,
+      });
+    });
+    if (!node) return;
+    update(tabId, { saved: linkTo(node, request), title: null });
+    // The token got for the unsaved tab goes with it.
+    if (!tab.saved && request.auth.type === 'oauth2') void httpApi.oauthMove(`tab-${tabId}`, `node-${node.id}`).catch(() => undefined);
+  };
+
+  // ---------------------------------------------------------------------------
+  // Import
+  // ---------------------------------------------------------------------------
+
+  const importParsed = async (parsed: ParsedImport): Promise<boolean> => {
+    if (parsed.kind === 'curl') {
+      openTab(parsed.request);
+      return true;
+    }
+    if (parsed.kind === 'native') {
+      // Environments first: a failed collection then leaves nothing half-imported behind it.
+      for (const environment of parsed.environments) {
+        const saved = await environments.save(null, {
+          name: environment.name,
+          variables: environment.variables.map((variable) => ({ id: newId(), ...variable })),
+        });
+        if (!saved) return false;
+        if (!environments.active) environments.setActiveId(saved.id);
+      }
+      for (const collection of parsed.collections) {
+        const imported = await change(() =>
+          httpApi.importCollection({
+            name: collection.name,
+            items: collection.items,
+            variables: collection.variables.map((variable) => ({ id: newId(), ...variable })),
+            auth: collection.auth as unknown as Record<string, unknown> | null,
+          }),
+        );
+        if (!imported) return false;
+      }
+      if (parsed.collections.length) shell.revealSidebar('http');
+      return true;
+    }
+    const variables = parsed.variables.map((variable) => ({ id: newId(), ...variable }));
+    if (parsed.kind === 'environment') {
+      const saved = await environments.save(null, { name: parsed.name, variables });
+      if (saved && !environments.active) environments.setActiveId(saved.id);
+      return saved !== null;
+    }
+    const imported = await change(() =>
+      httpApi.importCollection({
+        name: parsed.name,
+        items: parsed.items,
+        variables,
+        auth: parsed.auth as unknown as Record<string, unknown> | null,
+      }),
+    );
+    if (!imported) return false;
+    shell.revealSidebar('http');
+    return true;
+  };
+
+  // ---------------------------------------------------------------------------
+  // Collections panel
+  // ---------------------------------------------------------------------------
+
+  const actions: CollectionsActions = {
+    open: openNode,
+    import: () => setImportOpen(true),
+    certificates: () => setCertificatesOpen(true),
+    exportCollection: (collection) => setExportTarget({ kind: 'collection', collection, nodes: tree?.nodes ?? [] }),
+    exportFolder: (folder) => {
+      const collection = tree?.collections.find((item) => item.id === folder.collectionId);
+      if (collection) setExportTarget({ kind: 'folder', collection, folder, nodes: tree?.nodes ?? [] });
+    },
+    run: (collectionId, folderId) => setRunTarget({ collectionId, folderId }),
+    settings: setSettingsTarget,
+    newCollection: async () => (await change(() => httpApi.createCollection('New Collection')))?.id ?? null,
+    renameCollection: (id, name) => void change(() => httpApi.renameCollection(id, name)),
+    deleteCollection: async (collection) => {
+      if (await confirmDialog({ message: `Delete the collection "${collection.name}" with all its requests?`, confirmLabel: 'Delete', danger: true })) {
+        void change(() => httpApi.deleteCollection(collection.id));
+      }
+    },
+    newRequest: async (collectionId, parentId) => {
+      const request = createRequest({ auth: { type: 'inherit' } });
+      const node = await change(() =>
+        httpApi.createNode({
+          collectionId,
+          parentId,
+          kind: 'request',
+          name: 'New Request',
+          request: request as unknown as Record<string, unknown>,
+        }),
+      );
+      if (node) openTab(request, undefined, linkTo(node, request));
+    },
+    newFolder: async (collectionId, parentId) =>
+      (await change(() => httpApi.createNode({ collectionId, parentId, kind: 'folder', name: 'New Folder' })))?.id ?? null,
+    renameNode: (id, name) => void change(() => httpApi.updateNode(id, { name })),
+    duplicateNode: (id) => void change(() => httpApi.duplicateNode(id)),
+    deleteNode: async (node) => {
+      const what = node.kind === 'folder' ? `the folder "${node.name}" with everything in it` : `"${node.name}"`;
+      if (await confirmDialog({ message: `Delete ${what}?`, confirmLabel: 'Delete', danger: true })) void change(() => httpApi.deleteNode(node.id));
+    },
+    moveNode: (id, target) => void change(() => httpApi.moveNode(id, { ...target })),
+    copyCurl: (node) => {
+      const tab = createHttpTab(createRequest(node.request), null, linkTo(node, createRequest(node.request)));
+      void navigator.clipboard.writeText(toCurl(tab.request, variablesFor(tab), inheritedFor(tab)?.auth ?? null));
+    },
+  };
+
+  const activeTab = httpTabs.find((tab) => tab.id === store.activeTabId);
+  const dirtyNodeIds = new Set(httpTabs.filter(isDirty).map((tab) => tab.saved!.nodeId));
+  const saveDialogTab = saveDialogTabId ? httpTabs.find((tab) => tab.id === saveDialogTabId) : undefined;
+
+  return {
+    owns: isHttpModuleTab,
+    presentTab: (tab) => (isWebSocketTab(tab) ? presentWebSocketTab(tab) : presentHttpTab(tab)),
+    renderTab: (tab) => isWebSocketTab(tab) ? websockets.render(tab) : (
+      <HttpRequestView
+        tab={tab}
+        variables={variablesFor(tab)}
+        inheritedAuth={inheritedFor(tab)}
+        location={tab.saved ? locationOf(tab.saved.nodeId) : null}
+        dirty={isDirty(tab)}
+        environments={environments}
+        saveShortcut={shell.key('saveQuery')}
+        onChange={(request) => update(tab.id, { request })}
+        onSend={() => void send(tab.id)}
+        onFetchSchema={() => fetchSchema(tab.id)}
+        onCancel={() => cancel(tab.id)}
+        onSave={() => void save(tab.id)}
+        onManageEnvironments={() => setEnvironmentsOpen(true)}
+        onManageCertificates={() => setCertificatesOpen(true)}
+      />
+    ),
+    tabMenu: (tab) => isWebSocketTab(tab) ? [
+      { label: 'Duplicate Connection', onSelect: () => void websockets.open(structuredClone(tab.draft), tab.id) },
+      { separator: true },
+    ] : [
+      { label: 'Save', shortcut: shell.key('saveQuery'), onSelect: () => void save(tab.id) },
+      { label: 'Save As…', onSelect: () => void save(tab.id, true) },
+      { label: 'Duplicate Request', onSelect: () => void openTab(structuredClone(standalone(tab)), tab.id) },
+      {
+        label: 'Copy as cURL',
+        onSelect: () => void navigator.clipboard.writeText(toCurl(standalone(tab), variablesFor(tab))),
+      },
+      { separator: true },
+    ],
+    canCloseTab: async (tab) =>
+      isWebSocketTab(tab) ||
+      !isDirty(tab) ||
+      confirmDialog({ message: `Close "${tab.saved?.name ?? tab.title}" without saving the changes?`, confirmLabel: "Don't save", danger: true }),
+    renameTab: (tab, title) => {
+      const name = title.trim();
+      if (isHttpTab(tab) && tab.saved && name) void change(() => httpApi.updateNode(tab.saved!.nodeId, { name }));
+      else update(tab.id, { title: name || null });
+    },
+    newTab: (beside) => openTab(undefined, beside?.id),
+    menus: {
+      file: [
+        { label: 'New HTTP Request', onSelect: () => void openTab() },
+        { label: 'New WebSocket Connection', onSelect: () => void websockets.open() },
+        { label: 'New Collection…', onSelect: () => void actions.newCollection() },
+        { label: 'HTTP Environments…', onSelect: () => setEnvironmentsOpen(true) },
+        { separator: true },
+        { label: 'Import…', onSelect: () => setImportOpen(true) },
+        {
+          label: 'Export All…',
+          disabled: !tree?.collections.length && !environments.environments.length,
+          onSelect: () =>
+            setExportTarget({
+              kind: 'all',
+              collections: tree?.collections ?? [],
+              nodes: tree?.nodes ?? [],
+              environments: environments.environments,
+            }),
+        },
+        {
+          label: 'Run Collection…',
+          disabled: !tree?.collections.length,
+          submenu: (tree?.collections ?? []).map((collection) => ({ label: collection.name, onSelect: () => setRunTarget({ collectionId: collection.id, folderId: null }) })),
+          onSelect: () => undefined,
+        },
+        { separator: true },
+        {
+          label: 'Save',
+          shortcut: shell.key('saveQuery'),
+          disabled: !activeTab,
+          onSelect: () => {
+            if (activeTab) void save(activeTab.id);
+          },
+        },
+        {
+          label: 'Save As…',
+          disabled: !activeTab,
+          onSelect: () => {
+            if (activeTab) void save(activeTab.id, true);
+          },
+        },
+      ],
+    },
+    sidebar: {
+      label: 'HTTP Client',
+      icon: <Globe size={19} />,
+      content: (
+        <HttpSidebar
+          collections={
+            <CollectionsPanel
+              tree={tree}
+              error={collections.error}
+              activeNodeId={activeTab?.saved?.nodeId ?? null}
+              dirtyNodeIds={dirtyNodeIds}
+              actions={actions}
+              onRetry={() => void collections.reload()}
+            />
+          }
+          history={history}
+          onNew={() => void openTab()}
+          onNewWebSocket={() => void websockets.open()}
+          onOpen={(entry) => void openTab(structuredClone(entry.request))}
+          onRemove={removeHistory}
+          onClear={clearHistory}
+        />
+      ),
+    },
+    overlays: (
+      <>
+        {saveDialogTab && tree && (
+          <SaveRequestDialog
+            tree={tree}
+            initialName={
+              saveDialogTab.title ||
+              urlLabel(resolveVariables(saveDialogTab.request.url, variablesFor(saveDialogTab))) ||
+              'New Request'
+            }
+            initialCollectionId={saveDialogTab.saved ? nodesById.get(saveDialogTab.saved.nodeId)?.collectionId : null}
+            onSave={(target) => void saveTo(saveDialogTab.id, target)}
+            onCancel={() => setSaveDialogTabId(null)}
+          />
+        )}
+        {settingsTarget && (
+          <NodeSettingsDialog
+            target={settingsTarget}
+            onSave={(settings) => saveSettings(settingsTarget, settings)}
+            onClose={() => setSettingsTarget(null)}
+            variables={settingsVariables(settingsTarget)}
+          />
+        )}
+        {importOpen && <ImportDialog onImport={importParsed} onClose={() => setImportOpen(false)} />}
+        {environmentsOpen && (
+          <EnvironmentsDialog
+            environments={environments}
+            onClose={() => setEnvironmentsOpen(false)}
+            onExport={(environment) => {
+              setEnvironmentsOpen(false);
+              setExportTarget({ kind: 'environment', environment });
+            }}
+          />
+        )}
+        {exportTarget && (
+          <ExportDialog target={exportTarget} onClose={() => setExportTarget(null)} />
+        )}
+        {certificatesOpen && <CertificatesDialog onClose={() => setCertificatesOpen(false)} />}
+        {runTarget && tree && (() => {
+          const collection = tree.collections.find((item) => item.id === runTarget.collectionId);
+          if (!collection) return null;
+          const folder = runTarget.folderId ? nodesById.get(runTarget.folderId) : undefined;
+          // Variables and the environment as the run starts; the values it saves are added to these.
+          const environment = environments.active;
+          return (
+            <RunnerDialog
+              title={folder ? `${collection.name} / ${folder.name}` : collection.name}
+              items={runOrder(tree.nodes, collection.id, runTarget.folderId)}
+              environmentName={environment?.name ?? null}
+              collectionVariables={variablesOf(collection)}
+              environmentVariables={environments.variables}
+              prepare={prepareRun}
+              send={(request, signal) => httpApi.send(request, signal)}
+              saveVariables={async (values) => {
+                if (environment && Object.keys(values.environment).length) {
+                  await environments.save(environment.id, { name: environment.name, variables: setVariables(environment.variables, values.environment) });
+                }
+                if (Object.keys(values.collection).length) {
+                  await change(() =>
+                    httpApi.updateCollectionSettings(collection.id, {
+                      variables: setVariables(collection.variables, values.collection),
+                      auth: collection.auth,
+                    }),
+                  );
+                }
+              }}
+              onClose={() => setRunTarget(null)}
+            />
+          );
+        })()}
+      </>
+    ),
+  };
+}

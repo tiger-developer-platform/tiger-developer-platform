@@ -1,0 +1,15 @@
+import { Module } from '@nestjs/common';
+
+import { ConnectionsModule } from './connections/connections.module';
+import { DriversModule } from './drivers/drivers.module';
+import { JdbcDriversModule } from './jdbc-drivers/jdbc-drivers.module';
+import { QueriesModule } from './queries/queries.module';
+
+/**
+ * Database feature: connection profiles and collections, database drivers
+ * (native and JDBC), queries, scripts, table data and schema tools.
+ */
+@Module({
+  imports: [ConnectionsModule, DriversModule, JdbcDriversModule, QueriesModule],
+})
+export class DatabaseFeatureModule {}

@@ -1,0 +1,151 @@
+# Architecture
+
+Tiger Developer Platform is built as a **core** (the shell every tool shares) plus **modules** (one per tool). There are two modules: `database` and `http` (an API client). New tools are added as new modules next to them, without changing the core.
+
+## The rule
+
+**Core never imports from modules.** Lint enforces this in both apps:
+
+- web: `no-restricted-imports` for `src/core/**` in `apps/web/eslint.config.js`
+- service: the `src/core/**` override in `apps/local-service/.oxlintrc.json`
+
+Only the composition roots know which modules exist:
+
+| App | Composition root | Module list |
+|---|---|---|
+| web | `src/App.tsx` | `src/modules/index.ts` (`MODULES`) |
+| service | `src/app.module.ts` | `src/modules/index.ts` (`FEATURE_MODULES`) |
+
+Modules may import from core. They should not import from each other. Anything two modules need belongs in core.
+
+## Local service (`apps/local-service/src`)
+
+```
+core/
+  core.module.ts      CoreModule: StorageModule (global) + CredentialModule
+  storage/            App SQLite database (StorageService) and its migrations
+  credentials/        OS keychain access for saved secrets
+  auth/               Session token guard (every request from the desktop shell)
+  lifecycle.ts        Shutdown handling, process-memory reporting
+modules/
+  index.ts            FEATURE_MODULES
+  database/
+    database-feature.module.ts
+    connections/ drivers/ jdbc-drivers/ queries/
+  http/
+    http-feature.module.ts
+    http-client.service.ts   Sends requests for the UI (POST /http/send), with undici:
+                             multipart bodies, and an agent that accepts any certificate
+    collections/             Saved requests in folders (/http/collections, /http/nodes),
+                             and importing a whole collection in one transaction
+    environments/            Environments and their variables (/http/environments)
+```
+
+Collections and environments are stored in the service database (migrations 9 and 10). A saved request is stored as opaque JSON: the web app owns its shape. Secret variables of environments and collections are stored encrypted (`variables/secret-variables.ts`). Collections also hold auth, and folders can override it; a request whose auth is "inherit" uses the nearest one. The web app resolves this when it sends a request.
+
+HTTP client secrets are encrypted with AES-256-GCM by `variables/secret-vault.ts`; only its key is in the OS credential store (entry `http-vault-key`). The credential store limits an entry to 2560 bytes (1280 characters on Windows), which JWTs often exceed, so values are not stored there directly. Auth secrets (Bearer token, Basic and OAuth password, API key value, OAuth client secret) of saved requests, folders and collections are kept in an encrypted `secrets` field of the stored auth (`variables/auth-secrets.ts`); a value that is only a `{{variable}}` reference stays as typed. Because the secrets live in the row, duplicating and deleting rows need nothing more. Secrets that earlier versions saved in plain text, or as separate credential store entries, are read and re-encrypted (auth on the first load of the tree, variables when they are next saved).
+
+OAuth 2.0 (`oauth/`): the web app sends the settings (variables filled in) and an owner: `node-<id>`, `col-<id>` or `tab-<id>` for an unsaved tab. The service gets tokens (client credentials, password, or authorization code with PKCE: it listens on the loopback redirect address, default `http://localhost:47689/callback`, for up to 5 minutes while the user signs in in the browser; or device code: it asks the device authorization endpoint for a user code, which the UI shows, and polls the token endpoint at the given interval until the user approves, declines or the code expires), keeps them encrypted in `http_oauth_tokens` (migration 11; unsaved tabs in memory only), and adds `Authorization: Bearer` when a request with `oauth` is sent, refreshing or fetching the token when it is expiring. A token is used only with the settings it was issued for (fingerprint of grant, URLs, client id, scope and username). The UI only sees a token's status and first characters; copied cURL commands get a placeholder. Request history in the web app keeps no auth secrets. Unsaved drafts in open tabs are still persisted with the rest of the workspace in local storage.
+
+Client certificates (`certificates/`): PEM certificate and key, or a PFX/P12 file, with an optional passphrase, set up for a host (`*.example.com` covers subdomains) and optionally a port. Files are checked when saved (passphrase, key matching the certificate) and stored encrypted in `http_certificates` (migration 12); the UI sees file names and the certificate's subject, issuer and expiry. When any are enabled, requests and OAuth token calls go through an undici agent whose connector picks the most specific certificate for each https connection, so redirects to other hosts never present it. A request's Settings show which certificate its URL would use.
+
+Trusted CA certificates (same module): PEM bundles or DER files, stored as PEM in `http_ca_certificates` (migration 13; public data, not encrypted). When any are enabled, the agent trusts them on top of Node's default roots (`tls.getCACertificates('default')`), with certificate checks kept; "Accept any certificate" still skips the checks. Certificate errors point to both options.
+
+Proxy (`proxy/`): one setting (migration 14, `http_proxy`; the password encrypted with the vault) with an http:// or https:// proxy address, optional Basic credentials and hosts reached directly (local addresses by default; `*.example.com` covers a domain and its subdomains). `HttpProxyService.dispatcher` is what requests and OAuth token calls use: without a proxy it is the certificate agent (or one that accepts any certificate); with one, a routing dispatcher sends bypassed hosts directly, http targets as plain proxy requests (undici `ProxyAgent` without tunnelling, since many proxies allow CONNECT only to port 443) and https targets through a CONNECT tunnel on which the certificate connector starts TLS, so client certificates and trusted CAs still apply. Proxy refusals (407) and unreachable proxies get readable errors. NTLM and Kerberos proxy sign-in are not supported. The UI has it as the Proxy view of the Certificates dialog.
+
+A feature module is a NestJS module that imports what it needs from core, for example `StorageService`. Register it in `FEATURE_MODULES`.
+
+## Web app (`apps/web/src`)
+
+```
+core/
+  workbench/
+    Workbench.tsx     The window: header, sidebar, tab groups, status bar, dialogs
+    useTabStore.ts    Tabs of every module: groups, persistence, detach/adopt
+    types.ts          The module contract (WorkbenchModule, ModuleWorkbench, ShellApi)
+  components/         Shared UI: TabsBar, Modal, CodeEditor, menus, Settings and About dialogs
+  hooks/ lib/ api/ icons/
+modules/
+  index.ts            MODULES
+  database/
+    index.ts          databaseModule (the WorkbenchModule)
+    useDatabaseWorkbench.tsx
+    tabs.ts           Tab types and how they are stored
+    tabPresentation.tsx
+    settings/         Settings pages of the module
+    components/ hooks/ lib/ api/
+  http/
+    index.ts          httpModule
+    useHttpWorkbench.tsx
+    tabs.ts           The "http:request" tab kind
+    lib/              Request building (params, auth, body, {{variables}}, cURL), history,
+                      the app's own export file, cURL and Postman import and export (in the browser)
+    hooks/            Collections and environments from the service
+    components/       Request and response views, collections tree, history,
+                      save and environments dialogs
+```
+
+### The module contract
+
+A module is a `WorkbenchModule` (static description) plus a hook, `useWorkbench(shell)`, that returns the module's contributions to the window (`ModuleWorkbench`).
+
+**Static (`WorkbenchModule`)**
+
+- `tabKinds`: one `TabKindDefinition` per tab kind (`serialize`, `revive`, `dispose`, `detachBlocker`, `isBlank`).
+- `createDefaultTab`: the tab shown when the window would otherwise be empty.
+- `settingsSections`: pages in the Settings dialog.
+- `About`: a section in the About dialog.
+
+**Per render (`ModuleWorkbench`)**
+
+- `owns(tab)`, `presentTab`, `renderTab`: what the module shows for its tabs.
+- `tabMenu`, `canCloseTab`, `renameTab`, `newTab`.
+- `menus` (File, View; the menu bar's File menu shows only the module whose sidebar panel is selected, while shortcuts and the command palette keep every module's entries), `sidebar` (label, icon, content), `statusBar`, `overlays` (the module's dialogs).
+- `renderQuickOpen` and `searchPlaceholder` (Ctrl+P).
+- `onTabsAdopted`: runs after tabs come back from a closed extra window.
+
+**From the shell (`ShellApi`)**
+
+The module receives the settings, the shared tab store, which tabs are visible, the shell's keyboard shortcuts, and the shared UI state: sidebar (`revealSidebar(moduleId)` shows the module's panel), Settings dialog and Quick Open.
+
+### Sidebar and activity bar
+
+With more than one sidebar panel the shell shows an activity bar at the left edge, with one icon per module. Clicking an icon shows that module's panel, and clicking the icon of the panel already shown hides the sidebar. The chosen panel is remembered. The panels are also listed in the View menu.
+
+The "+" button of a tab group opens a new tab of the module that owns the group's active tab.
+
+### Tabs
+
+All tabs live in one store, so groups, split view, pinning, ordering and "move to new window" work the same for every module. The stored workspace format (`{ tabs, activeTabId, groups }`) has not changed. Each tab kind writes and reads its own entry through `serialize` and `revive`. Entries of an unknown kind are dropped when the workspace is loaded.
+
+Give tab kinds of new modules a namespaced name, such as `http:request`. A module must only act on its own tabs: filter the store's tabs with its `owns` check before treating them as its own type. The database kinds (`query`, `table`, `er`, `compare`, `activity`) keep their old names so existing workspaces still load.
+
+## Adding a module
+
+1. Service: create `src/modules/<name>/<name>-feature.module.ts` and add it to `FEATURE_MODULES`.
+2. Shared types: add them to `packages/contracts`.
+3. Web: create `src/modules/<name>/index.ts` that exports a `WorkbenchModule`. Add it to `MODULES` and call its `useWorkbench` in `useModules` (`src/App.tsx`).
+
+## Next steps
+
+These are known limits of the current split:
+
+- **Quick Open.** One module renders Quick Open. Split it into providers that each module contributes, so results from all modules appear together.
+- **Settings and shortcuts.** `AppSettings` and the shortcut list still hold database-specific fields (row limits, formatting, snippets). Give each module its own settings slice and shortcut definitions.
+- **Storage migrations.** The service has a single `user_version` migration chain, shared by both modules (the HTTP tables are migrations 9 and 10). Give each module its own migrations, tracked per module.
+- **Contracts.** `packages/contracts` is one file. Split it by module.
+- **HTTP client.** Multipart files chosen in the desktop app are stored by path and read by the service when the request is sent; in the browser there is no path, so the file is kept in memory and sent as base64 (it must be chosen again after a reload).
+
+The app's own export file (`lib/transfer.ts`, `.tdp-http.json`) has `format: "tiger-developer-platform.http"` and a `version`, like the database module's connections file. It holds collections (variables, auth, folders and requests as the normalized request draft, so nothing is lost) and environments; a folder is exported as a collection with the auth its requests inherit. Secret variable values and auth secrets are left empty unless the user asks for them, and the file records which. Import refuses a newer `version`, normalizes every request with `createRequest`, and creates environments before collections through the same endpoints as Postman imports. Postman export (`lib/postman-export.ts`) writes Collection v2.1 and environment files from the loaded tree, in the shape the importer reads back (redirect and TLS settings go to `protocolProfileBehavior`; timeouts have no Postman field). Secret values and auth secrets are exported empty unless the user asks for them; `{{variable}}` references are kept.
+
+Cancelling: the web app aborts its call to `POST /http/send`; the controller sees the connection close before the response is written and aborts the outgoing request (also while its body is read), which then ends with 499 instead of running until its timeout.
+
+GET requests may have a body (HEAD may not). fetch refuses one, so the service sends those through undici's `request` with the same dispatcher (certificates, CAs), its redirect interceptor and the same timeout and cancel signal; copied cURL commands get `-X GET` so curl does not turn them into POST.
+
+Checks and variable saves (`lib/tests.ts`) are part of a request (`tests`, `extracts`) and run in the web app on each response. They are declarative rather than scripts, so an imported collection cannot run code in the app (which holds the service session token). A check reads the status, time, a header, a JSON path (`data.items[0].id`, `items[-1]`, `items.length`) or the body text and compares it; expected values take `{{variables}}` and are read as JSON when they are JSON. A save writes the value into the active environment or the request's collection, keeping the variable's place and secret flag. The response panel lists the results. GraphQL (`lib/graphql.ts`, `GraphqlEditor`) is a body mode: the draft keeps `graphql: {query, variables}` and the body is built as JSON when sending, so variables, auth, proxy, certificates, checks and the runner work as for any request. Variables that are not a JSON object stop the request before it is sent. The schema explorer sends the standard introspection query to the request's address with its headers and auth and keeps the parsed schema on the tab in memory. cURL bodies made of only `query`, `variables` and `operationName` are imported as GraphQL, and Postman's `graphql` body mode maps both ways.
+
+WebSocket connections run in the service (`websocket/http-websocket.service.ts`, undici's WebSocket) so headers, OAuth, client certificates, trusted CAs and the proxy apply as for requests; through a proxy, upgrades always use a CONNECT tunnel. `POST /http/websocket` opens one and answers with an NDJSON stream of its events (`open` with the connection id, `message` in both directions, `error`, `close`) that ends when it closes; the connection closes when the app stops reading. Messages are sent with `POST /http/websocket/:id/send` and the connection closed with `/close`. In the web app a WebSocket tab (`useWebSockets`, `WebSocketView`, `lib/websocket.ts`) is a second tab kind of the HTTP module; it keeps its settings with the workspace but is not saved in collections, and its log (the last 2000 lines) stays in memory.
+
+The collection runner (`lib/runner.ts`, `RunnerDialog`) sends the requests under a collection or folder depth first in their saved order, through the same service endpoint and with the same inherited auth as single requests. It starts from the collection and active environment variables and adds each saved value to them, so later requests see it; the saved values are also written back unless the user turns that off. Stopping cancels the request in flight. Postman export writes them as a test script (`pm.test`, `pm.environment.set`) whose first line keeps the rows, so an import back restores them; other Postman scripts are still left out.
+
+Next steps for the module: OAuth 2.0 ID token details.

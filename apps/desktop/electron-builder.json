@@ -1,0 +1,61 @@
+{
+  "$schema": "https://raw.githubusercontent.com/electron-userland/electron-builder/master/packages/app-builder-lib/scheme.json",
+  "appId": "com.tigerdeveloperplatform.app",
+  "productName": "Tiger Developer Platform",
+  "copyright": "Copyright © Tiger Developer Platform",
+  "directories": {
+    "app": "build/app",
+    "output": "release",
+    "buildResources": "build-resources"
+  },
+  "files": [
+    "**/*"
+  ],
+  "artifactName": "Tiger-Developer-Platform-${version}-${arch}.${ext}",
+  "asar": true,
+  "asarUnpack": [
+    "**/*.node"
+  ],
+  "npmRebuild": false,
+  "publish": {
+    "provider": "github",
+    "owner": "tiger-developer-platform",
+    "repo": "tiger-developer-platform",
+    "releaseType": "draft"
+  },
+  "mac": {
+    "category": "public.app-category.developer-tools",
+    "target": [
+      "dmg",
+      "zip"
+    ],
+    "identity": "-",
+    "hardenedRuntime": false
+  },
+  "dmg": {
+    "artifactName": "Tiger-Developer-Platform-${version}-${arch}.${ext}"
+  },
+  "win": {
+    "target": [
+      "nsis",
+      "portable",
+      "zip"
+    ],
+    "artifactName": "Tiger-Developer-Platform-${version}-${arch}-win.${ext}"
+  },
+  "nsis": {
+    "oneClick": false,
+    "perMachine": false,
+    "allowToChangeInstallationDirectory": true,
+    "artifactName": "Tiger-Developer-Platform-Setup-${version}-${arch}.${ext}"
+  },
+  "portable": {
+    "artifactName": "Tiger-Developer-Platform-Portable-${version}-${arch}.${ext}"
+  },
+  "linux": {
+    "target": [
+      "AppImage"
+    ],
+    "category": "Development"
+  }
+}

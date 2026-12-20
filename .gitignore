@@ -1,0 +1,40 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+build/
+out/
+release/
+*.tsbuildinfo
+.turbo/
+coverage/
+
+# Env
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+logs/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Local data
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# Java libraries for IBM i (AS400), downloaded by scripts/build-java.mjs
+apps/local-service/java/lib/
+# Development JRE unpacked by build:java from the vendor/jre archive
+apps/local-service/java/jre/
+
+# Claude Code local settings (per user; not committed)
+.claude/

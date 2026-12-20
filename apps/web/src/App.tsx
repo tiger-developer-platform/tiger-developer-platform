@@ -1,0 +1,24 @@
+import type { ModuleWorkbench, ShellApi } from './core/workbench/types';
+import Workbench from './core/workbench/Workbench';
+import { MODULES } from './modules';
+import { databaseModule } from './modules/database';
+import type { WorkspaceTab } from './modules/database/tabs';
+import { httpModule } from './modules/http';
+import type { HttpModuleTab } from './modules/http/tabs';
+
+/**
+ * Each module's workbench hook, always called in the same order as MODULES.
+ * The shell's tab store holds the tabs of every module; each module acts only
+ * on its own kinds.
+ */
+function useModules(shell: ShellApi): ModuleWorkbench[] {
+  const database = databaseModule.useWorkbench(shell as unknown as ShellApi<WorkspaceTab>);
+  const http = httpModule.useWorkbench(shell as unknown as ShellApi<HttpModuleTab>);
+  return [database as unknown as ModuleWorkbench, http as unknown as ModuleWorkbench];
+}
+
+function App() {
+  return <Workbench modules={MODULES} useModules={useModules} />;
+}
+
+export default App;

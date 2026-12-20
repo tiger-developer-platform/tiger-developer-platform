@@ -1,0 +1,294 @@
+import type { HttpImportItem, HttpMethod } from '@tiger-developer-platform/contracts';
+
+import { readPostmanEvents } from './postman-tests.ts';
+import {
+  createRequest,
+  HTTP_METHODS,
+  keyValue,
+  multipartRow,
+  DEFAULT_REDIRECT_URI,
+  NO_AUTH,
+  paramsFromUrl,
+  type HttpRequestDraft,
+  type KeyValue,
+  type OAuthGrant,
+  type RequestAuth,
+} from './request.ts';
+
+/** A variable read from a Postman file. */
+export interface ImportedVariable {
+  name: string;
+  value: string;
+  enabled: boolean;
+  secret: boolean;
+}
+
+export type PostmanImport =
+  | {
+      kind: 'collection';
+      name: string;
+      items: HttpImportItem[];
+      /** Collection variables. */
+      variables: ImportedVariable[];
+      /** Auth of the collection (requests inherit it). */
+      auth: RequestAuth | null;
+      requests: number;
+      folders: number;
+      warnings: string[];
+    }
+  | { kind: 'environment'; name: string; variables: ImportedVariable[]; warnings: string[] };
+
+type Json = Record<string, unknown>;
+
+const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
+const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+const str = (value: unknown): string =>
+  typeof value === 'string' ? value : typeof value === 'number' || typeof value === 'boolean' ? String(value) : '';
+
+const INHERIT: RequestAuth = { ...NO_AUTH, type: 'inherit' };
+
+
+/** Reads a Postman collection (v2.0 / v2.1) or environment export. Throws when it is neither. */
+export function parsePostman(text: string): PostmanImport {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error('The file is not valid JSON.');
+  }
+  if (!isObject(data)) throw new Error('The file is not a Postman export.');
+
+  // Environment export.
+  if (Array.isArray(data.values) && (data._postman_variable_scope === 'environment' || typeof data.name === 'string')) {
+    return {
+      kind: 'environment',
+      name: str(data.name).trim() || 'Imported environment',
+      variables: list(data.values)
+        .filter(isObject)
+        .filter((row) => str(row.key))
+        .map((row) => ({
+          name: str(row.key).replace(/[{}\r\n]/g, ''),
+          value: str(row.value),
+          enabled: row.enabled !== false,
+          secret: row.type === 'secret',
+        })),
+      warnings: [],
+    };
+  }
+
+  if (Array.isArray(data.requests) && !Array.isArray(data.item)) {
+    throw new Error('Postman v1 collections are not supported. Export the collection again as Collection v2.1.');
+  }
+  if (!isObject(data.info) || !Array.isArray(data.item)) throw new Error('The file is not a Postman collection or environment.');
+
+  const warnings = new Set<string>();
+  let requests = 0;
+  let folders = 0;
+
+  /** Postman "auth" → our auth. null: inherit from the parent. */
+  const readAuth = (auth: unknown, where: string): RequestAuth | null => {
+    if (!isObject(auth)) return null;
+    const type = str(auth.type);
+    if (type === 'inherit') return null;
+    // v2.1: [{ key, value }], v2.0: { key: value }.
+    const settings = (value: unknown): Record<string, string> => {
+      if (Array.isArray(value)) {
+        return Object.fromEntries(value.filter(isObject).map((row) => [str(row.key), str(row.value)]));
+      }
+      return isObject(value) ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, str(item)])) : {};
+    };
+    const values = settings(auth[type]);
+    if (type === 'noauth' || type === '') return NO_AUTH;
+    if (type === 'bearer') return { ...NO_AUTH, type: 'bearer', token: values.token ?? '' };
+    if (type === 'basic') return { ...NO_AUTH, type: 'basic', username: values.username ?? '', password: values.password ?? '' };
+    if (type === 'apikey') {
+      return {
+        ...NO_AUTH,
+        type: 'apikey',
+        keyName: values.key ?? '',
+        keyValue: values.value ?? '',
+        keyIn: values.in === 'query' ? 'query' : 'header',
+      };
+    }
+    if (type === 'oauth2') {
+      const grants: Record<string, OAuthGrant> = {
+        authorization_code: 'authorization_code',
+        authorization_code_with_pkce: 'authorization_code',
+        client_credentials: 'client_credentials',
+        password_credentials: 'password',
+        // Written by this app's export; Postman itself has no device code grant.
+        device_code: 'device_code',
+      };
+      const grant = grants[values.grant_type ?? 'authorization_code'];
+      if (!grant) warnings.add(`The ${values.grant_type} OAuth 2.0 grant is not supported (${where}); the authorization code is used.`);
+      if (values.accessToken) warnings.add(`OAuth 2.0 tokens were left out (${where}); get a new one in the Auth settings.`);
+      return {
+        ...NO_AUTH,
+        type: 'oauth2',
+        grantType: grant ?? 'authorization_code',
+        authUrl: values.authUrl ?? '',
+        tokenUrl: values.accessTokenUrl ?? '',
+        clientId: values.clientId ?? '',
+        clientSecret: values.clientSecret ?? '',
+        scope: values.scope ?? '',
+        redirectUri: values.redirect_uri || DEFAULT_REDIRECT_URI,
+        clientAuth: values.client_authentication === 'body' ? 'body' : 'basic',
+        // Postman only uses PKCE when asked to; most providers accept it either way.
+        usePkce: true,
+        username: values.username ?? '',
+        password: values.password ?? '',
+      };
+    }
+    warnings.add(`${type} auth is not supported (${where}); it was left out.`);
+    return NO_AUTH;
+  };
+
+  const readRows = (value: unknown): KeyValue[] =>
+    list(value)
+      .filter(isObject)
+      .filter((row) => str(row.key) || str(row.value))
+      .map((row) => keyValue(str(row.key), str(row.value), row.disabled !== true));
+
+  const readUrl = (value: unknown): { url: string; disabledQuery: KeyValue[] } => {
+    if (typeof value === 'string') return { url: value, disabledQuery: [] };
+    if (!isObject(value)) return { url: '', disabledQuery: [] };
+    const disabledQuery = readRows(value.query).filter((row) => !row.enabled);
+    if (typeof value.raw === 'string') return { url: value.raw, disabledQuery };
+    const host = Array.isArray(value.host) ? value.host.map(str).join('.') : str(value.host);
+    const path = Array.isArray(value.path) ? value.path.map(str).join('/') : str(value.path);
+    const query = readRows(value.query)
+      .filter((row) => row.enabled)
+      .map((row) => `${row.name}=${row.value}`)
+      .join('&');
+    const protocol = str(value.protocol);
+    const port = str(value.port);
+    const url = `${protocol ? `${protocol}://` : ''}${host}${port ? `:${port}` : ''}${path ? `/${path.replace(/^\//, '')}` : ''}${query ? `?${query}` : ''}`;
+    return { url, disabledQuery };
+  };
+
+  const readRequest = (value: unknown, name: string): HttpRequestDraft => {
+    const request: Json = typeof value === 'string' ? { url: value } : isObject(value) ? value : {};
+    const method = str(request.method).toUpperCase() || 'GET';
+    if (!HTTP_METHODS.includes(method as HttpMethod)) warnings.add(`The ${method} method is not supported; GET is used ("${name}").`);
+    const { url, disabledQuery } = readUrl(request.url);
+    const headers =
+      typeof request.header === 'string'
+        ? request.header
+            .split('\n')
+            .map((line) => line.split(':'))
+            .filter(([key]) => key.trim())
+            .map(([key, ...rest]) => keyValue(key.trim(), rest.join(':').trim()))
+        : readRows(request.header);
+    const draft: Partial<HttpRequestDraft> = {
+      method: HTTP_METHODS.includes(method as HttpMethod) ? (method as HttpMethod) : 'GET',
+      url,
+      params: [...paramsFromUrl(url, []), ...disabledQuery],
+      headers,
+      options: { followRedirects: true, timeoutSeconds: 30, insecure: false },
+    };
+
+    // Auth: requests without one inherit it.
+    draft.auth = readAuth(request.auth, `"${name}"`) ?? INHERIT;
+
+    // Body.
+    const body = isObject(request.body) ? request.body : null;
+    const contentType = headers.find((row) => row.name.toLowerCase() === 'content-type')?.value.toLowerCase() ?? '';
+    const dropContentType = () => {
+      draft.headers = (draft.headers ?? []).filter((row) => row.name.toLowerCase() !== 'content-type');
+    };
+    if (body && body.disabled !== true) {
+      const mode = str(body.mode);
+      if (mode === 'raw') {
+        const options = isObject(body.options) && isObject(body.options.raw) ? body.options.raw : {};
+        const raw = str(body.raw);
+        const json = str(options.language) === 'json' || contentType.includes('json');
+        draft.bodyMode = raw ? (json ? 'json' : 'text') : 'none';
+        draft.body = raw;
+        if (json && contentType === 'application/json') dropContentType();
+      } else if (mode === 'urlencoded') {
+        draft.bodyMode = 'form';
+        draft.form = readRows(body.urlencoded);
+        dropContentType();
+      } else if (mode === 'formdata') {
+        draft.bodyMode = 'multipart';
+        draft.multipart = list(body.formdata)
+          .filter(isObject)
+          .filter((row) => str(row.key))
+          .map((row) => {
+            if (row.type !== 'file') {
+              return { ...multipartRow(str(row.key), str(row.value)), enabled: row.disabled !== true };
+            }
+            const src = Array.isArray(row.src) ? str(row.src[0]) : str(row.src);
+            if (!src) warnings.add(`Choose the files again for "${name}" (the export has no file path).`);
+            const fileName = src.split(/[\\/]/).pop() || 'file';
+            return {
+              ...multipartRow(str(row.key), '', src ? { fileName, size: 0, contentType: str(row.contentType), path: src } : null),
+              kind: 'file' as const,
+              enabled: row.disabled !== true,
+            };
+          });
+        dropContentType();
+      } else if (mode === 'graphql' && isObject(body.graphql)) {
+        draft.bodyMode = 'graphql';
+        draft.graphql = { query: str(body.graphql.query), variables: str(body.graphql.variables) };
+      } else if (mode === 'file') {
+        warnings.add(`File bodies were left out ("${name}").`);
+      }
+    }
+    return createRequest(draft);
+  };
+
+
+  const readItems = (items: unknown[]): HttpImportItem[] =>
+    items.filter(isObject).map((item) => {
+      const name = str(item.name).trim().slice(0, 200) || 'Untitled';
+      const events = readPostmanEvents(item.event);
+      if (events.otherScripts) warnings.add('Pre-request and test scripts were left out.');
+      if (Array.isArray(item.item)) {
+        folders += 1;
+        const own = readAuth(item.auth, `folder "${name}"`);
+        const auth = own;
+        return {
+          kind: 'folder',
+          name,
+          ...(auth ? { auth: auth as unknown as Record<string, unknown> } : {}),
+          children: readItems(item.item),
+        };
+      }
+      requests += 1;
+      const request = readRequest(item.request, name);
+      // Postman keeps per-request TLS and redirect settings here.
+      const behavior = isObject(item.protocolProfileBehavior) ? item.protocolProfileBehavior : {};
+      if (behavior.followRedirects === false) request.options.followRedirects = false;
+      if (behavior.strictSSL === false) request.options.insecure = true;
+      request.tests = events.tests;
+      request.extracts = events.extracts;
+      return {
+        kind: 'request',
+        name,
+        request: request as unknown as Record<string, unknown>,
+      };
+    });
+
+  if (list(data.event).length) warnings.add('Pre-request and test scripts were left out.');
+  const collectionAuth = readAuth(data.auth, 'collection');
+  const items = readItems(data.item);
+  return {
+    kind: 'collection',
+    name: str(data.info.name).trim().slice(0, 200) || 'Imported collection',
+    items,
+    auth: collectionAuth,
+    variables: list(data.variable)
+      .filter(isObject)
+      .filter((row) => str(row.key))
+      .map((row) => ({
+        name: str(row.key).replace(/[{}\r\n]/g, ''),
+        value: str(row.value),
+        enabled: row.disabled !== true,
+        secret: row.type === 'secret',
+      })),
+    requests,
+    folders,
+    warnings: [...warnings],
+  };
+}
