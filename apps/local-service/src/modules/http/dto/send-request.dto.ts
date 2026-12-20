@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayUnique,
   IsArray,
   IsBoolean,
   IsIn,
@@ -14,8 +15,9 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
-import type { HttpMethod } from '@tiger-developer-platform/contracts';
+import type { HttpMethod, HttpTlsProtocol } from '@tiger-developer-platform/contracts';
 
+import { TLS_PROTOCOLS } from '../transport';
 import { HttpOAuthRequestDto } from './oauth.dto';
 
 export const HTTP_METHODS: HttpMethod[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
@@ -100,6 +102,41 @@ export class SendHttpRequestDto {
   @IsOptional()
   @IsBoolean()
   followRedirects?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100)
+  maxRedirects?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  followOriginalMethod?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  followAuthorizationHeader?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  encodeUrl?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  http2?: boolean;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsIn(TLS_PROTOCOLS, { each: true })
+  tlsDisabledProtocols?: HttpTlsProtocol[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsString({ each: true })
+  @Matches(/^[A-Za-z0-9_@=+!.-]{1,100}$/, { each: true, message: 'Cipher suites are OpenSSL names such as ECDHE-RSA-AES128-GCM-SHA256.' })
+  ciphers?: string[];
 
   @IsOptional()
   @IsArray()

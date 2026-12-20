@@ -23,7 +23,6 @@ import {
   FormData,
   getGlobalDispatcher,
   Headers,
-  interceptors,
   request as undiciRequest,
   Response,
 } from 'undici';
@@ -31,10 +30,18 @@ import {
 import { HttpCertificatesService } from './certificates/http-certificates.service';
 import { OAuthService } from './oauth/oauth.service';
 import { HttpProxyService } from './proxy/http-proxy.service';
+import { agentOptions, isDefaultTransport, tlsConnectOptions, type Transport, toTransport, transportKey } from './transport';
 
 /** Bodies larger than this are cut off (the size is still reported). */
 export const MAX_RESPONSE_BYTES = 20 * 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 30_000;
+/** Redirects followed when the request does not say (as in Postman). */
+export const DEFAULT_MAX_REDIRECTS = 10;
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+/** Headers dropped on a redirect to another origin (Authorization stays when asked to). */
+const CROSS_ORIGIN_DROPPED = ['authorization', 'cookie', 'proxy-authorization'];
+/** Headers that describe the body, dropped when a redirect switches to GET. */
+const BODY_HEADERS = ['content-type', 'content-encoding', 'content-language', 'content-location'];
 /** Most a multipart body's files may add up to. */
 export const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
 
@@ -71,8 +78,8 @@ export function isTextual(contentType: string | null): boolean {
  */
 @Injectable()
 export class HttpClientService implements OnModuleDestroy {
-  /** Connections that accept any certificate (made on first use). */
-  private insecureAgent: Agent | null = null;
+  /** Agents for transports other than the default (made on first use). */
+  private readonly agents = new Map<string, Agent>();
 
   constructor(
     @Optional() private readonly oauth?: OAuthService,
@@ -80,16 +87,28 @@ export class HttpClientService implements OnModuleDestroy {
     @Optional() private readonly proxy?: HttpProxyService,
   ) {}
 
-  /** The proxy route when one is set up, else client certificates, else the agent that accepts any certificate when asked to. */
-  dispatcher(insecure: boolean): Dispatcher | undefined {
-    if (this.proxy) return this.proxy.dispatcher(insecure);
-    const withCertificates = this.certificates?.dispatcher(insecure);
+  /**
+   * The proxy route when one is set up, else client certificates, else an
+   * agent of the transport's own (undefined: the global one will do).
+   */
+  dispatcher(how: Transport | boolean): Dispatcher | undefined {
+    const transport = toTransport(how);
+    if (this.proxy) return this.proxy.dispatcher(transport);
+    const withCertificates = this.certificates?.dispatcher(transport);
     if (withCertificates) return withCertificates;
-    return insecure ? (this.insecureAgent ??= new Agent({ connect: { rejectUnauthorized: false } })) : undefined;
+    if (isDefaultTransport(transport)) return undefined;
+    const key = transportKey(transport);
+    let agent = this.agents.get(key);
+    if (!agent) {
+      agent = new Agent({ connect: tlsConnectOptions(transport), ...agentOptions(transport) });
+      this.agents.set(key, agent);
+    }
+    return agent;
   }
 
   onModuleDestroy() {
-    void this.insecureAgent?.close();
+    for (const agent of this.agents.values()) void agent.close();
+    this.agents.clear();
   }
 
   /**
@@ -103,6 +122,7 @@ export class HttpClientService implements OnModuleDestroy {
     } catch {
       throw new BadRequestException(`Not a valid URL: ${request.url}`);
     }
+    if (request.encodeUrl) url = encodedUrl(url);
     if (url.protocol !== 'http:' && url.protocol !== 'https:') {
       throw new BadRequestException('Only http:// and https:// addresses can be called.');
     }
@@ -126,27 +146,45 @@ export class HttpClientService implements OnModuleDestroy {
     if (cancel?.aborted) throw cancelled();
     const body = multipart ? await formData(multipart) : hasBody ? request.body : undefined;
 
+    const transport: Transport = {
+      insecure: request.insecure === true,
+      ...(request.http2 ? { http2: true } : {}),
+      ...(request.tlsDisabledProtocols ? { tlsDisabledProtocols: request.tlsDisabledProtocols } : {}),
+      ...(request.ciphers?.length ? { ciphers: request.ciphers } : {}),
+    };
+    // Checks the TLS settings before anything is sent (every version turned off).
+    tlsConnectOptions(transport);
     const timeoutMs = request.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    const maxRedirects = request.followRedirects === false ? 0 : (request.maxRedirects ?? DEFAULT_MAX_REDIRECTS);
     const started = performance.now();
     let response: SentResponse;
+    let redirects = 0;
+    let current = { url, method: request.method as string, headers, body: body as string | FormData | undefined };
     try {
       const signal = cancel ? AbortSignal.any([AbortSignal.timeout(timeoutMs), cancel]) : AbortSignal.timeout(timeoutMs);
-      const dispatcher = this.dispatcher(request.insecure === true);
-      const followRedirects = request.followRedirects !== false;
-      response =
-        // fetch refuses GET bodies (some APIs, such as Elasticsearch, use them), so those go through undici's request.
-        request.method === 'GET' && body !== undefined && body !== null
-          ? await sendGetWithBody(url, headers, body ?? '', { signal, dispatcher, followRedirects })
-          : await fetch(url, {
-              method: request.method,
-              headers,
-              body,
-              redirect: followRedirects ? 'follow' : 'manual',
-              signal,
-              dispatcher,
-            });
+      const dispatcher = this.dispatcher(transport);
+      // Redirects are followed here, so that their number, method and headers follow the request's settings.
+      for (;;) {
+        response = await sendOnce(current, signal, dispatcher);
+        const location = response.headers.get('location');
+        if (request.followRedirects === false || !REDIRECT_STATUSES.has(response.status) || !location) break;
+        if (redirects >= maxRedirects) {
+          await discard(response);
+          throw new BadGatewayException(
+            `Stopped after ${maxRedirects} redirect${maxRedirects === 1 ? '' : 's'} (the limit in the request's Settings); the next one went to ${location}.`,
+          );
+        }
+        await discard(response);
+        current = redirected(current, response.status, location, {
+          followOriginalMethod: request.followOriginalMethod === true,
+          followAuthorizationHeader: request.followAuthorizationHeader === true,
+          encodeUrl: request.encodeUrl === true,
+        });
+        redirects += 1;
+      }
     } catch (error) {
-      throw cancel?.aborted ? cancelled() : this.requestError(error, timeoutMs, url.href);
+      if (error instanceof HttpException) throw error;
+      throw cancel?.aborted ? cancelled() : this.requestError(error, timeoutMs, current.url.href);
     }
     const headersMs = performance.now() - started;
 
@@ -162,7 +200,8 @@ export class HttpClientService implements OnModuleDestroy {
     return {
       status: response.status,
       statusText: response.statusText,
-      url: response.url || url.toString(),
+      url: current.url.href,
+      ...(redirects ? { redirects } : {}),
       headers: responseHeaders(response.headers),
       contentType,
       body: textual ? read.bytes.toString('utf8') : read.bytes.toString('base64'),
@@ -215,17 +254,92 @@ export class HttpClientService implements OnModuleDestroy {
 interface SentResponse {
   status: number;
   statusText: string;
-  url: string;
   headers: Headers;
   body: AsyncIterable<Uint8Array> | null;
 }
 
-/** A GET with a body, through undici's request (redirects followed unless told not to). */
+/** One request of a send, before or after a redirect. */
+interface Hop {
+  url: URL;
+  method: string;
+  headers: Headers;
+  body: string | FormData | undefined;
+}
+
+/** Sends one request without following redirects. */
+function sendOnce(hop: Hop, signal: AbortSignal, dispatcher: Dispatcher | undefined): Promise<SentResponse> {
+  // fetch refuses GET bodies (some APIs, such as Elasticsearch, use them), so those go through undici's request.
+  if (hop.method === 'GET' && hop.body !== undefined && hop.body !== null) {
+    return sendGetWithBody(hop.url, hop.headers, hop.body, { signal, dispatcher });
+  }
+  return fetch(hop.url, { method: hop.method, headers: hop.headers, body: hop.body, redirect: 'manual', signal, dispatcher });
+}
+
+/** Reads and drops the body of a response that is not shown (a redirect). */
+async function discard(response: SentResponse) {
+  try {
+    if (response.body) for await (const chunk of response.body) void chunk;
+  } catch {
+    // The next request does not depend on it.
+  }
+}
+
+/**
+ * The request a redirect asks for. 307 and 308 keep the method and body;
+ * 301, 302 and 303 switch to GET without a body (HEAD stays HEAD) unless
+ * `followOriginalMethod`. On another origin, credentials are dropped
+ * (Authorization stays with `followAuthorizationHeader`).
+ */
+export function redirected(
+  hop: Hop,
+  status: number,
+  location: string,
+  options: { followOriginalMethod: boolean; followAuthorizationHeader: boolean; encodeUrl: boolean },
+): Hop {
+  let url: URL;
+  try {
+    url = new URL(location, hop.url);
+  } catch {
+    throw new BadGatewayException(`The server redirected to an address that is not valid: ${location}`);
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new BadGatewayException(`The server redirected to ${url.protocol} (only http:// and https:// are followed).`);
+  }
+  if (options.encodeUrl) url = encodedUrl(url);
+  const headers = new Headers(hop.headers);
+  let { method, body } = hop;
+  if (status !== 307 && status !== 308 && !options.followOriginalMethod && method !== 'HEAD' && method !== 'GET') {
+    method = 'GET';
+    body = undefined;
+    for (const name of BODY_HEADERS) headers.delete(name);
+  }
+  if (url.origin !== hop.url.origin) {
+    for (const name of CROSS_ORIGIN_DROPPED) {
+      if (name === 'authorization' && options.followAuthorizationHeader) continue;
+      headers.delete(name);
+    }
+  }
+  return { url, method, headers, body };
+}
+
+/** Characters the URL parser leaves as they are but servers often reject. */
+const UNSAFE_IN_URL = /[{}|\\^`]/g;
+
+/** The URL with those characters percent-encoded in its path and query. */
+export function encodedUrl(url: URL): URL {
+  const encoded = new URL(url.href);
+  const encode = (part: string) => part.replace(UNSAFE_IN_URL, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
+  encoded.pathname = encode(url.pathname);
+  if (url.search) encoded.search = encode(url.search);
+  return encoded;
+}
+
+/** A GET with a body, through undici's request (redirects are not followed). */
 async function sendGetWithBody(
   url: URL,
   headers: Headers,
   body: string | FormData,
-  options: { signal: AbortSignal; dispatcher: Dispatcher | undefined; followRedirects: boolean },
+  options: { signal: AbortSignal; dispatcher: Dispatcher | undefined },
 ): Promise<SentResponse> {
   const outgoing = new Headers(headers);
   let payload: string | Buffer;
@@ -237,8 +351,7 @@ async function sendGetWithBody(
     outgoing.set('content-type', encoded.headers.get('content-type') ?? 'multipart/form-data');
     payload = Buffer.from(await encoded.arrayBuffer());
   }
-  const base = options.dispatcher ?? getGlobalDispatcher();
-  const dispatcher = options.followRedirects ? base.compose(interceptors.redirect({ maxRedirections: 20 })) : base;
+  const dispatcher = options.dispatcher ?? getGlobalDispatcher();
   const result = await undiciRequest(url, {
     method: 'GET',
     headers: Object.fromEntries(outgoing.entries()),
@@ -250,11 +363,9 @@ async function sendGetWithBody(
   for (const [name, value] of Object.entries(result.headers)) {
     for (const item of Array.isArray(value) ? value : [value]) if (item !== undefined) responseHeaders.append(name, item);
   }
-  const history = (result.context as { history?: URL[] } | undefined)?.history;
   return {
     status: result.statusCode,
     statusText: result.statusText || STATUS_CODES[result.statusCode] || '',
-    url: history?.at(-1)?.href ?? url.href,
     headers: responseHeaders,
     body: result.body,
   };

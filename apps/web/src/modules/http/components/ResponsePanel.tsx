@@ -134,6 +134,11 @@ export default function ResponsePanel({ response, testResults, extractResults, s
             <span className={`font-semibold ${statusColor(response.status)}`} title="Status">
               {response.status} {response.statusText}
             </span>
+            {response.redirects ? (
+              <span className="text-(--c-858d9b)" title={`Final address: ${response.url}`}>
+                {response.redirects} redirect{response.redirects === 1 ? '' : 's'}
+              </span>
+            ) : null}
             <span className="text-(--c-858d9b)" title={`Headers after ${formatDuration(response.headersMs)}`}>
               {formatDuration(response.totalMs)}
             </span>

@@ -4,7 +4,7 @@ import type { HttpCollection, HttpCollectionNode, HttpEnvironment } from '@tiger
 
 import { parsePostman } from './postman.ts';
 import { exportPostmanCollection, exportPostmanEnvironment } from './postman-export.ts';
-import { createRequest, keyValue, multipartRow, NO_AUTH } from './request.ts';
+import { createRequest, DEFAULT_REQUEST_OPTIONS, keyValue, multipartRow, NO_AUTH } from './request.ts';
 
 const collection: HttpCollection = {
   id: 'c1',
@@ -137,7 +137,7 @@ describe('Postman export', () => {
     assert.equal(order.bodyMode, 'json');
     assert.equal(order.body, '{"sku":"A1"}');
     assert.equal(order.auth.type, 'inherit');
-    assert.deepEqual(order.options, { followRedirects: false, timeoutSeconds: 30, insecure: true });
+    assert.deepEqual(order.options, { ...DEFAULT_REQUEST_OPTIONS, followRedirects: false, timeoutSeconds: 30, insecure: true });
 
     const files = createRequest(upload.request);
     assert.equal(files.bodyMode, 'multipart');

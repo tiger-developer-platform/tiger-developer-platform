@@ -1,7 +1,8 @@
-import type { HttpMethod } from '@tiger-developer-platform/contracts';
+import type { HttpMethod, HttpTlsProtocol } from '@tiger-developer-platform/contracts';
 
 import { graphqlFromBody } from './graphql.ts';
 import {
+  createOptions,
   createRequest,
   HTTP_METHODS,
   keyValue,
@@ -9,9 +10,11 @@ import {
   NO_AUTH,
   paramsFromUrl,
   splitUrl,
+  TLS_PROTOCOLS,
   type HttpRequestDraft,
   type KeyValue,
   type MultipartRow,
+  type RequestOptions,
 } from './request.ts';
 
 /** Last part of a path, for / and \\ separators. */
@@ -127,7 +130,10 @@ const VALUE_OPTIONS: Record<string, string> = {
   '-z': '',
   '--time-cond': '',
   '--interface': '',
-  '--max-redirs': '',
+  '--max-redirs': 'max-redirs',
+  '--ciphers': 'ciphers',
+  '--tls13-ciphers': 'ciphers',
+  '--tls-max': 'tls-max',
 };
 
 /** Flags (no value) that change the request. */
@@ -140,6 +146,17 @@ const FLAGS: Record<string, string> = {
   '--head': 'head',
   '-k': 'insecure',
   '--insecure': 'insecure',
+  '--location-trusted': 'location-trusted',
+  '--post301': 'post',
+  '--post302': 'post',
+  '--post303': 'post',
+  '--http2': 'http2',
+  '--http2-prior-knowledge': 'http2',
+  '--tlsv1': 'tls-min:TLSv1',
+  '--tlsv1.0': 'tls-min:TLSv1',
+  '--tlsv1.1': 'tls-min:TLSv1.1',
+  '--tlsv1.2': 'tls-min:TLSv1.2',
+  '--tlsv1.3': 'tls-min:TLSv1.3',
 };
 
 export interface CurlImport {
@@ -149,6 +166,14 @@ export interface CurlImport {
 }
 
 const encodeForm = (text: string) => encodeURIComponent(text).replace(/%20/g, '+');
+
+/** TLS versions outside curl's --tlsv1.x (lowest) and --tls-max (highest). */
+function tlsOutside(min: HttpTlsProtocol | null, max: HttpTlsProtocol | null): HttpTlsProtocol[] {
+  // curl's lowest default is TLS 1.2 here too.
+  const low = TLS_PROTOCOLS.indexOf(min ?? 'TLSv1.2');
+  const high = TLS_PROTOCOLS.indexOf(max ?? 'TLSv1.3');
+  return TLS_PROTOCOLS.filter((_, index) => index < low || index > high);
+}
 
 /** Turns a cURL command into a request. Throws when there is no URL. */
 export function parseCurl(command: string): CurlImport {
@@ -169,6 +194,23 @@ export function parseCurl(command: string): CurlImport {
   let get = false;
   let head = false;
   let timeoutSeconds = 30;
+  const options: Partial<RequestOptions> = {};
+  let tlsMin: HttpTlsProtocol | null = null;
+  let tlsMax: HttpTlsProtocol | null = null;
+  const ciphers: string[] = [];
+
+  const flag = (name: string | undefined) => {
+    if (name === 'location') followRedirects = true;
+    else if (name === 'location-trusted') {
+      followRedirects = true;
+      options.followAuthorizationHeader = true;
+    } else if (name === 'post') options.followOriginalMethod = true;
+    else if (name === 'http2') options.httpVersion = 'auto';
+    else if (name === 'get') get = true;
+    else if (name === 'head') head = true;
+    else if (name === 'insecure') insecure = true;
+    else if (name?.startsWith('tls-min:')) tlsMin = name.slice('tls-min:'.length) as HttpTlsProtocol;
+  };
 
   const take = (option: string, value: string | undefined) => {
     if (value === undefined) throw new Error(`${option} needs a value.`);
@@ -239,6 +281,20 @@ export function parseCurl(command: string): CurlImport {
       case 'url':
         url = value;
         break;
+      case 'max-redirs': {
+        const count = Number(value);
+        // -1 is curl's "no limit".
+        if (Number.isInteger(count)) options.maxRedirects = count < 0 ? 100 : Math.min(100, count);
+        break;
+      }
+      case 'ciphers':
+        ciphers.push(...value.split(/[:,\s]+/).filter(Boolean));
+        break;
+      case 'tls-max': {
+        const version = `TLSv${value === '1.0' ? '1' : value}` as HttpTlsProtocol;
+        if (TLS_PROTOCOLS.includes(version)) tlsMax = version;
+        break;
+      }
       case 'max-time': {
         const seconds = Number(value);
         if (Number.isFinite(seconds) && seconds > 0) timeoutSeconds = Math.min(600, Math.max(1, Math.ceil(seconds)));
@@ -259,10 +315,7 @@ export function parseCurl(command: string): CurlImport {
       const equals = word.indexOf('=');
       const option = equals === -1 ? word : word.slice(0, equals);
       if (option in VALUE_OPTIONS) take(option, equals === -1 ? words[++i] : word.slice(equals + 1));
-      else if (FLAGS[option] === 'location') followRedirects = true;
-      else if (FLAGS[option] === 'get') get = true;
-      else if (FLAGS[option] === 'head') head = true;
-      else if (FLAGS[option] === 'insecure') insecure = true;
+      else flag(FLAGS[option]);
       continue;
     }
     if (word.startsWith('-') && word.length > 1) {
@@ -274,10 +327,7 @@ export function parseCurl(command: string): CurlImport {
           take(option, attached || words[++i]);
           break;
         }
-        if (FLAGS[option] === 'location') followRedirects = true;
-        else if (FLAGS[option] === 'get') get = true;
-        else if (FLAGS[option] === 'head') head = true;
-        else if (FLAGS[option] === 'insecure') insecure = true;
+        flag(FLAGS[option]);
       }
       continue;
     }
@@ -300,7 +350,14 @@ export function parseCurl(command: string): CurlImport {
     method: HTTP_METHODS.includes(finalMethod as HttpMethod) ? (finalMethod as HttpMethod) : 'GET',
     url,
     params: paramsFromUrl(url, []),
-    options: { followRedirects, timeoutSeconds, insecure },
+    options: createOptions({
+      ...options,
+      followRedirects,
+      timeoutSeconds,
+      insecure,
+      ...(tlsMin || tlsMax ? { tlsDisabledProtocols: tlsOutside(tlsMin, tlsMax) } : {}),
+      ...(ciphers.length ? { ciphers } : {}),
+    }),
   };
 
   const headerValue = (name: string) => headers.find((row) => row.name.toLowerCase() === name)?.value;

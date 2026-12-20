@@ -13,6 +13,7 @@ import { Agent, buildConnector } from 'undici';
 import { CredentialService } from '../../../core/credentials/credential.service';
 import { StorageService } from '../../../core/storage/storage.service';
 import { SecretVault } from '../variables/secret-vault';
+import { agentOptions, type Transport, tlsConnectOptions, toTransport, transportKey } from '../transport';
 
 interface CertificateRow {
   id: string;
@@ -156,7 +157,7 @@ export class HttpCertificatesService implements OnModuleDestroy {
   private readonly logger = new Logger(HttpCertificatesService.name);
   private readonly vault: SecretVault;
   /** By "accept any certificate" (false/true); rebuilt when certificates change. */
-  private agents = new Map<boolean, Agent>();
+  private agents = new Map<string, Agent>();
   /** Enabled certificates with their material, read on first use. */
   private active: Array<{ row: CertificateRow; material: Material }> | null = null;
   /** Trusted roots (default plus enabled CAs), or [] when no CA is added; read on first use. */
@@ -404,29 +405,34 @@ export class HttpCertificatesService implements OnModuleDestroy {
    * certificate only to the hosts it is set up for, including after
    * redirects, and trusts the added CAs on top of the default roots.
    */
-  dispatcher(insecure: boolean): Agent | null {
-    const roots = insecure ? [] : this.trustedRoots();
+  dispatcher(how: Transport | boolean): Agent | null {
+    const transport = toTransport(how);
+    const roots = transport.insecure ? [] : this.trustedRoots();
     if (this.certificates().length === 0 && roots.length === 0) return null;
-    let agent = this.agents.get(insecure);
+    const key = transportKey(transport);
+    let agent = this.agents.get(key);
     if (!agent) {
-      agent = new Agent({ connect: this.connector(insecure) });
-      this.agents.set(insecure, agent);
+      agent = new Agent({ connect: this.connector(transport), ...agentOptions(transport) });
+      this.agents.set(key, agent);
     }
     return agent;
   }
 
   /**
    * Opens connections with the client certificate set up for the host (https),
-   * the added CAs, and certificate checks unless `insecure`. Given an
+   * the added CAs, the transport's TLS settings, and certificate checks
+   * unless it accepts any certificate. Given an
    * `httpSocket` (a proxy tunnel), it starts TLS on that socket.
    */
-  connector(insecure: boolean): buildConnector.connector {
+  connector(how: Transport | boolean): buildConnector.connector {
+    const transport = toTransport(how);
+    const tls = tlsConnectOptions(transport);
     return (options, callback) => {
-      const roots = insecure ? [] : this.trustedRoots();
+      const roots = transport.insecure ? [] : this.trustedRoots();
       const port = Number(options.port) || (options.protocol === 'https:' ? 443 : 80);
       const found = options.protocol === 'https:' ? this.find(options.hostname, port) : null;
       const connector = buildConnector({
-        rejectUnauthorized: !insecure,
+        ...tls,
         ...(roots.length ? { ca: roots } : {}),
         ...(found ? tlsOptions(found.material) : {}),
       } as buildConnector.BuildOptions);

@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import { EventEmitter } from 'node:events';
 import { createServer, type Server } from 'node:http';
+import { createSecureServer } from 'node:http2';
 import { createServer as createHttpsServer, type Server as HttpsServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import * as os from 'node:os';
@@ -35,8 +36,19 @@ describe('HttpClientService', () => {
               header: request.headers['x-test'] ?? null,
               contentType: request.headers['content-type'] ?? null,
               body: Buffer.concat(chunks).toString('utf8'),
+              ...(request.headers.authorization ? { authorization: request.headers.authorization } : {}),
             }),
           );
+        } else if (url.pathname === '/raw') {
+          response.end(request.url);
+        } else if (url.pathname.startsWith('/chain/')) {
+          const left = Number(url.pathname.slice('/chain/'.length));
+          response.writeHead(302, { location: left > 1 ? `/chain/${left - 1}` : '/echo' }).end();
+        } else if (url.pathname.startsWith('/status/')) {
+          response.writeHead(Number(url.pathname.slice('/status/'.length)), { location: '/echo' }).end();
+        } else if (url.pathname === '/elsewhere') {
+          // Same server, another origin (localhost instead of 127.0.0.1).
+          response.writeHead(302, { location: `http://localhost:${(server.address() as AddressInfo).port}/echo` }).end();
         } else if (url.pathname === '/redirect') {
           response.writeHead(302, { location: '/echo' }).end();
         } else if (url.pathname === '/binary') {
@@ -107,6 +119,53 @@ describe('HttpClientService', () => {
     const kept = await client.send({ method: 'GET', url: `${base}/redirect`, headers: [], followRedirects: false });
     expect(kept.status).toBe(302);
     expect(kept.headers).toContainEqual({ name: 'location', value: '/echo' });
+  });
+
+  it('stops after the most redirects allowed and counts them', async () => {
+    const followed = await client.send({ method: 'GET', url: `${base}/chain/3`, headers: [], maxRedirects: 3 });
+    expect(followed.status).toBe(200);
+    expect(followed.redirects).toBe(3);
+    await expect(client.send({ method: 'GET', url: `${base}/chain/3`, headers: [], maxRedirects: 2 })).rejects.toThrow(
+      'Stopped after 2 redirects',
+    );
+    const defaulted = await client.send({ method: 'GET', url: `${base}/chain/9`, headers: [] });
+    expect(defaulted.redirects).toBe(9);
+    await expect(client.send({ method: 'GET', url: `${base}/chain/11`, headers: [] })).rejects.toThrow('Stopped after 10 redirects');
+  });
+
+  it('switches to GET on 301, 302 and 303 unless the original method is kept, and keeps it on 307 and 308', async () => {
+    const post = (status: number, followOriginalMethod = false) =>
+      client
+        .send({
+          method: 'POST',
+          url: `${base}/status/${status}`,
+          headers: [{ name: 'Content-Type', value: 'application/json' }],
+          body: '{"a":1}',
+          followOriginalMethod,
+        })
+        .then((response) => JSON.parse(response.body) as { method: string; body: string; contentType: string | null });
+    for (const status of [301, 302, 303]) {
+      expect(await post(status)).toMatchObject({ method: 'GET', body: '', contentType: null });
+      expect(await post(status, true)).toMatchObject({ method: 'POST', body: '{"a":1}', contentType: 'application/json' });
+    }
+    for (const status of [307, 308]) expect(await post(status)).toMatchObject({ method: 'POST', body: '{"a":1}' });
+  });
+
+  it('drops the Authorization header on a redirect to another origin unless asked to keep it', async () => {
+    const headers = [{ name: 'Authorization', value: 'Bearer secret' }];
+    const same = await client.send({ method: 'GET', url: `${base}/redirect`, headers });
+    expect(JSON.parse(same.body)).toMatchObject({ authorization: 'Bearer secret' });
+    const other = await client.send({ method: 'GET', url: `${base}/elsewhere`, headers });
+    expect(other.url).toMatch(/^http:\/\/localhost:/);
+    expect(JSON.parse(other.body)).not.toHaveProperty('authorization');
+    const kept = await client.send({ method: 'GET', url: `${base}/elsewhere`, headers, followAuthorizationHeader: true });
+    expect(JSON.parse(kept.body)).toMatchObject({ authorization: 'Bearer secret' });
+  });
+
+  it('percent-encodes characters servers reject only when asked to', async () => {
+    const url = `${base}/raw?q={a}|b^c`;
+    expect((await client.send({ method: 'GET', url, headers: [] })).body).toBe('/raw?q={a}|b^c');
+    expect((await client.send({ method: 'GET', url, headers: [], encodeUrl: true })).body).toBe('/raw?q=%7Ba%7D%7Cb%5Ec');
   });
 
   it('returns binary bodies as base64 and error statuses as responses', async () => {
@@ -205,10 +264,50 @@ describe('HttpClientService', () => {
       await expect(client.send({ method: 'GET', url, headers: [] })).rejects.toThrow('Accept any certificate');
       const response = await client.send({ method: 'GET', url, headers: [], insecure: true });
       expect(response.body).toBe('secure');
+      // TLS versions: the server offers 1.2 and 1.3.
+      const tls12 = await client.send({ method: 'GET', url, headers: [], insecure: true, tlsDisabledProtocols: ['TLSv1.3'] });
+      expect(tls12.body).toBe('secure');
+      await expect(
+        client.send({ method: 'GET', url, headers: [], insecure: true, tlsDisabledProtocols: ['TLSv1', 'TLSv1.1', 'TLSv1.2', 'TLSv1.3'] }),
+      ).rejects.toThrow('Every TLS version is turned off');
+      await expect(
+        client.send({ method: 'GET', url, headers: [], insecure: true, tlsDisabledProtocols: ['TLSv1.2', 'TLSv1.3'], timeoutMs: 5_000 }),
+      ).rejects.toThrow();
+      // Cipher suites (TLS 1.2 ones apply when 1.3 is off).
+      const cipher = await client.send({
+        method: 'GET',
+        url,
+        headers: [],
+        insecure: true,
+        tlsDisabledProtocols: ['TLSv1.3'],
+        ciphers: ['ECDHE-RSA-AES128-GCM-SHA256', 'ECDHE-ECDSA-AES128-GCM-SHA256'],
+      });
+      expect(cipher.body).toBe('secure');
     } finally {
       https.closeAllConnections();
       await new Promise((resolve) => https.close(resolve));
       client.onModuleDestroy();
+    }
+  });
+
+  it('uses HTTP/2 only when asked to and the server has it', async () => {
+    const fixtures = path.join(__dirname, 'fixtures');
+    const h2 = createSecureServer(
+      {
+        key: fs.readFileSync(path.join(fixtures, 'self-signed-key.pem')),
+        cert: fs.readFileSync(path.join(fixtures, 'self-signed-cert.pem')),
+        allowHTTP1: true,
+      },
+      (request, response) => response.end(request.httpVersion),
+    );
+    await new Promise<void>((resolve) => h2.listen(0, '127.0.0.1', resolve));
+    const url = `https://127.0.0.1:${(h2.address() as AddressInfo).port}/`;
+    try {
+      expect((await client.send({ method: 'GET', url, headers: [], insecure: true })).body).toBe('1.1');
+      expect((await client.send({ method: 'GET', url, headers: [], insecure: true, http2: true })).body).toBe('2.0');
+    } finally {
+      client.onModuleDestroy();
+      await new Promise((resolve) => h2.close(resolve));
     }
   });
 

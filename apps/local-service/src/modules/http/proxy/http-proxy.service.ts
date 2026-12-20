@@ -7,6 +7,7 @@ import { CredentialService } from '../../../core/credentials/credential.service'
 import { StorageService } from '../../../core/storage/storage.service';
 import { HttpCertificatesService } from '../certificates/http-certificates.service';
 import { SecretVault } from '../variables/secret-vault';
+import { agentOptions, isDefaultTransport, type Transport, tlsConnectOptions, toTransport, transportKey } from '../transport';
 
 interface ProxyRow {
   enabled: number;
@@ -101,8 +102,8 @@ class RoutingDispatcher extends Dispatcher {
 export class HttpProxyService implements OnModuleDestroy {
   private readonly vault: SecretVault;
   /** By "accept any certificate"; rebuilt when the proxy, certificates or CAs change. */
-  private readonly routes = new Map<boolean, Dispatcher>();
-  private directAgents = new Map<boolean, Agent>();
+  private readonly routes = new Map<string, Dispatcher>();
+  private directAgents = new Map<string, Agent>();
   private settingsCache: { row: ProxyRow | null } | null = null;
   private readonly unsubscribe: (() => void) | null;
 
@@ -187,31 +188,34 @@ export class HttpProxyService implements OnModuleDestroy {
    * the host is bypassed, with client certificates and CAs. undefined: the
    * default one will do (no proxy, certificate or CA, certificates checked).
    */
-  dispatcher(insecure: boolean): Dispatcher | undefined {
+  dispatcher(how: Transport | boolean): Dispatcher | undefined {
+    const transport = toTransport(how);
     const settings = this.get();
-    if (!settings.enabled || !settings.url) return this.direct(insecure);
-    let route = this.routes.get(insecure);
+    if (!settings.enabled || !settings.url) return this.direct(transport);
+    const key = transportKey(transport);
+    let route = this.routes.get(key);
     if (!route) {
-      route = this.buildRoute(settings, insecure);
-      this.routes.set(insecure, route);
+      route = this.buildRoute(settings, transport);
+      this.routes.set(key, route);
     }
     return route;
   }
 
-  /** Connections without a proxy: the certificate agent, or one that accepts any certificate. */
-  private direct(insecure: boolean): Dispatcher | undefined {
-    const withCertificates = this.certificates?.dispatcher(insecure);
+  /** Connections without a proxy: the certificate agent, or one of the transport's own. */
+  private direct(transport: Transport): Dispatcher | undefined {
+    const withCertificates = this.certificates?.dispatcher(transport);
     if (withCertificates) return withCertificates;
-    if (!insecure) return undefined;
-    let agent = this.directAgents.get(true);
+    if (isDefaultTransport(transport)) return undefined;
+    const key = transportKey(transport);
+    let agent = this.directAgents.get(key);
     if (!agent) {
-      agent = new Agent({ connect: { rejectUnauthorized: false } });
-      this.directAgents.set(true, agent);
+      agent = new Agent({ connect: tlsConnectOptions(transport), ...agentOptions(transport) });
+      this.directAgents.set(key, agent);
     }
     return agent;
   }
 
-  private buildRoute(settings: HttpProxySettings, insecure: boolean): Dispatcher {
+  private buildRoute(settings: HttpProxySettings, transport: Transport): Dispatcher {
     const proxy = proxyUrl(settings.url);
     const row = this.row();
     const password = row?.password ? this.vault.decrypt(row.password) : '';
@@ -219,10 +223,11 @@ export class HttpProxyService implements OnModuleDestroy {
     if (settings.username || password) {
       headers['proxy-authorization'] = `Basic ${Buffer.from(`${settings.username}:${password}`).toString('base64')}`;
     }
-    const connector = this.certificates?.connector(insecure) ?? buildConnector({ rejectUnauthorized: !insecure });
+    const connector = this.certificates?.connector(transport) ?? buildConnector(tlsConnectOptions(transport));
     // Connections to the proxy itself (TLS for an https:// proxy, with the added CAs).
     const toProxy = new Pool(proxy.origin, { connect: connector });
     const tunnel = new Agent({
+      ...agentOptions(transport),
       connect: (options, callback) => {
         const port = Number(options.port) || (options.protocol === 'https:' ? 443 : 80);
         const target = `${options.hostname}:${port}`;
@@ -258,7 +263,7 @@ export class HttpProxyService implements OnModuleDestroy {
       proxy.protocol === 'http:'
         ? new ProxyAgent({ uri: proxy.origin, proxyTunnel: false, ...(headers['proxy-authorization'] ? { token: headers['proxy-authorization'] } : {}) })
         : tunnel;
-    const direct = new Agent({ connect: connector });
+    const direct = new Agent({ connect: connector, ...agentOptions(transport) });
     return new RoutingDispatcher(
       // Upgrades (WebSocket) always go through a tunnel: plain proxy requests cannot carry them.
       (origin, upgrade) => (bypasses(origin.hostname, settings.bypass) ? direct : origin.protocol === 'https:' || upgrade ? tunnel : plain),

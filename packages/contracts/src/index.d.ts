@@ -928,6 +928,9 @@ export interface HttpHeader {
   value: string;
 }
 
+/** TLS versions, as Postman names them. */
+export type HttpTlsProtocol = 'TLSv1' | 'TLSv1.1' | 'TLSv1.2' | 'TLSv1.3';
+
 /** A request the service sends on behalf of the UI (no browser CORS limits). */
 export interface HttpSendRequest {
   method: HttpMethod;
@@ -939,6 +942,20 @@ export interface HttpSendRequest {
   timeoutMs?: number;
   /** Follows redirects (default true); when false a 3xx response is returned as it is. */
   followRedirects?: boolean;
+  /** Most redirects followed before giving up (default 10). */
+  maxRedirects?: number;
+  /** Keeps the method and body on 301, 302 and 303 redirects instead of switching to GET. */
+  followOriginalMethod?: boolean;
+  /** Keeps the Authorization header on redirects to another host (it is dropped by default). */
+  followAuthorizationHeader?: boolean;
+  /** Percent-encodes characters servers often reject (such as { } | ^ and `) in the path and query. */
+  encodeUrl?: boolean;
+  /** Offers HTTP/2 (through ALPN); HTTP/1.1 otherwise. */
+  http2?: boolean;
+  /** TLS versions not to use. Absent: TLS 1.2 and 1.3. */
+  tlsDisabledProtocols?: HttpTlsProtocol[];
+  /** OpenSSL cipher suite names, in order of preference. Absent: the defaults. */
+  ciphers?: string[];
   /** multipart/form-data body (instead of `body`); the boundary is set by the service. */
   multipart?: HttpMultipartPart[] | null;
   /** Accepts any TLS certificate (self-signed, expired, wrong host). */
@@ -1143,6 +1160,8 @@ export interface HttpSendResponse {
   statusText: string;
   /** Address of the final response (after redirects). */
   url: string;
+  /** Redirects followed to get here (0 or absent: none). */
+  redirects?: number;
   headers: HttpHeader[];
   contentType: string | null;
   /** Body as text, or base64 for binary content (images, archives, …). */

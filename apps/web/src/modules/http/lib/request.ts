@@ -6,6 +6,7 @@ import type {
   HttpOAuthConfig,
   HttpSendRequest,
   HttpSendResponse,
+  HttpTlsProtocol,
 } from '@tiger-developer-platform/contracts';
 
 import { createGraphql, graphqlBody, type GraphqlDraft } from './graphql.ts';
@@ -86,10 +87,74 @@ export function withoutSecrets(auth: RequestAuth): RequestAuth {
 
 export interface RequestOptions {
   followRedirects: boolean;
+  /** Most redirects followed (0-100). */
+  maxRedirects: number;
+  /** Keep the method and body on 301, 302 and 303 redirects instead of switching to GET. */
+  followOriginalMethod: boolean;
+  /** Keep the Authorization header on redirects to another host. */
+  followAuthorizationHeader: boolean;
+  /** Percent-encode characters such as { } | ^ in the path and query. */
+  encodeUrl: boolean;
+  /** HTTP/1.1 only, or HTTP/2 when the server supports it. */
+  httpVersion: HttpVersion;
   timeoutSeconds: number;
   /** Accept any TLS certificate (self-signed, expired, wrong host). */
   insecure: boolean;
+  /** TLS versions not used in the handshake. */
+  tlsDisabledProtocols: HttpTlsProtocol[];
+  /** OpenSSL cipher suite names in order of preference; empty: the defaults. */
+  ciphers: string[];
 }
+
+export type HttpVersion = 'http1' | 'auto';
+
+/** TLS versions, oldest first. */
+export const TLS_PROTOCOLS: HttpTlsProtocol[] = ['TLSv1', 'TLSv1.1', 'TLSv1.2', 'TLSv1.3'];
+/** Turned off unless a request allows them, as in Node and current browsers. */
+export const DEFAULT_TLS_DISABLED: HttpTlsProtocol[] = ['TLSv1', 'TLSv1.1'];
+export const DEFAULT_MAX_REDIRECTS = 10;
+
+/** Settings of a new request. */
+export const DEFAULT_REQUEST_OPTIONS: RequestOptions = {
+  followRedirects: true,
+  maxRedirects: DEFAULT_MAX_REDIRECTS,
+  followOriginalMethod: false,
+  followAuthorizationHeader: false,
+  encodeUrl: true,
+  httpVersion: 'http1',
+  timeoutSeconds: 30,
+  insecure: false,
+  tlsDisabledProtocols: DEFAULT_TLS_DISABLED,
+  ciphers: [],
+};
+
+/** Request settings from stored or imported data, with defaults for what is missing. */
+export function createOptions(value: unknown): RequestOptions {
+  const options = isObject(value) ? value : {};
+  const timeout = Number(options.timeoutSeconds);
+  const redirects = Number(options.maxRedirects);
+  const disabled = Array.isArray(options.tlsDisabledProtocols)
+    ? TLS_PROTOCOLS.filter((protocol) => (options.tlsDisabledProtocols as unknown[]).includes(protocol))
+    : DEFAULT_TLS_DISABLED;
+  return {
+    followRedirects: options.followRedirects !== false,
+    maxRedirects: Number.isFinite(redirects) ? Math.min(100, Math.max(0, Math.round(redirects))) : DEFAULT_MAX_REDIRECTS,
+    followOriginalMethod: options.followOriginalMethod === true,
+    followAuthorizationHeader: options.followAuthorizationHeader === true,
+    encodeUrl: options.encodeUrl !== false,
+    httpVersion: options.httpVersion === 'auto' ? 'auto' : 'http1',
+    timeoutSeconds: Number.isFinite(timeout) ? Math.min(600, Math.max(1, Math.round(timeout))) : 30,
+    insecure: options.insecure === true,
+    tlsDisabledProtocols: disabled.length === TLS_PROTOCOLS.length ? DEFAULT_TLS_DISABLED : disabled,
+    ciphers: Array.isArray(options.ciphers)
+      ? options.ciphers.filter((cipher): cipher is string => typeof cipher === 'string' && cipher.trim() !== '').map((cipher) => cipher.trim())
+      : [],
+  };
+}
+
+/** Whether the TLS versions differ from the defaults. */
+export const customTls = (disabled: HttpTlsProtocol[]) =>
+  disabled.length !== DEFAULT_TLS_DISABLED.length || DEFAULT_TLS_DISABLED.some((protocol) => !disabled.includes(protocol));
 
 /** A request as edited in a tab. */
 export interface HttpRequestDraft {
@@ -238,10 +303,8 @@ export const filledVariables = (variables: HttpEnvironmentVariable[]) =>
 
 export function createRequest(partial: unknown = {}): HttpRequestDraft {
   const draft = isObject(partial) ? partial : {};
-  const options = isObject(draft.options) ? draft.options : {};
   const method = HTTP_METHODS.includes(draft.method as HttpMethod) ? (draft.method as HttpMethod) : 'GET';
   const bodyMode = (['none', 'json', 'text', 'form', 'multipart', 'graphql'] as const).find((mode) => mode === draft.bodyMode) ?? 'none';
-  const timeout = Number(options.timeoutSeconds);
   return {
     method,
     url: text(draft.url),
@@ -253,11 +316,7 @@ export function createRequest(partial: unknown = {}): HttpRequestDraft {
     form: rows(draft.form),
     multipart: multipartRows(draft.multipart),
     auth: createAuth(draft.auth),
-    options: {
-      followRedirects: options.followRedirects !== false,
-      insecure: options.insecure === true,
-      timeoutSeconds: Number.isFinite(timeout) ? Math.min(600, Math.max(1, Math.round(timeout))) : 30,
-    },
+    options: createOptions(draft.options),
     tests: createTests(draft.tests),
     extracts: createExtracts(draft.extracts),
     preRequestScript: text(draft.preRequestScript),
@@ -574,10 +633,49 @@ export function toSendRequest(
     body: requestBody(draft),
     timeoutMs: draft.options.timeoutSeconds * 1000,
     followRedirects: draft.options.followRedirects,
+    ...sendOptions(draft.options),
     ...(multipart ? { multipart } : {}),
     ...(draft.options.insecure ? { insecure: true } : {}),
     ...(oauth ? { oauth } : {}),
   };
+}
+
+/** The settings the service is told about (only those that differ from its defaults). */
+export function sendOptions(options: RequestOptions): Partial<HttpSendRequest> {
+  return {
+    ...(options.followRedirects && options.maxRedirects !== DEFAULT_MAX_REDIRECTS ? { maxRedirects: options.maxRedirects } : {}),
+    ...(options.followRedirects && options.followOriginalMethod ? { followOriginalMethod: true } : {}),
+    ...(options.followRedirects && options.followAuthorizationHeader ? { followAuthorizationHeader: true } : {}),
+    ...(options.encodeUrl ? { encodeUrl: true } : {}),
+    ...(options.httpVersion === 'auto' ? { http2: true } : {}),
+    ...(customTls(options.tlsDisabledProtocols) ? { tlsDisabledProtocols: options.tlsDisabledProtocols } : {}),
+    ...(options.ciphers.length ? { ciphers: options.ciphers } : {}),
+  };
+}
+
+/** cURL flags for the request's settings. */
+function curlOptions(options: RequestOptions): string[] {
+  const parts: string[] = [];
+  if (options.followRedirects) {
+    parts.push(options.followAuthorizationHeader ? '--location-trusted' : '-L');
+    // Only a limit chosen in the request (curl's own is 50).
+    if (options.maxRedirects !== DEFAULT_MAX_REDIRECTS) parts.push('--max-redirs', String(options.maxRedirects));
+    if (options.followOriginalMethod) parts.push('--post301', '--post302', '--post303');
+  }
+  if (options.httpVersion === 'auto') parts.push('--http2');
+  if (options.insecure) parts.push('-k');
+  if (customTls(options.tlsDisabledProtocols)) {
+    const enabled = TLS_PROTOCOLS.filter((protocol) => !options.tlsDisabledProtocols.includes(protocol));
+    const flag = (protocol: HttpTlsProtocol) => protocol.replace('TLSv1', '1').replace(/^1$/, '1.0');
+    if (enabled.length) parts.push(`--tlsv${flag(enabled[0])}`, '--tls-max', flag(enabled[enabled.length - 1]));
+  }
+  if (options.ciphers.length) {
+    const tls13 = options.ciphers.filter((cipher) => cipher.startsWith('TLS_'));
+    const older = options.ciphers.filter((cipher) => !cipher.startsWith('TLS_'));
+    if (older.length) parts.push('--ciphers', older.join(':'));
+    if (tls13.length) parts.push('--tls13-ciphers', tls13.join(':'));
+  }
+  return parts;
 }
 
 /** The request as a cURL command (POSIX shell quoting). */
@@ -602,8 +700,7 @@ export function toCurl(draft: HttpRequestDraft, variables: Variables = {}, inher
       parts.push('-F', quote(`${part.name}=@${part.file.path ?? part.file.fileName}${type}`));
     }
   }
-  if (draft.options.followRedirects) parts.push('-L');
-  if (draft.options.insecure) parts.push('-k');
+  parts.push(...curlOptions(draft.options));
   return parts.join(' ');
 }
 

@@ -120,7 +120,8 @@ DDL from database generators (Oracle `DBMS_METADATA`, IBM i `GENERATE_SQL`, Clic
 
 ## HTTP client
 
-- **Requests**: query parameters, headers, and JSON, text, form or multipart bodies (with file uploads, on GET requests too), with per-request timeout, redirect and certificate settings.
+- **Requests**: query parameters, headers, and JSON, text, form or multipart bodies (with file uploads, on GET requests too).
+- **Request settings**: timeout, HTTP/2, redirects (maximum number, keeping the original method, keeping the Authorization header on other hosts), automatic URL encoding, certificate checks, TLS versions and cipher suites. They carry over to and from Postman and cURL.
 - **Auth**: Bearer, Basic, API key and OAuth 2.0 (authorization code with PKCE, device code, client credentials and password grants, with automatic token refresh). Collections and folders can set auth that their requests inherit.
 - **Pre-request scripts**: JavaScript on a request, a folder or a collection, run in that order before each send. Scripts can fetch a token with `tdp.sendRequest` and keep it until it expires, set variables, headers, query parameters or the body, and sign requests with `tdp.crypto` (SHA and HMAC). The API is also available under its Postman name `pm`, so Postman scripts run unchanged. Output appears in a Console tab.
 - **Responses**: status, timing, size, formatted JSON, headers and images, with saving to a file.

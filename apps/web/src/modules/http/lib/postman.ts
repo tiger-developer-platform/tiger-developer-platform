@@ -2,7 +2,9 @@ import type { HttpImportItem, HttpMethod } from '@tiger-developer-platform/contr
 
 import { readPostmanEvents } from './postman-tests.ts';
 import {
+  createOptions,
   createRequest,
+  DEFAULT_REQUEST_OPTIONS,
   HTTP_METHODS,
   keyValue,
   multipartRow,
@@ -13,7 +15,9 @@ import {
   type KeyValue,
   type OAuthGrant,
   type RequestAuth,
+  type RequestOptions,
 } from './request.ts';
+import { fromPostmanTls } from './postman-tls.ts';
 
 /** A variable read from a Postman file. */
 export interface ImportedVariable {
@@ -48,6 +52,26 @@ const str = (value: unknown): string =>
   typeof value === 'string' ? value : typeof value === 'number' || typeof value === 'boolean' ? String(value) : '';
 
 const INHERIT: RequestAuth = { ...NO_AUTH, type: 'inherit' };
+
+/** Request settings from a Postman item's protocolProfileBehavior. */
+export function readBehavior(value: unknown, options: RequestOptions): RequestOptions {
+  if (!isObject(value)) return options;
+  const redirects = Number(value.maxRedirects);
+  const ciphers = list(value.tlsCipherSelection).filter((cipher): cipher is string => typeof cipher === 'string');
+  return createOptions({
+    ...options,
+    ...(value.followRedirects === false ? { followRedirects: false } : {}),
+    ...(value.strictSSL === false ? { insecure: true } : {}),
+    ...(value.followOriginalHttpMethod === true ? { followOriginalMethod: true } : {}),
+    ...(value.followAuthorizationHeader === true ? { followAuthorizationHeader: true } : {}),
+    ...(value.disableUrlEncoding === true ? { encodeUrl: false } : {}),
+    ...(Number.isFinite(redirects) && value.maxRedirects !== undefined ? { maxRedirects: redirects } : {}),
+    // Postman's HTTP/2 needs a server that has it; Auto falls back to HTTP/1.1 as here.
+    ...(value.protocolVersion === 'auto' || value.protocolVersion === 'http2' ? { httpVersion: 'auto' } : {}),
+    ...(Array.isArray(value.tlsDisabledProtocols) ? { tlsDisabledProtocols: fromPostmanTls(value.tlsDisabledProtocols) } : {}),
+    ...(ciphers.length ? { ciphers } : {}),
+  });
+}
 
 
 /** Reads a Postman collection (v2.0 / v2.1) or environment export. Throws when it is neither. */
@@ -187,7 +211,7 @@ export function parsePostman(text: string): PostmanImport {
       url,
       params: [...paramsFromUrl(url, []), ...disabledQuery],
       headers,
-      options: { followRedirects: true, timeoutSeconds: 30, insecure: false },
+      options: { ...DEFAULT_REQUEST_OPTIONS },
     };
 
     // Auth: requests without one inherit it.
@@ -263,9 +287,7 @@ export function parsePostman(text: string): PostmanImport {
       requests += 1;
       const request = readRequest(item.request, name);
       // Postman keeps per-request TLS and redirect settings here.
-      const behavior = isObject(item.protocolProfileBehavior) ? item.protocolProfileBehavior : {};
-      if (behavior.followRedirects === false) request.options.followRedirects = false;
-      if (behavior.strictSSL === false) request.options.insecure = true;
+      request.options = readBehavior(item.protocolProfileBehavior, request.options);
       request.tests = events.tests;
       request.extracts = events.extracts;
       request.preRequestScript = events.preRequest;

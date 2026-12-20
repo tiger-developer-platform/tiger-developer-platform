@@ -2,9 +2,8 @@ import { useRef, useState } from 'react';
 import type { HttpMethod } from '@tiger-developer-platform/contracts';
 
 import CodeEditor from '../../../core/components/CodeEditor';
-import { labelClass } from '../../../core/components/Modal';
 import ResizeHandle from '../../../core/components/ResizeHandle';
-import { NumberField, Segmented, Toggle } from '../../../core/components/settingsControls';
+import { Segmented } from '../../../core/components/settingsControls';
 import { AlertTriangle, Info, Loader2, Save, Send, Settings2, X } from '../../../core/icons';
 import { formatShortcut } from '../../../core/lib/menu';
 import { shortcutFromEvent } from '../../../core/lib/shortcuts';
@@ -32,6 +31,7 @@ import KeyValueEditor from './KeyValueEditor';
 import MultipartEditor from './MultipartEditor';
 import { METHOD_COLORS } from './methodStyle';
 import ResponsePanel from './ResponsePanel';
+import RequestSettings from './RequestSettings';
 import ScriptEditor from './ScriptEditor';
 import SubTabs from './SubTabs';
 import TestsEditor from './TestsEditor';
@@ -404,34 +404,12 @@ export default function HttpRequestView({
             )}
 
             {section === 'settings' && (
-              <div className="max-w-[560px] space-y-2 p-4">
-                <Toggle
-                  label="Follow redirects"
-                  hint="When off, a 3xx response is shown as it is."
-                  checked={request.options.followRedirects}
-                  onChange={(followRedirects) => update({ options: { ...request.options, followRedirects } })}
-                />
-                <Toggle
-                  label="Accept any certificate"
-                  hint="Skips TLS certificate checks, for self-signed or local certificates. Use it only for servers you trust."
-                  checked={request.options.insecure}
-                  onChange={(insecure) => update({ options: { ...request.options, insecure } })}
-                />
-                <CertificateHint url={resolvedUrl} onManage={onManageCertificates} />
-                <div>
-                  <label className={labelClass} htmlFor={`${tab.id}-timeout`}>
-                    Timeout
-                  </label>
-                  <NumberField
-                    id={`${tab.id}-timeout`}
-                    value={request.options.timeoutSeconds}
-                    onChange={(timeoutSeconds) => update({ options: { ...request.options, timeoutSeconds } })}
-                    min={1}
-                    max={600}
-                    suffix="seconds"
-                  />
-                </div>
-              </div>
+              <RequestSettings
+                id={tab.id}
+                options={request.options}
+                onChange={(options) => update({ options })}
+                certificateHint={<CertificateHint url={resolvedUrl} onManage={onManageCertificates} />}
+              />
             )}
           </div>
         </div>

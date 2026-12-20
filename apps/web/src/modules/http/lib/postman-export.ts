@@ -1,7 +1,17 @@
 import type { HttpCollection, HttpCollectionNode, HttpEnvironment, HttpEnvironmentVariable } from '@tiger-developer-platform/contracts';
 
 import { toPostmanPreRequestEvent, toPostmanTestScript } from './postman-tests.ts';
-import { createAuth, createRequest, withoutSecrets, type KeyValue, type RequestAuth } from './request.ts';
+import { toPostmanTls } from './postman-tls.ts';
+import {
+  createAuth,
+  createRequest,
+  customTls,
+  DEFAULT_MAX_REDIRECTS,
+  withoutSecrets,
+  type KeyValue,
+  type RequestAuth,
+  type RequestOptions,
+} from './request.ts';
 
 const SCHEMA = 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json';
 
@@ -149,6 +159,22 @@ const toPostmanVariable = (variable: HttpEnvironmentVariable, includeSecrets: bo
   type: variable.secret ? 'secret' : 'default',
 });
 
+/** Request settings as Postman's protocolProfileBehavior (only those that differ from Postman's defaults). */
+export function toPostmanBehavior(options: RequestOptions): Json {
+  return {
+    ...(options.followRedirects ? {} : { followRedirects: false }),
+    ...(options.insecure ? { strictSSL: false } : {}),
+    ...(options.maxRedirects !== DEFAULT_MAX_REDIRECTS ? { maxRedirects: options.maxRedirects } : {}),
+    ...(options.followOriginalMethod ? { followOriginalHttpMethod: true } : {}),
+    ...(options.followAuthorizationHeader ? { followAuthorizationHeader: true } : {}),
+    ...(options.encodeUrl ? {} : { disableUrlEncoding: true }),
+    ...(options.httpVersion === 'auto' ? { protocolVersion: 'auto' } : {}),
+    // Only versions chosen in the request (TLS 1.0 and 1.1 are off by default here, and are often unavailable in Postman too).
+    ...(customTls(options.tlsDisabledProtocols) ? { tlsDisabledProtocols: toPostmanTls(options.tlsDisabledProtocols) } : {}),
+    ...(options.ciphers.length ? { tlsCipherSelection: options.ciphers } : {}),
+  };
+}
+
 /** Warnings for script parts Postman does not have: the tdp name and tdp.crypto / pm.crypto. */
 function warnScripts(script: string, warnings: Set<string>) {
   if (/\btdp\./.test(script)) warnings.add('Postman knows the script API only as pm: replace tdp. with pm. in scripts for Postman.');
@@ -185,10 +211,7 @@ export function exportPostmanCollection(
         if (draft.auth.type === 'oauth2' && draft.auth.grantType === 'device_code') {
           warnings.add('Postman has no OAuth device code grant; it reads those requests as another grant type.');
         }
-        const behavior: Json = {
-          ...(draft.options.followRedirects ? {} : { followRedirects: false }),
-          ...(draft.options.insecure ? { strictSSL: false } : {}),
-        };
+        const behavior = toPostmanBehavior(draft.options);
         const script = toPostmanTestScript(draft.tests, draft.extracts);
         warnScripts(draft.preRequestScript, warnings);
         const events = [
