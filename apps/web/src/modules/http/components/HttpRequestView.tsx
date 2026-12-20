@@ -105,6 +105,15 @@ export default function HttpRequestView({
   return (
     <div
       className="flex h-full flex-col bg-(--c-111318)"
+      // Ctrl+Enter sends from anywhere in the request, editors included (their
+      // own Ctrl+Enter, such as inserting a line, gives way to it).
+      onKeyDownCapture={(event) => {
+        if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && !event.repeat) {
+          event.preventDefault();
+          event.stopPropagation();
+          onSend();
+        }
+      }}
       onKeyDown={(event) => {
         if (saveShortcut && shortcutFromEvent(event.nativeEvent, window.desktopAPI?.platform === 'darwin') === saveShortcut) {
           event.preventDefault();
@@ -204,12 +213,6 @@ export default function HttpRequestView({
                 setPasteNotice(['Imported from cURL.', ...warnings].join(' '));
               } catch {
                 // Not a command we can read: paste it as text.
-              }
-            }}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-                event.preventDefault();
-                onSend();
               }
             }}
             className="h-8 min-w-0 flex-1 bg-transparent px-3 font-mono text-[13px] text-(--c-e5e7eb) outline-none placeholder:text-(--c-4b5563)"

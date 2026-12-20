@@ -469,6 +469,31 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
   };
 
   const activeTab = httpTabs.find((tab) => tab.id === store.activeTabId);
+
+  // Ctrl+Enter sends the active request even when nothing in it has focus (the
+  // request view handles the key itself when it has focus).
+  const sendActive = useRef<() => void>(() => {});
+  useEffect(() => {
+    sendActive.current = () => {
+      if (activeTab) void send(activeTab.id);
+    };
+  });
+  const hasActiveRequest = Boolean(activeTab);
+  useEffect(() => {
+    if (!hasActiveRequest) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return;
+      if (event.shiftKey || event.altKey) return;
+      // Not while a dialog or menu is open, nor from a field of the title bar or sidebar.
+      const target = event.target instanceof Element ? event.target : null;
+      if (document.querySelector('[role="dialog"], [role="menu"]')) return;
+      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      event.preventDefault();
+      sendActive.current();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [hasActiveRequest]);
   const dirtyNodeIds = new Set(httpTabs.filter(isDirty).map((tab) => tab.saved!.nodeId));
   const saveDialogTab = saveDialogTabId ? httpTabs.find((tab) => tab.id === saveDialogTabId) : undefined;
 
