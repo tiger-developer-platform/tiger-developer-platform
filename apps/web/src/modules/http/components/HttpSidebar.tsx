@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 
-import { Plus, Search, Trash2, X, Zap } from '../../../core/icons';
+import { FolderTree, History, Network, Plus, Search, Settings, Trash2, X, Zap } from '../../../core/icons';
 import { readStorage, writeStorage } from '../../../core/lib/storage';
 import type { HistoryEntry } from '../lib/history';
 import { urlLabel } from '../lib/request';
@@ -19,6 +19,8 @@ interface HttpSidebarProps {
   onOpen: (entry: HistoryEntry) => void;
   onRemove: (id: string) => void;
   onClear: () => void;
+  onEnvironments: () => void;
+  onSettings: () => void;
 }
 
 /** "Today", "Yesterday" or the date: groups of the history list. */
@@ -33,7 +35,17 @@ function dayLabel(at: number): string {
 }
 
 /** HTTP client panel: saved collections, and the history of sent requests. */
-export default function HttpSidebar({ collections, history, onNew, onNewWebSocket, onOpen, onRemove, onClear }: HttpSidebarProps) {
+export default function HttpSidebar({
+  collections,
+  history,
+  onNew,
+  onNewWebSocket,
+  onOpen,
+  onRemove,
+  onClear,
+  onEnvironments,
+  onSettings,
+}: HttpSidebarProps) {
   const [search, setSearch] = useState('');
   const [view, setViewState] = useState<View>(() => (readStorage<string>(VIEW_KEY, 'collections') === 'history' ? 'history' : 'collections'));
   const setView = (next: View) => {
@@ -77,21 +89,6 @@ export default function HttpSidebar({ collections, history, onNew, onNewWebSocke
             New
           </button>
         </div>
-      </div>
-
-      <div role="tablist" aria-label="HTTP panel" className="mx-3 mb-2 grid shrink-0 grid-cols-2 rounded-md border border-(--c-2b303b) p-0.5">
-        {(['collections', 'history'] as const).map((item) => (
-          <button
-            key={item}
-            type="button"
-            role="tab"
-            aria-selected={view === item}
-            onClick={() => setView(item)}
-            className={`rounded py-1 text-xs capitalize ${view === item ? 'bg-(--c-2b303b) text-white' : 'text-(--c-858d9b) hover:text-white'}`}
-          >
-            {item}
-          </button>
-        ))}
       </div>
 
       {view === 'collections' ? (
@@ -172,6 +169,44 @@ export default function HttpSidebar({ collections, history, onNew, onNewWebSocke
           )}
         </>
       )}
+
+      {/* Same bar as the database explorer's: the two views, then dialogs. */}
+      <div role="tablist" aria-label="HTTP panel" className="grid shrink-0 grid-cols-4 gap-1 border-t border-(--c-292d36) p-1.5">
+        {([
+          [FolderTree, 'Collections', 'Saved requests', 'collections'],
+          [History, 'History', 'Sent requests', 'history'],
+        ] as const).map(([Icon, label, title, item]) => (
+          <button
+            key={item}
+            type="button"
+            role="tab"
+            aria-selected={view === item}
+            title={title}
+            onClick={() => setView(item)}
+            className={`flex flex-col items-center gap-0.5 rounded-md py-1.5 ${
+              view === item ? 'bg-(--c-252a34) text-gray-100' : 'text-gray-500 hover:bg-(--c-252a34) hover:text-gray-200'
+            }`}
+          >
+            <Icon size={15} />
+            <span className="text-[10px]">{label}</span>
+          </button>
+        ))}
+        {([
+          [Network, 'Environments', 'HTTP environments', onEnvironments],
+          [Settings, 'Settings', 'Settings', onSettings],
+        ] as const).map(([Icon, label, title, onClick]) => (
+          <button
+            key={label}
+            type="button"
+            title={title}
+            onClick={onClick}
+            className="flex flex-col items-center gap-0.5 rounded-md py-1.5 text-gray-500 hover:bg-(--c-252a34) hover:text-gray-200"
+          >
+            <Icon size={15} />
+            <span className="text-[10px]">{label}</span>
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

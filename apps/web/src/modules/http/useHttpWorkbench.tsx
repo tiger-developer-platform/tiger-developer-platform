@@ -578,6 +578,8 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
           onOpen={(entry) => void openTab(structuredClone(entry.request))}
           onRemove={removeHistory}
           onClear={clearHistory}
+          onEnvironments={() => setEnvironmentsOpen(true)}
+          onSettings={() => shell.openSettings()}
         />
       ),
     },
