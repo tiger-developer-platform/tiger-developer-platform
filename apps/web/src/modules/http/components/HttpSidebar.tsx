@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 
-import { FolderTree, History, Network, Plus, Search, Settings, Trash2, X, Zap } from '../../../core/icons';
+import { FolderPlus, FolderTree, History, LocateFixed, Network, Plus, Search, Settings, ShieldCheck, Trash2, Upload, X, Zap } from '../../../core/icons';
 import { readStorage, writeStorage } from '../../../core/lib/storage';
 import type { HistoryEntry } from '../lib/history';
 import { urlLabel } from '../lib/request';
@@ -21,6 +21,13 @@ interface HttpSidebarProps {
   onClear: () => void;
   onEnvironments: () => void;
   onSettings: () => void;
+  /** Whether the active tab is a saved request that can be selected in the tree. */
+  canLocate: boolean;
+  /** Selects the opened request in the collections tree. */
+  onLocate: () => void;
+  onNewCollection: () => void;
+  onImport: () => void;
+  onCertificates: () => void;
 }
 
 /** "Today", "Yesterday" or the date: groups of the history list. */
@@ -45,12 +52,29 @@ export default function HttpSidebar({
   onClear,
   onEnvironments,
   onSettings,
+  canLocate,
+  onLocate,
+  onNewCollection,
+  onImport,
+  onCertificates,
 }: HttpSidebarProps) {
+  const iconButton = 'rounded-md p-1.5 text-gray-400 hover:bg-(--c-292e39) disabled:opacity-40 disabled:hover:bg-transparent';
   const [search, setSearch] = useState('');
   const [view, setViewState] = useState<View>(() => (readStorage<string>(VIEW_KEY, 'collections') === 'history' ? 'history' : 'collections'));
   const setView = (next: View) => {
     setViewState(next);
     writeStorage(VIEW_KEY, next);
+  };
+
+  /** Runs a command of the collections tree, showing the tree first if needed. */
+  const inCollections = (command: () => void) => {
+    if (view === 'collections') {
+      command();
+      return;
+    }
+    setView('collections');
+    // After the collections tree mounts.
+    requestAnimationFrame(command);
   };
 
   const groups = useMemo(() => {
@@ -70,14 +94,33 @@ export default function HttpSidebar({
     <div className="flex h-full min-h-0 flex-col">
       {/* Same header as the database explorer's. */}
       <div className="flex shrink-0 items-center justify-between px-3 pb-2 pl-4 pt-3">
-        <span className="text-[11px] font-semibold uppercase tracking-widest text-(--c-858d9b)">HTTP Client</span>
+        <span className="whitespace-nowrap text-[11px] font-semibold uppercase tracking-widest text-(--c-858d9b)">HTTP</span>
         <div className="flex items-center gap-0.5">
+          <button
+            type="button"
+            title={canLocate ? 'Select the opened request' : 'The opened tab is not a saved request'}
+            aria-label="Select the opened request"
+            disabled={!canLocate}
+            onClick={() => inCollections(onLocate)}
+            className={iconButton}
+          >
+            <LocateFixed size={15} />
+          </button>
+          <button type="button" title="New collection" aria-label="New collection" onClick={() => inCollections(onNewCollection)} className={iconButton}>
+            <FolderPlus size={15} />
+          </button>
+          <button type="button" title="Import a file, Postman export or cURL" aria-label="Import" onClick={onImport} className={iconButton}>
+            <Upload size={15} />
+          </button>
+          <button type="button" title="Client certificates" aria-label="Certificates" onClick={onCertificates} className={iconButton}>
+            <ShieldCheck size={15} />
+          </button>
           <button
             type="button"
             onClick={onNewWebSocket}
             title="New WebSocket connection"
             aria-label="New WebSocket connection"
-            className="rounded-md p-1.5 text-gray-400 hover:bg-(--c-292e39)"
+            className={iconButton}
           >
             <Zap size={15} />
           </button>

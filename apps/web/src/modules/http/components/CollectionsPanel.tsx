@@ -1,8 +1,8 @@
-import { useMemo, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type DragEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import type { HttpCollection, HttpCollectionNode, HttpCollectionsTree } from '@tiger-developer-platform/contracts';
 
 import ContextMenu from '../../../core/components/ContextMenu';
-import { ChevronDown, ChevronRight, Ellipsis, Folder, FolderOpen, FolderPlus, LocateFixed, Plus, Search, ShieldCheck, Upload, X } from '../../../core/icons';
+import { ChevronDown, ChevronRight, Ellipsis, Folder, FolderOpen, Plus, Search, Upload, X } from '../../../core/icons';
 import type { MenuEntry } from '../../../core/lib/menu';
 import { readStorage, writeStorage } from '../../../core/lib/storage';
 import { createRequest } from '../lib/request';
@@ -53,6 +53,16 @@ interface CollectionsPanelProps {
   dirtyNodeIds: ReadonlySet<string>;
   actions: CollectionsActions;
   onRetry: () => void;
+  /** Receives the tree's commands for the panel header's buttons. */
+  controlsRef: RefObject<CollectionsControls | null>;
+}
+
+/** Commands of the tree that the panel header runs. */
+export interface CollectionsControls {
+  /** Selects the opened request: opens its folders, scrolls to it and flashes it. */
+  locate(): void;
+  /** Creates a collection and starts renaming it. */
+  newCollection(): Promise<void>;
 }
 
 const rowClass =
@@ -61,7 +71,7 @@ const iconButtonClass =
   'shrink-0 rounded p-0.5 text-(--c-626b7a) opacity-0 hover:bg-(--c-2b303b) hover:text-white group-hover:opacity-100 focus:opacity-100';
 
 /** Saved requests: collections, folders and requests, with rename, move and context menus. */
-export default function CollectionsPanel({ tree, error, activeNodeId, dirtyNodeIds, actions, onRetry }: CollectionsPanelProps) {
+export default function CollectionsPanel({ tree, error, activeNodeId, dirtyNodeIds, actions, onRetry, controlsRef }: CollectionsPanelProps) {
   const [search, setSearch] = useState('');
   const [collapsed, setCollapsedState] = useState<Set<string>>(() => new Set(readStorage<string[]>(COLLAPSED_KEY, [])));
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -133,6 +143,19 @@ export default function CollectionsPanel({ tree, error, activeNodeId, dirtyNodeI
       element.classList.add('tree-reveal');
     });
   };
+
+  useEffect(() => {
+    controlsRef.current = {
+      locate: locateActive,
+      newCollection: async () => {
+        const id = await actions.newCollection();
+        if (id) setRenaming(id);
+      },
+    };
+    return () => {
+      controlsRef.current = null;
+    };
+  });
 
   const openMenu = (event: MouseEvent, items: MenuEntry[]) => {
     event.preventDefault();
@@ -325,8 +348,8 @@ export default function CollectionsPanel({ tree, error, activeNodeId, dirtyNodeI
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 items-center gap-1.5 px-3 pb-2">
-        <div className="flex min-w-0 flex-1 items-center gap-2 rounded-md border border-(--c-2b303b) bg-(--c-111318) px-2">
+      <div className="shrink-0 px-3 pb-2">
+        <div className="flex items-center gap-2 rounded-lg border border-(--c-2b303b) bg-(--c-111318) px-2.5 focus-within:border-blue-500/70">
           <Search size={13} className="shrink-0 text-(--c-626b7a)" />
           <input
             value={search}
@@ -341,46 +364,6 @@ export default function CollectionsPanel({ tree, error, activeNodeId, dirtyNodeI
             </button>
           )}
         </div>
-        <button
-          type="button"
-          title="New collection"
-          aria-label="New collection"
-          onClick={async () => {
-            const id = await actions.newCollection();
-            if (id) setRenaming(id);
-          }}
-          className="shrink-0 rounded-md border border-(--c-2b303b) p-1.5 text-(--c-9ca3af) hover:bg-(--c-252a34) hover:text-white"
-        >
-          <FolderPlus size={14} />
-        </button>
-        <button
-          type="button"
-          title="Import a file, Postman export or cURL"
-          aria-label="Import"
-          onClick={actions.import}
-          className="shrink-0 rounded-md border border-(--c-2b303b) p-1.5 text-(--c-9ca3af) hover:bg-(--c-252a34) hover:text-white"
-        >
-          <Upload size={14} />
-        </button>
-        <button
-          type="button"
-          title="Certificates and proxy"
-          aria-label="Certificates"
-          onClick={actions.certificates}
-          className="shrink-0 rounded-md border border-(--c-2b303b) p-1.5 text-(--c-9ca3af) hover:bg-(--c-252a34) hover:text-white"
-        >
-          <ShieldCheck size={14} />
-        </button>
-        <button
-          type="button"
-          title={activeNodeId ? 'Select the opened request' : 'The opened tab is not a saved request'}
-          aria-label="Select the opened request"
-          disabled={!activeNodeId}
-          onClick={locateActive}
-          className="shrink-0 rounded-md border border-(--c-2b303b) p-1.5 text-(--c-9ca3af) hover:bg-(--c-252a34) hover:text-white disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-(--c-9ca3af)"
-        >
-          <LocateFixed size={14} />
-        </button>
       </div>
 
       <div className="min-h-0 flex-1 overflow-auto pb-2">

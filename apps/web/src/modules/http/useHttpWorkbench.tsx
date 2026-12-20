@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { HttpCollectionNode } from '@tiger-developer-platform/contracts';
 
 import { errorMessage } from '../../core/api/client';
 import { Globe, Loader2 } from '../../core/icons';
 import type { ModuleWorkbench, ShellApi, TabPresentation } from '../../core/workbench/types';
 import { httpApi } from './api';
-import CollectionsPanel, { type CollectionsActions } from './components/CollectionsPanel';
+import CollectionsPanel, { type CollectionsActions, type CollectionsControls } from './components/CollectionsPanel';
 import CertificatesDialog from './components/CertificatesDialog';
 import EnvironmentsDialog from './components/EnvironmentsDialog';
 import ExportDialog from './components/ExportDialog';
@@ -78,6 +78,8 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
   const environments = useEnvironments();
   const [saveDialogTabId, setSaveDialogTabId] = useState<string | null>(null);
   const [environmentsOpen, setEnvironmentsOpen] = useState(false);
+  /** Set by the collections tree: its commands for the panel header. */
+  const collectionsControls = useRef<CollectionsControls | null>(null);
   const [certificatesOpen, setCertificatesOpen] = useState(false);
   const [exportTarget, setExportTarget] = useState<ExportTarget | null>(null);
   const [importOpen, setImportOpen] = useState(false);
@@ -570,6 +572,7 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
               dirtyNodeIds={dirtyNodeIds}
               actions={actions}
               onRetry={() => void collections.reload()}
+              controlsRef={collectionsControls}
             />
           }
           history={history}
@@ -580,6 +583,11 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
           onClear={clearHistory}
           onEnvironments={() => setEnvironmentsOpen(true)}
           onSettings={() => shell.openSettings()}
+          canLocate={Boolean(activeTab?.saved?.nodeId)}
+          onLocate={() => collectionsControls.current?.locate()}
+          onNewCollection={() => void collectionsControls.current?.newCollection()}
+          onImport={actions.import}
+          onCertificates={actions.certificates}
         />
       ),
     },
