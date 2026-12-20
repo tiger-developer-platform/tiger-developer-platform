@@ -5,19 +5,26 @@
   -->
   <defs>
     <linearGradient id="tile" x1="0.1" y1="0" x2="0.9" y2="1">
-      <stop offset="0" stop-color="#ffb347" />
-      <stop offset="0.5" stop-color="#f97316" />
-      <stop offset="1" stop-color="#d4440c" />
+      <stop offset="0" stop-color="#2b2b2e" />
+      <stop offset="0.5" stop-color="#1e1e21" />
+      <stop offset="1" stop-color="#131315" />
     </linearGradient>
     <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.22" />
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.08" />
       <stop offset="0.5" stop-color="#ffffff" stop-opacity="0" />
     </linearGradient>
     <linearGradient id="ink" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#1f2937" />
-      <stop offset="1" stop-color="#0b0f17" />
+      <stop offset="0" stop-color="#f5efe6" />
+      <stop offset="1" stop-color="#e7dccb" />
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fb923c" />
+      <stop offset="1" stop-color="#ea580c" />
     </linearGradient>
   </defs>
   <rect width="1024" height="1024" rx="200" fill="url(#tile)" />
-  <path fill="url(#ink)" transform="translate(-54 -10)" d="M690 512 Q467.6 329.0 286 214 Q363.8 376.6 433.8 512 Q363.8 647.4 286 810 Q467.6 695.0 690 512 Z M846 730.0 Q690.0 748.0 520 811.6 Q680.0 864.4 816.0 850.0 Z" />
+  <g transform="translate(-54 -10)">
+    <path fill="url(#ink)" d="M690 512 Q467.6 329.0 286 214 Q363.8 376.6 433.8 512 Q363.8 647.4 286 810 Q467.6 695.0 690 512 Z" />
+    <path fill="url(#accent)" d="M846 730.0 Q690.0 748.0 520 811.6 Q680.0 864.4 816.0 850.0 Z" />
+  </g>
 </svg>

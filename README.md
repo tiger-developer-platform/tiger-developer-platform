@@ -130,7 +130,7 @@ To release a version:
 
 The Release workflow (`.github/workflows/release.yml`) builds Windows, macOS and Linux packages, uploads them with `latest*.yml` to a draft release and publishes it once every platform succeeded. A local build can be uploaded with `pnpm package:desktop -- --publish` and a `GH_TOKEN` environment variable.
 
-The app icon is a code prompt (`>_`) drawn as tiger stripes on a tiger-orange tile. On Windows and Linux the tile fills the icon; macOS uses its own icon grid. Its artwork is defined in `apps/desktop/scripts/icon-artwork.mjs`; run `node apps/desktop/scripts/build-icons.mjs` (Chrome or Edge required, any OS) to regenerate the SVG, PNG, ICNS and ICO icons and the UI favicon.
+The app icon is a code prompt (`>_`) drawn as tiger stripes on a charcoal tile: an ivory chevron and a tiger-orange cursor. On Windows and Linux the tile fills the icon; macOS uses its own icon grid. Its artwork is defined in `apps/desktop/scripts/icon-artwork.mjs`; run `node apps/desktop/scripts/build-icons.mjs` (Chrome or Edge required, any OS) to regenerate the SVG, PNG, ICNS and ICO icons and the UI favicon.
 
 The Windows portable build keeps its data in a `Tiger Developer Platform Data` folder next to the executable. Passwords remain in the Windows Credential Manager of each machine, so they must be entered again on another computer.
 

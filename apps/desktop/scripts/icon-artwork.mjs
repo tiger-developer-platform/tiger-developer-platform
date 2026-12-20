@@ -1,6 +1,6 @@
 /**
- * Tiger Developer Platform artwork: a code prompt (">_") drawn as three tiger
- * stripes on a tiger-orange tile. The geometry is computed here;
+ * Tiger Developer Platform artwork: a code prompt (">_") drawn as tiger stripes
+ * on a charcoal tile: an ivory chevron and a tiger-orange cursor. The geometry is computed here;
  * scripts/build-icons.mjs writes the SVG files and renders the PNG/ICNS/ICO
  * icons from them.
  *
@@ -38,22 +38,26 @@ function mark(weight) {
     ` Q${f(690)} ${f(y - thick * 0.35)} 520 ${f(y + thick * 0.18)}` +
     ` Q${f(680)} ${f(y + thick * 0.62)} ${f(right - 30)} ${f(y + thick / 2)} Z`;
 
-  return `${chevron} ${cursor}`;
+  return { chevron, cursor };
 }
 
 const tileDefs = `
     <linearGradient id="tile" x1="0.1" y1="0" x2="0.9" y2="1">
-      <stop offset="0" stop-color="#ffb347" />
-      <stop offset="0.5" stop-color="#f97316" />
-      <stop offset="1" stop-color="#d4440c" />
+      <stop offset="0" stop-color="#2b2b2e" />
+      <stop offset="0.5" stop-color="#1e1e21" />
+      <stop offset="1" stop-color="#131315" />
     </linearGradient>
     <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.22" />
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.08" />
       <stop offset="0.5" stop-color="#ffffff" stop-opacity="0" />
     </linearGradient>
     <linearGradient id="ink" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#1f2937" />
-      <stop offset="1" stop-color="#0b0f17" />
+      <stop offset="0" stop-color="#f5efe6" />
+      <stop offset="1" stop-color="#e7dccb" />
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fb923c" />
+      <stop offset="1" stop-color="#ea580c" />
     </linearGradient>`;
 
 const shadowDefs = `
@@ -70,13 +74,16 @@ function artwork({ weight, sheen, radius, shadow }) {
   return `
   <rect width="1024" height="1024" rx="${radius}" fill="url(#tile)"${shadow ? ' filter="url(#shadow)"' : ''} />${sheen ? `
   <rect width="1024" height="1024" rx="${radius}" fill="url(#sheen)" />
-  <rect x="6" y="6" width="1012" height="1012" rx="${radius - 6}" fill="none" stroke="#ffffff" stroke-opacity="0.18" stroke-width="12" />` : ''}
-  <path fill="url(#ink)" transform="translate(-54 -10)" d="${mark(weight)}" />`;
+  <rect x="6" y="6" width="1012" height="1012" rx="${radius - 6}" fill="none" stroke="#ffffff" stroke-opacity="0.08" stroke-width="12" />` : ''}
+  <g transform="translate(-54 -10)">
+    <path fill="url(#ink)" d="${mark(weight).chevron}" />
+    <path fill="url(#accent)" d="${mark(weight).cursor}" />
+  </g>`;
 }
 
 export const iconSvg = () => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
 ${header(`    Tiger Developer Platform application icon for Windows and Linux (source):
-    a code prompt (">_") drawn as tiger stripes on a tiger-orange tile that
+    a code prompt (">_") drawn as tiger stripes on a charcoal tile that
     fills the canvas. Sizes up to 32 px use icon-small.svg, macOS uses
     icon-mac.svg. Generated with the PNG/ICNS/ICO outputs by scripts/build-icons.mjs.`)}
   <defs>${tileDefs}

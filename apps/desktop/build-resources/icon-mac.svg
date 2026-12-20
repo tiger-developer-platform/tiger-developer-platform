@@ -6,17 +6,21 @@
   -->
   <defs>
     <linearGradient id="tile" x1="0.1" y1="0" x2="0.9" y2="1">
-      <stop offset="0" stop-color="#ffb347" />
-      <stop offset="0.5" stop-color="#f97316" />
-      <stop offset="1" stop-color="#d4440c" />
+      <stop offset="0" stop-color="#2b2b2e" />
+      <stop offset="0.5" stop-color="#1e1e21" />
+      <stop offset="1" stop-color="#131315" />
     </linearGradient>
     <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.22" />
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.08" />
       <stop offset="0.5" stop-color="#ffffff" stop-opacity="0" />
     </linearGradient>
     <linearGradient id="ink" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#1f2937" />
-      <stop offset="1" stop-color="#0b0f17" />
+      <stop offset="0" stop-color="#f5efe6" />
+      <stop offset="1" stop-color="#e7dccb" />
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fb923c" />
+      <stop offset="1" stop-color="#ea580c" />
     </linearGradient>
     <filter id="shadow" x="-10%" y="-10%" width="120%" height="125%">
       <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#000000" flood-opacity="0.35" />
@@ -25,7 +29,10 @@
   <g transform="translate(100 100) scale(0.8046875)">
   <rect width="1024" height="1024" rx="230" fill="url(#tile)" filter="url(#shadow)" />
   <rect width="1024" height="1024" rx="230" fill="url(#sheen)" />
-  <rect x="6" y="6" width="1012" height="1012" rx="224" fill="none" stroke="#ffffff" stroke-opacity="0.18" stroke-width="12" />
-  <path fill="url(#ink)" transform="translate(-54 -10)" d="M690 512 Q467.6 329.0 286 214 Q415.0 376.6 485.0 512 Q415.0 647.4 286 810 Q467.6 695.0 690 512 Z M846 742.0 Q690.0 756.4 520 807.3 Q680.0 849.5 816.0 838.0 Z" />
+  <rect x="6" y="6" width="1012" height="1012" rx="224" fill="none" stroke="#ffffff" stroke-opacity="0.08" stroke-width="12" />
+  <g transform="translate(-54 -10)">
+    <path fill="url(#ink)" d="M690 512 Q467.6 329.0 286 214 Q415.0 376.6 485.0 512 Q415.0 647.4 286 810 Q467.6 695.0 690 512 Z" />
+    <path fill="url(#accent)" d="M846 742.0 Q690.0 756.4 520 807.3 Q680.0 849.5 816.0 838.0 Z" />
+  </g>
   </g>
 </svg>
