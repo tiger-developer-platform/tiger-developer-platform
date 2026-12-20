@@ -556,11 +556,6 @@ export default function Workbench({ modules, useModules }: WorkbenchProps) {
             <div className="flex items-center gap-1">
               <UpdateIndicator updates={appUpdates} />
 
-              <div className="flex items-center gap-2 text-[11px] text-gray-400 px-2">
-                <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                Workspace
-              </div>
-
               <button
                 type="button"
                 onClick={() => setSettingsOpen(true)}
