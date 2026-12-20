@@ -1,38 +1,62 @@
-# Tiger Developer Platform
+<p align="center">
+  <img src="apps/desktop/build-resources/icon.png" alt="Tiger Developer Platform" width="112" />
+</p>
 
-A desktop toolkit for developers on macOS, Windows and Linux. Its modules:
+<h1 align="center">Tiger Developer Platform</h1>
 
-- **Databases**: a client for PostgreSQL, MySQL, MariaDB, SQLite, SQL Server, Oracle, IBM i (AS400), Db2 for LUW, ClickHouse and MongoDB.
-- **HTTP Client**: collections, environments, OAuth 2.0, pre-request scripts, GraphQL, WebSocket and a collection runner.
+<p align="center">
+  A desktop toolkit for developers: a database client and an HTTP client in one fast, local-first app.
+</p>
 
-## Repository layout
+<p align="center">
+  <a href="https://github.com/tiger-developer-platform/tiger-developer-platform/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/tiger-developer-platform/tiger-developer-platform?label=release" /></a>
+  <a href="https://github.com/tiger-developer-platform/tiger-developer-platform/actions/workflows/release.yml"><img alt="Release build" src="https://img.shields.io/github/actions/workflow/status/tiger-developer-platform/tiger-developer-platform/release.yml?label=build" /></a>
+  <img alt="Platforms" src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-informational" />
+</p>
 
-| Path | Contents |
-|---|---|
-| `apps/web` | User interface (React, Vite, Tailwind CSS, CodeMirror) |
-| `apps/local-service` | Local API service (NestJS): connections, queries, history |
-| `apps/local-service/java` | Java bridge for IBM i and custom JDBC drivers |
-| `apps/desktop` | Electron shell and packaging scripts |
-| `packages/contracts` | Types shared by the UI and the service |
-| `vendor/` | Bundled Java 21 runtime (`vendor/jre`), jt400 (`vendor/java`) and native npm packages (`vendor/npm`) |
+<p align="center">
+  <a href="#download">Download</a> ·
+  <a href="#databases">Databases</a> ·
+  <a href="#http-client">HTTP client</a> ·
+  <a href="#security-and-privacy">Security</a> ·
+  <a href="DEVELOPMENT.md">Development</a> ·
+  <a href="ARCHITECTURE.md">Architecture</a>
+</p>
 
-The apps are split into a shared core and one module per tool. See [ARCHITECTURE.md](ARCHITECTURE.md).
+---
 
-## Features
+## Overview
 
-- **Connections:** connection test before saving, SSL, SSH tunnels (password or private key), passwords stored in the OS keychain, environment labels (Development / Test / Staging / Production) and read-only connections enforced by the service.
-- **SQL editor:** context-aware autocompletion, formatting, snippets, parameterized queries (`:name`, `?`), statement-by-statement script execution, error locations, configurable shortcuts, and opening or saving `.sql` files.
-- **Safety:** confirmation for risky statements and a row-count preview before UPDATE/DELETE (always on production connections). Optional manual transaction mode with Commit and Rollback.
-- **Results:** cell range selection with summary statistics, in-result search, a value viewer for JSON, XML and binary data, copying in several formats, multiple result sets, configurable date formats, and export to CSV, Excel, JSON, SQL and Markdown.
-- **Editing query results:** when a SELECT reads from a single table and includes its primary key, rows can be edited in place (F2) or in a side panel without writing SQL. Changes are saved in a single transaction.
-- **Data Viewer:** paging, sorting, filtering, inserting, updating and deleting rows, foreign-key navigation, CSV/Excel import, and streaming export of whole tables.
-- **Schema tools:** structure, DDL, table designer, ER diagram, EXPLAIN plan tree, schema comparison with sync scripts, and an Activity Monitor for sessions and locks.
-- **HTTP client:** API requests with query parameters, headers, JSON, text, form or multipart bodies (with file uploads, and on GET requests too), Bearer, Basic, API key and OAuth 2.0 auth (authorization code with PKCE, device code, client credentials and password grants, with automatic token refresh), and per-request timeout, redirect and certificate settings (self-signed certificates can be accepted), client certificates for mutual TLS (PEM or PFX/P12, chosen by host and port), trusted CA certificates for servers with private or self-signed certificates, and an http(s) proxy with optional sign-in and hosts reached directly. Requests are sent by the local service, so browser CORS rules do not apply. Responses show status, timing, size, formatted JSON, headers and images, and can be saved to a file. Each request can have checks run on every response (status, time, a header, a JSON path such as `data.items[0].id`, or the body text, compared with equals, contains, exists, less or greater than, or a regular expression) and can save response values into environment or collection variables, for example a token for the next requests. Pre-request scripts (JavaScript, on a request, a folder or a collection, run in that order before each send) can fetch a token with `tdp.sendRequest`, keep it in a variable until it expires, set variables, headers, query parameters or the body, and sign requests with `tdp.crypto` (SHA and HMAC); the `tdp` API is also available under its Postman name `pm`, so Postman scripts run unchanged. Scripts write to a Console tab, and run in a QuickJS sandbox compiled to WebAssembly, with no access to the app, its storage or the network other than `tdp.sendRequest`. The GraphQL body type has a query and a variables editor (sent as `{query, variables}` JSON over POST) and a schema explorer that reads the server's schema with an introspection query, lists the query, mutation and subscription fields and their types, and inserts a starting query for a field. WebSocket connections (the lightning button, or File > New WebSocket Connection) open with headers, auth, subprotocols and the proxy and certificate settings; text, JSON and binary (hex or base64) messages can be sent, and the log shows sent and received messages with times and sizes, with a filter and search. Run Collection… (or Run Folder…) sends a collection's requests in order, any number of times, with an optional delay and a stop on the first failure, and lists each request's status, time and checks; values one request saves are used by the requests after it. Requests can be saved in collections and folders (drag to reorder or move them), and sent requests are kept in a history panel. Environments and collections hold `{{variables}}` for URLs, headers, bodies and auth (the active environment wins); secret values are stored encrypted, with the key in the OS credential store. Collections and folders can set auth that their requests inherit. Saved tokens, passwords, API keys and client secrets are stored encrypted too, OAuth access tokens never leave the local service, and history keeps no secrets. Collections, folders and environments (or everything at once, with File > Export All…) can be exported in the app's own file (`.tdp-http.json`, which keeps every setting) or as Postman files; secret values are left out unless asked for. Import reads the app's own files, Postman collections and environments (v2.0 and v2.1, with their pre-request scripts) and cURL commands (or paste one into the address bar), and any request can be copied as a cURL command.
+Tiger Developer Platform brings the tools developers reach for every day into one desktop app:
 
-### Database support
+- **Databases**: a SQL and MongoDB client for PostgreSQL, MySQL, MariaDB, SQLite, SQL Server, Oracle, IBM i (AS400), Db2 for LUW, ClickHouse and MongoDB, with an editor, a data viewer, schema tools and safe editing.
+- **HTTP client**: requests, collections, environments, OAuth 2.0, pre-request scripts, response checks, GraphQL, WebSocket and a collection runner.
+
+Everything runs on your machine. Connections, requests and history are stored locally, secrets are kept encrypted or in the OS credential store, and requests are sent by a local service, so browser CORS rules do not apply.
+
+## Download
+
+Get the latest version from [GitHub Releases](https://github.com/tiger-developer-platform/tiger-developer-platform/releases/latest).
+
+| Platform | Package | Updates |
+|---|---|---|
+| Windows x64 | `Tiger-Developer-Platform-Setup-<version>-x64.exe` (installer) | Automatic, installed on restart |
+| Windows x64 | `Tiger-Developer-Platform-Portable-<version>-x64.exe`, `…-x64-win.zip` | Notified, with a download link |
+| macOS (Apple silicon) | `Tiger-Developer-Platform-<version>-arm64.dmg` | Notified, with a download link |
+| macOS (Intel) | `Tiger-Developer-Platform-<version>-x64.dmg` | Notified, with a download link |
+| Linux x64 | `Tiger-Developer-Platform-<version>-x86_64.AppImage` | Automatic, installed on restart |
+
+The app checks for updates at startup, every six hours and from **Help → Check for Updates…**. Java is bundled: you do not need to install it.
+
+> [!NOTE]
+> The macOS build is not notarized yet, so macOS asks for confirmation on first launch: allow it under **System Settings → Privacy & Security → Open Anyway**. The Windows portable build keeps its data in a `Tiger Developer Platform Data` folder next to the executable.
+
+## Databases
+
+### Supported databases
 
 | Feature | PostgreSQL | MySQL / MariaDB | SQLite | SQL Server | Oracle | IBM i | Db2 for LUW | ClickHouse |
-|---|---|---|---|---|---|---|---|---|
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | Row editing | ✓ | ✓ | ✓ | ✓ | ✓ | ✓¹ | ✓ | — |
 | Query cancel / timeout | ✓ | ✓ | — | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Functions / procedures | ✓ | ✓ | — | ✓ | ✓ | ✓ | ✓ | — |
@@ -43,109 +67,110 @@ The apps are split into a shared core and one module per tool. See [ARCHITECTURE
 
 ¹ Uses commitment control; tables must be journaled.
 
-PostgreSQL, MySQL and SQLite are tested against real servers. The SQL Server, Oracle, IBM i, Db2 for LUW and ClickHouse drivers are covered by unit tests only.
+MongoDB is supported with mongosh syntax; see [Database notes](#database-notes). Other databases can be reached through your own JDBC drivers.
 
-### Notes
+### Features
 
-- **JDBC drivers:** additional drivers can be added under **Drivers**, either downloaded from Maven Central with checksum verification or added from local `.jar` files. Each driver is loaded in its own class loader.
-- **Default schema:** each query tab has a schema selector that resolves unqualified table names (`search_path`, `USE`, `CURRENT_SCHEMA` or JDBC `setSchema`, depending on the database).
-- **IBM i:** uses JTOpen (jt400). SQL PL blocks end with a line containing only `/`. EXPLAIN is not supported.
-- **Db2 for LUW:** uses the IBM Data Server Driver for JDBC (`com.ibm.db2:jcc`), which is licensed by IBM and not bundled. Add it under **Drivers** (download from Maven Central or add `db2jcc4.jar`); a Db2 connection without a selected driver uses the most recently changed Db2 driver. The explorer reads the SYSCAT catalog views, and table DDL is built from the catalog. SQL PL blocks end with a line containing only `/`. EXPLAIN is not supported yet.
-- **DDL:** DDL from database generators (Oracle `DBMS_METADATA`, IBM i `GENERATE_SQL`, ClickHouse, SQLite) is re-indented: one column or constraint per line. Views, triggers and routines keep their source text.
-- **Oracle:** uses the `oracledb` Thin driver, so Oracle Instant Client is not required (Oracle 12.1 or later). PL/SQL blocks end with a line containing only `/`.
-- **MongoDB:** the query editor accepts mongosh syntax, for example `db.users.find({ age: { $gt: 30 } }).sort({ name: 1 }).limit(20)`, `db.orders.aggregate([...])`, `db.runCommand({ dbStats: 1 })` and `show collections`. Commands are parsed, not evaluated, so variables and JavaScript expressions are not supported. Arguments may use BSON helpers such as `ObjectId()`, `ISODate()` and `NumberLong()`. Databases appear as schemas and collections as tables; the structure view infers fields from sample documents. The Data Viewer pages, sorts and filters documents and edits them by `_id`: edited values keep the type the field already has (ObjectId, date, number…), a mongosh literal such as `NumberLong(5)` is taken as written, and changes run in one transaction on replica sets. The editor completes collections, methods, field names (from sample documents), `$` operators and `$field` paths. Format lays out commands with Prettier-style line breaks (objects, pipelines and long cursor chains). Explain shows the query planner's winning plan for find, aggregate, count, distinct, update and delete commands without running them. Running queries can be cancelled, and the Activity Monitor lists running operations and stops them with `killOp` (users without the `inprog` privilege see only their own). Read-only connections allow only read commands. Documents in the Data Viewer and in query results can be shown as a table or as a read-only tree (Key, Value, BSON type) with expand/collapse and copy. The result of a single `find()` / `findOne()` can also be edited in place when it returns `_id` and uses no projection beyond plain field inclusion or exclusion. Import, full-table export, ER diagram and schema comparison are not available for MongoDB yet. Atlas clusters connect through the DNS seed list (`mongodb+srv`) option.
-- **Java:** end users do not need Java. The application bundles an Eclipse Temurin 21 JRE.
+- **Connections**: a connection test before saving, SSL, SSH tunnels (password or private key), environment labels (Development, Test, Staging, Production) and read-only connections enforced by the service.
+- **SQL editor**: context-aware completion, formatting, snippets, parameterized queries (`:name`, `?`), statement-by-statement script runs, error locations, a default schema per tab, configurable shortcuts, and opening and saving `.sql` files.
+- **Safety**: confirmation of risky statements and a row-count preview before `UPDATE` and `DELETE` (always on production connections), and an optional manual transaction mode with Commit and Rollback.
+- **Results**: range selection with summary statistics, search, a viewer for JSON, XML and binary values, copying in several formats, multiple result sets, configurable date formats, and export to CSV, Excel, JSON, SQL and Markdown.
+- **Editing results**: when a `SELECT` reads one table and includes its primary key, rows can be edited in place (F2) or in a side panel; changes are saved in one transaction.
+- **Data viewer**: paging, sorting, filtering, inserting, updating and deleting rows, foreign-key navigation, CSV and Excel import, and streaming export of whole tables.
+- **Schema tools**: structure, DDL, a table designer, ER diagrams, EXPLAIN plan trees, schema comparison with sync scripts, and an activity monitor for sessions and locks.
+- **JDBC drivers**: add drivers from Maven Central (checksums verified) or from local `.jar` files; each driver loads in its own class loader.
 
-## Development
+### Database notes
 
-Requirements: Node.js, pnpm, and JDK 11 or later (needed only to build the Java bridge).
+<details>
+<summary><strong>Oracle</strong></summary>
 
-```bash
-pnpm install
-pnpm --filter local-service build:java   # build the Java bridge and unpack the bundled JRE (offline)
-pnpm dev:desktop
-```
+Uses the `oracledb` Thin driver, so Oracle Instant Client is not required (Oracle 12.1 or later). PL/SQL blocks end with a line containing only `/`.
+</details>
 
-The service listens on `http://127.0.0.1:4317` and the UI on `http://127.0.0.1:5173`. Without a JDK, everything except IBM i and custom JDBC drivers still works.
+<details>
+<summary><strong>IBM i (AS400)</strong></summary>
 
-Application data (connections, history, saved queries) is stored in `studio.sqlite` in the platform's application data folder:
+Uses JTOpen (jt400). SQL PL blocks end with a line containing only `/`. EXPLAIN is not supported.
+</details>
+
+<details>
+<summary><strong>Db2 for LUW</strong></summary>
+
+Uses the IBM Data Server Driver for JDBC (`com.ibm.db2:jcc`), which IBM licenses and which is not bundled. Add it under **Drivers** (from Maven Central or as `db2jcc4.jar`); a Db2 connection without a selected driver uses the most recently changed Db2 driver. The explorer reads the SYSCAT catalog views and table DDL is built from the catalog. SQL PL blocks end with a line containing only `/`. EXPLAIN is not supported yet.
+</details>
+
+<details>
+<summary><strong>DDL formatting</strong></summary>
+
+DDL from database generators (Oracle `DBMS_METADATA`, IBM i `GENERATE_SQL`, ClickHouse, SQLite) is re-indented with one column or constraint per line. Views, triggers and routines keep their source text.
+</details>
+
+<details>
+<summary><strong>MongoDB</strong></summary>
+
+- **Queries** use mongosh syntax, for example `db.users.find({ age: { $gt: 30 } }).sort({ name: 1 }).limit(20)`, `db.orders.aggregate([...])`, `db.runCommand({ dbStats: 1 })` and `show collections`. Commands are parsed, not evaluated, so variables and JavaScript expressions are not supported. Arguments may use BSON helpers such as `ObjectId()`, `ISODate()` and `NumberLong()`.
+- **Explorer**: databases appear as schemas and collections as tables; the structure view infers fields from sample documents.
+- **Editing**: the data viewer pages, sorts and filters documents and edits them by `_id`. Edited values keep the type the field already has (ObjectId, date, number…), a literal such as `NumberLong(5)` is taken as written, and changes run in one transaction on replica sets. The result of a single `find()` or `findOne()` can be edited in place when it returns `_id` and uses no projection beyond plain inclusion or exclusion.
+- **Editor**: completion of collections, methods, field names (from sample documents), `$` operators and `$field` paths; formatting with Prettier-style line breaks.
+- **Explain** shows the winning plan for find, aggregate, count, distinct, update and delete without running them. Running queries can be cancelled, and the activity monitor lists running operations and stops them with `killOp` (users without the `inprog` privilege see only their own).
+- **Views**: documents can be shown as a table or as a read-only tree (key, value, BSON type).
+- Read-only connections allow only read commands. Atlas clusters connect through the DNS seed list (`mongodb+srv`) option. Import, full-table export, ER diagrams and schema comparison are not available for MongoDB yet.
+</details>
+
+## HTTP client
+
+- **Requests**: query parameters, headers, and JSON, text, form or multipart bodies (with file uploads, on GET requests too), with per-request timeout, redirect and certificate settings.
+- **Auth**: Bearer, Basic, API key and OAuth 2.0 (authorization code with PKCE, device code, client credentials and password grants, with automatic token refresh). Collections and folders can set auth that their requests inherit.
+- **Pre-request scripts**: JavaScript on a request, a folder or a collection, run in that order before each send. Scripts can fetch a token with `tdp.sendRequest` and keep it until it expires, set variables, headers, query parameters or the body, and sign requests with `tdp.crypto` (SHA and HMAC). The API is also available under its Postman name `pm`, so Postman scripts run unchanged. Output appears in a Console tab.
+- **Responses**: status, timing, size, formatted JSON, headers and images, with saving to a file.
+- **Checks and variables**: checks on every response (status, time, a header, a JSON path such as `data.items[0].id`, or the body, compared with equals, contains, exists, less or greater than, or a regular expression), and saving response values into environment or collection variables.
+- **Collections and environments**: requests saved in collections and folders (drag to reorder or move), `{{variables}}` in URLs, headers, bodies and auth (the active environment wins), and a history of sent requests.
+- **Collection runner**: runs a collection or folder in order, any number of times, with an optional delay and a stop on the first failure; values one request saves are used by the ones after it.
+- **GraphQL**: query and variables editors and a schema explorer that reads the server's schema by introspection and inserts a starting query for a field.
+- **WebSocket**: connections with headers, auth and subprotocols; text, JSON and binary (hex or base64) messages, and a searchable log with times and sizes.
+- **Network**: client certificates for mutual TLS (PEM or PFX/P12, by host and port), trusted CA certificates, accepting self-signed certificates per request, and an http(s) proxy with sign-in and bypassed hosts.
+- **Import and export**: the app's own format (`.tdp-http.json`, every setting kept), Postman collections and environments (v2.0 and v2.1, with pre-request scripts) and cURL commands (paste one into the address bar). Any request can be copied as a cURL command. Secrets are left out of exports unless you ask for them.
+
+## Security and privacy
+
+- **Local first**: no account and no telemetry. Data is stored in a SQLite database in your user data folder ([locations](#data-locations)). The app goes online only for your own connections and requests, update checks on GitHub Releases, and driver downloads you start.
+- **Secrets**: database passwords are kept in the OS credential store (Keychain, Windows Credential Manager, Secret Service). Secret HTTP variables, tokens, passwords, API keys and client secrets are stored encrypted with a key held in the credential store. OAuth access tokens never leave the local service, and history keeps no secrets.
+- **Local service**: the UI talks to the service over `127.0.0.1` with a per-session token.
+- **Script sandbox**: pre-request scripts run in a QuickJS interpreter compiled to WebAssembly, with memory and time limits and no access to the app, its storage or the network other than `tdp.sendRequest`. Imports that contain scripts are flagged so you can review them first.
+- **Safe database work**: read-only connections are enforced by the service, and risky statements are confirmed before they run.
+
+## Data locations
 
 | Platform | Folder |
 |---|---|
-| macOS | `~/Library/Application Support/Tiger Developer Platform/` |
 | Windows | `%APPDATA%\Tiger Developer Platform\` |
+| macOS | `~/Library/Application Support/Tiger Developer Platform/` |
 | Linux | `~/.local/share/tiger-developer-platform/` |
 
-Passwords are stored in the OS credential store, not in this file.
+The app was previously called Tiger Database Studio. On the first start under the new name, its data is copied from the old folders (which stay in place), and files exported under the old name can still be imported.
 
-The app was called Tiger Database Studio before. On the first start under the new name, its data is copied from the old folders (the old ones stay in place): `studio.sqlite` and drivers by the local service, the UI settings and custom fonts by the desktop app, and saved passwords from the old credential store entries when they are first read. Files exported under the old name can still be imported.
+## Development
 
-Migrations run on startup (`apps/local-service/src/database/migrations.ts`).
-
-Tests and checks:
+Requirements: Node.js, pnpm, and JDK 11 or later (only to build the Java bridge).
 
 ```bash
-pnpm --filter local-service test
-pnpm --filter local-service test:e2e
-pnpm --filter local-service lint
-pnpm --filter web test
-pnpm --filter web lint
+pnpm install
+pnpm --filter local-service build:java   # Java bridge and bundled JRE
+pnpm dev:desktop
 ```
 
-### Bundled Java runtime
-
-JRE archives for Windows x64 and macOS arm64 are stored in `vendor/jre/` and pinned with SHA-256 checksums in `vendor/jre/jre.lock.json`. Use `pnpm vendor:jre -- --platform <platform>` to add another platform and `pnpm vendor:jre -- --update` to move to a newer Java 21 release.
-
-When packaging, the JDK tools in `bin/` (keytool, jwebserver, etc.) are removed; only the `java` launcher used by the JDBC bridge is kept.
-
-### Vendored npm packages
-
-`better-sqlite3`, `@napi-rs/keyring` (with its binaries for Windows, macOS and Linux on x64/arm64) and `node-addon-api` are installed from tarballs in `vendor/npm/`, because some private registries (e.g. Nexus mirrors) do not carry them. `apps/local-service/package.json` points to them with `file:` specifiers, and `pnpm-workspace.yaml` overrides the dependencies they pull in (keyring's platform packages, `node-addon-api`); keyring binaries for other platforms are dropped. Packaging unpacks the same tarballs into the app, so neither install nor packaging needs these packages from a registry.
-
-To update, download the new versions with `npm pack <name>@<version> --pack-destination vendor/npm`, update the file names in both files, remove the old tarballs and run `pnpm install`.
-
-### Icons
-
-The icons come from [Lucide](https://lucide.dev) (ISC license) and are vendored in `apps/web/src/icons/`. To add an icon, put its SVG elements in `icon-data.ts` and export a component from `index.ts`.
-
-## Packaging
-
-```bash
-pnpm package:all          # macOS dmg/zip and Windows installer, portable exe and zip
-pnpm package:mac
-pnpm package:win
-pnpm package:desktop:dir  # unpacked app, for quick testing
-```
-
-Output goes to `apps/desktop/release/`. The version comes from the root `package.json`. Additional options for `apps/desktop/scripts/package.mjs` are `--mac`, `--win`, `--linux`, `--x64`, `--arm64`, `--dir`, `--skip-build`, `--clean`, `--offline` and `--no-jre`.
-
-### Releases and updates
-
-Installed apps check GitHub Releases for new versions (`apps/desktop/src/updater.cjs`): at startup, every six hours and from **Help → Check for Updates…** or the About dialog. The Windows installer and the Linux AppImage download the update in the background and install it on restart; macOS (unsigned), the Windows portable exe and the zip builds show the new version and open its download page.
-
-To release a version:
-
-1. Set `version` in the root `package.json` (e.g. `0.2.0`) and commit it.
-2. Push a matching tag: `git tag v0.2.0` and `git push origin v0.2.0`.
-
-The Release workflow (`.github/workflows/release.yml`) builds Windows, macOS and Linux packages, uploads them with `latest*.yml` to a draft release and publishes it once every platform succeeded. A local build can be uploaded with `pnpm package:desktop -- --publish` and a `GH_TOKEN` environment variable.
-
-The app icon is a code prompt (`>_`) drawn as tiger stripes on a charcoal tile: an ivory chevron and a tiger-orange cursor. On Windows and Linux the tile fills the icon; macOS uses its own icon grid. Its artwork is defined in `apps/desktop/scripts/icon-artwork.mjs`; run `node apps/desktop/scripts/build-icons.mjs` (Chrome or Edge required, any OS) to regenerate the SVG, PNG, ICNS and ICO icons and the UI favicon.
-
-The Windows portable build keeps its data in a `Tiger Developer Platform Data` folder next to the executable. Passwords remain in the Windows Credential Manager of each machine, so they must be entered again on another computer.
-
-### Environment variables
-
-| Variable | Description |
+| Path | Contents |
 |---|---|
-| `TIGER_USER_DATA_DIR` | Data folder of the desktop app |
-| `TIGER_DATA_DIR` | Folder containing the service's `studio.sqlite` |
-| `TIGER_SESSION_TOKEN` | Service auth token. Electron generates it; without it, auth is disabled in development only |
-| `TIGER_ALLOWED_ORIGINS` | Extra CORS origins, comma-separated |
-| `LOCAL_SERVICE_PORT` | Service port (`0` picks a free port) |
-| `TIGER_JAVA_HOME` | Java used by the JDBC bridge. Falls back to `<TIGER_JAVA_DIR>/jre`, then `JAVA_HOME` and `PATH` |
-| `TIGER_JAVA_DIR` | Folder containing the bridge and driver jars (default: `apps/local-service/java`) |
+| `apps/web` | User interface (React, Vite, Tailwind CSS, CodeMirror) |
+| `apps/local-service` | Local API service (NestJS): connections, queries, HTTP requests |
+| `apps/local-service/java` | Java bridge for IBM i and custom JDBC drivers |
+| `apps/desktop` | Electron shell, updater and packaging scripts |
+| `packages/contracts` | Types shared by the UI and the service |
+| `vendor/` | Bundled Java runtime, jt400 and vendored native npm packages |
 
-### Code signing
+See [DEVELOPMENT.md](DEVELOPMENT.md) for tests, packaging, releases, environment variables and vendored dependencies, and [ARCHITECTURE.md](ARCHITECTURE.md) for how the modules fit together.
 
-The macOS build is signed ad hoc, so Gatekeeper warns on first launch. Distribution requires an Apple Developer ID with notarization on macOS and a code signing certificate on Windows (`CSC_LINK` / `CSC_KEY_PASSWORD`).
+## Acknowledgements
+
+Icons from [Lucide](https://lucide.dev) (ISC license). The bundled Java runtime is [Eclipse Temurin](https://adoptium.net). Pre-request scripts run on [QuickJS](https://bellard.org/quickjs/) through [quickjs-emscripten](https://github.com/justjake/quickjs-emscripten).
