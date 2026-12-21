@@ -47,6 +47,7 @@ export const Folder = createIcon(data.Folder, 'Folder');
 export const FolderOpen = createIcon(data.FolderOpen, 'FolderOpen');
 export const FolderPlus = createIcon(data.FolderPlus, 'FolderPlus');
 export const FolderTree = createIcon(data.FolderTree, 'FolderTree');
+export const Gauge = createIcon(data.Gauge, 'Gauge');
 export const GitBranch = createIcon(data.GitBranch, 'GitBranch');
 export const Globe = createIcon(data.Globe, 'Globe');
 export const GripVertical = createIcon(data.GripVertical, 'GripVertical');

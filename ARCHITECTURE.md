@@ -1,6 +1,6 @@
 # Architecture
 
-Tiger Developer Platform is built as a **core** (the shell every tool shares) plus **modules** (one per tool). There are two modules: `database` and `http` (an API client). New tools are added as new modules next to them, without changing the core.
+Tiger Developer Platform is built as a **core** (the shell every tool shares) plus **modules** (one per tool). There are three modules: `database`, `http` (an API client) and `load` (load tests of HTTP scenarios). New tools are added as new modules next to them, without changing the core.
 
 ## The rule
 
@@ -85,7 +85,15 @@ modules/
     hooks/            Collections and environments from the service
     components/       Request and response views, collections tree, history,
                       save and environments dialogs
+  load/
+    index.ts          loadModule
+    useLoadWorkbench.tsx  Plans, runs (started and polled in the service), JMeter import
+    useLoadCatalog.ts The HTTP client's scenarios, collections and environments (read through the API)
+    tabs.ts           The "load:plan" tab kind
+    components/       Plan view, profile and threshold editors, live dashboard and charts, saved runs
 ```
+
+The web `load` module reads the HTTP client's data through the service API, not by importing the `http` module. When it creates HTTP collections and scenarios (JMeter import), it tells the `http` module to reload them through `core/lib/dataChanges.ts`.
 
 ### The module contract
 

@@ -4,6 +4,7 @@ import { inheritedAuthOf, preRequestScripts } from '@tiger-developer-platform/ht
 
 import { errorMessage } from '../../core/api/client';
 import { Globe, Loader2 } from '../../core/icons';
+import { useDataChanged } from '../../core/lib/dataChanges';
 import type { ModuleWorkbench, ShellApi, TabPresentation } from '../../core/workbench/types';
 import { httpApi } from './api';
 import CollectionsPanel, { type CollectionsActions, type CollectionsControls } from './components/CollectionsPanel';
@@ -90,6 +91,9 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
   const collections = useCollections();
   const environments = useEnvironments();
   const scenarios = useScenarios();
+  // Collections and scenarios created by other modules (JMeter import).
+  useDataChanged('http:collections', () => void collections.reload());
+  useDataChanged('http:scenarios', () => void scenarios.reload());
   const [saveDialogTabId, setSaveDialogTabId] = useState<string | null>(null);
   const [environmentsOpen, setEnvironmentsOpen] = useState(false);
   /** Set by the collections tree: its commands for the panel header. */

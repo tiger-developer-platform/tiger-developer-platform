@@ -14,6 +14,7 @@ export const ArrowLeftRight: IconData = {"name":"arrow-left-right","node":[["pat
 export const ArrowUp: IconData = {"name":"arrow-up","node":[["path",{"d":"m5 12 7-7 7 7"}],["path",{"d":"M12 19V5"}]]};
 export const ArrowUpDown: IconData = {"name":"arrow-up-down","node":[["path",{"d":"m21 16-4 4-4-4"}],["path",{"d":"M17 20V4"}],["path",{"d":"m3 8 4-4 4 4"}],["path",{"d":"M7 4v16"}]]};
 export const Bookmark: IconData = {"name":"bookmark","node":[["path",{"d":"M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z"}]]};
+export const Gauge: IconData = {"name":"gauge","node":[["path",{"d":"m12 14 4-4"}],["path",{"d":"M3.34 19a10 10 0 1 1 17.32 0"}]]};
 export const Check: IconData = {"name":"check","node":[["path",{"d":"M20 6 9 17l-5-5"}]]};
 export const CheckCircle2: IconData = {"name":"circle-check","node":[["circle",{"cx":"12","cy":"12","r":"10"}],["path",{"d":"m16 9-5.5 5.5L8 12"}]]};
 export const ChevronDown: IconData = {"name":"chevron-down","node":[["path",{"d":"m6 9 6 6 6-6"}]]};

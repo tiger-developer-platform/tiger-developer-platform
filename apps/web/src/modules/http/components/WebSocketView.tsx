@@ -10,7 +10,7 @@ import { hexBytes, type MessageFormat, type WebSocketDraft, type WebSocketEntry 
 import type { WebSocketTab } from '../tabs';
 import AuthEditor from './AuthEditor';
 import KeyValueEditor from './KeyValueEditor';
-import SubTabs from './SubTabs';
+import SubTabs from '../../../core/components/SubTabs';
 
 interface WebSocketViewProps {
   tab: WebSocketTab;

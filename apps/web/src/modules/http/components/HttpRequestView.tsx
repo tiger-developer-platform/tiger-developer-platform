@@ -35,7 +35,7 @@ import { METHOD_COLORS } from './methodStyle';
 import ResponsePanel from './ResponsePanel';
 import RequestSettings from './RequestSettings';
 import ScriptEditor from './ScriptEditor';
-import SubTabs from './SubTabs';
+import SubTabs from '../../../core/components/SubTabs';
 import TestsEditor from './TestsEditor';
 
 /** Auth a saved request can inherit, and where it comes from. */

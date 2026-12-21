@@ -9,7 +9,7 @@ import type { ScriptLog } from '@tiger-developer-platform/http-engine/script';
 import type { ExtractResult, TestResult } from '@tiger-developer-platform/http-engine/tests';
 import { statusColor } from './methodStyle';
 import ScriptConsole from './ScriptConsole';
-import SubTabs from './SubTabs';
+import SubTabs from '../../../core/components/SubTabs';
 
 interface ResponsePanelProps {
   response: HttpSendResponse | null;

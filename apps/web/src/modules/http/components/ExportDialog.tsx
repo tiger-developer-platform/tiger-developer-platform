@@ -4,7 +4,7 @@ import Modal, { primaryButtonClass, secondaryButtonClass } from '../../../core/c
 import { Segmented, Toggle } from '../../../core/components/settingsControls';
 import { AlertTriangle, Download } from '../../../core/icons';
 import { readStorage, writeStorage } from '../../../core/lib/storage';
-import { downloadText } from '../lib/download.ts';
+import { downloadText } from '../../../core/lib/download.ts';
 import { exportFile, postmanSupports, type ExportFormat, type ExportTarget } from '../lib/transfer.ts';
 
 interface ExportDialogProps {

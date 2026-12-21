@@ -1,0 +1,16 @@
+/*
+ * Series colors of the load test charts (validated with the data-viz palette
+ * checks against the app's dark and light surfaces). Status red marks failures.
+ */
+.load-viz {
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --status-critical: #dc3c3d;
+}
+
+:root[data-theme='light'] .load-viz {
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+}

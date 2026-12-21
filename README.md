@@ -31,6 +31,7 @@ Tiger Developer Platform brings the tools developers reach for every day into on
 
 - **Databases**: a SQL and MongoDB client for PostgreSQL, MySQL, MariaDB, SQLite, SQL Server, Oracle, IBM i (AS400), Db2 for LUW, ClickHouse and MongoDB, with an editor, a data viewer, schema tools and safe editing.
 - **HTTP client**: requests, collections, environments, OAuth 2.0, pre-request scripts, response checks, GraphQL, WebSocket, a collection runner and API test scenarios.
+- **Load testing**: HTTP test scenarios run by many virtual users at once, with live response times, throughput and errors, thresholds, run history and comparison, and JMeter test plan import.
 
 Everything runs on your machine. Connections, requests and history are stored locally, secrets are kept encrypted or in the OS credential store, and requests are sent by a local service, so browser CORS rules do not apply.
 
@@ -134,6 +135,14 @@ DDL from database generators (Oracle `DBMS_METADATA`, IBM i `GENERATE_SQL`, Clic
 - **Network**: client certificates for mutual TLS (PEM or PFX/P12, by host and port), trusted CA certificates, accepting self-signed certificates per request, and an http(s) proxy with sign-in and bypassed hosts.
 - **Import and export**: the app's own format (`.tdp-http.json`, every setting kept), Postman collections and environments (v2.0 and v2.1, with pre-request scripts) and cURL commands (paste one into the address bar). Any request can be copied as a cURL command. Secrets are left out of exports unless you ask for them.
 
+## Load testing
+
+- **Load tests**: a test scenario of the HTTP client run by up to 2,000 virtual users. The load profile is a constant number of users for a time, or ramping stages (for example up to 50 users in a minute, hold for ten minutes, then down). Each user runs the scenario again and again with fresh values, taking the next row of its data file, and pauses for a random think time between requests. Requests are sent by the local service, with the same environments, auth (OAuth tokens included), pre-request scripts, certificates and proxy as in the HTTP client; database steps run on their saved connections.
+- **Live results**: requests, throughput, failed requests and response times (average, p50, p90, p95, p99 and the slowest) for the whole run and each step, updated every second, with charts of throughput, response times and users over time, the responses' status codes and the most frequent errors. A 4xx or 5xx response counts as failed unless the step checks the status itself.
+- **Thresholds**: limits a run must meet, such as "p95 time below 500 ms" or "failed requests below 1%", for all requests or one step. A threshold can stop the run as soon as it fails.
+- **Runs**: the latest 30 runs of each load test are kept; two of them can be compared side by side. A run can be saved as a JUnit XML report (one test case per threshold) or a self-contained HTML report with its charts.
+- **JMeter import**: a JMeter test plan (`.jmx`) becomes a collection with its HTTP requests (with defaults, headers and bodies), a scenario that sends them (response assertions and duration assertions become checks, JSON extractors value saves, timers pauses, user defined variables scenario variables) and a load test from its thread group (users, ramp-up, duration and think time). Elements that cannot be converted, such as CSV data sets, regular expression extractors or scripts, are listed before anything is created.
+
 ## Security and privacy
 
 - **Local first**: no account and no telemetry. Data is stored in a SQLite database in your user data folder ([locations](#data-locations)). The app goes online only for your own connections and requests, update checks on GitHub Releases, and driver downloads you start.
@@ -169,7 +178,7 @@ pnpm dev:desktop
 | `apps/local-service/java` | Java bridge for IBM i and custom JDBC drivers |
 | `apps/desktop` | Electron shell, updater and packaging scripts |
 | `packages/contracts` | Types shared by the UI and the service |
-| `packages/http-engine` | Requests, checks, scripts and test scenarios as plain TypeScript, used by the UI and the service |
+| `packages/http-engine` | Requests, checks, scripts, test scenarios, load tests and JMeter import as plain TypeScript, used by the UI and the service |
 | `vendor/` | Bundled Java runtime, jt400 and vendored native npm packages |
 
 See [DEVELOPMENT.md](DEVELOPMENT.md) for tests, packaging, releases, environment variables and vendored dependencies, and [ARCHITECTURE.md](ARCHITECTURE.md) for how the modules fit together.

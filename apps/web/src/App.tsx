@@ -5,6 +5,8 @@ import { databaseModule } from './modules/database';
 import type { WorkspaceTab } from './modules/database/tabs';
 import { httpModule } from './modules/http';
 import type { HttpModuleTab } from './modules/http/tabs';
+import { loadModule } from './modules/load';
+import type { LoadPlanTab } from './modules/load/tabs';
 
 /**
  * Each module's workbench hook, always called in the same order as MODULES.
@@ -14,7 +16,8 @@ import type { HttpModuleTab } from './modules/http/tabs';
 function useModules(shell: ShellApi): ModuleWorkbench[] {
   const database = databaseModule.useWorkbench(shell as unknown as ShellApi<WorkspaceTab>);
   const http = httpModule.useWorkbench(shell as unknown as ShellApi<HttpModuleTab>);
-  return [database as unknown as ModuleWorkbench, http as unknown as ModuleWorkbench];
+  const load = loadModule.useWorkbench(shell as unknown as ShellApi<LoadPlanTab>);
+  return [database as unknown as ModuleWorkbench, http as unknown as ModuleWorkbench, load as unknown as ModuleWorkbench];
 }
 
 function App() {
