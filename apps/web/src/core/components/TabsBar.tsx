@@ -111,7 +111,7 @@ export default function TabsBar({
 
   return (
     <div
-      className="h-11 shrink-0 flex items-center border-b border-(--c-292d36) bg-(--c-171a21)"
+      className="h-9 shrink-0 flex items-center border-b border-(--c-292d36) bg-(--c-171a21)"
       // Dropping on the bar outside the tabs moves the tab to the end.
       onDragOver={(event) => {
         if (!isTabDrag(event) || (event.target as Element).closest('[data-tab-id]')) return;
@@ -142,7 +142,8 @@ export default function TabsBar({
       <div
         ref={listRef}
         role="tablist"
-        className="flex h-full min-w-0 overflow-x-auto overflow-y-hidden [scrollbar-width:thin]"
+        // No scrollbar in the bar: the wheel scrolls it sideways, and the active tab is kept in view.
+        className="flex h-full min-w-0 overflow-x-auto overflow-y-hidden [scrollbar-width:none]"
         onWheel={(event) => {
           // A vertical wheel scrolls the tab strip sideways.
           if (event.deltaY && !event.deltaX && listRef.current) listRef.current.scrollLeft += event.deltaY;
@@ -159,9 +160,8 @@ export default function TabsBar({
           );
           const editing = editingId === tab.id;
           const marker = dropAt?.id === tab.id && dragId !== tab.id ? dropAt : null;
-          const activeClass = focused
-            ? 'bg-(--c-111318) text-white border-t-2 border-t-blue-500'
-            : 'bg-(--c-111318) text-gray-300 border-t-2 border-t-(--c-343a46)';
+          // Line along the top: the focus accent on the active tab, else the connection's environment color.
+          const topLine = active ? (envColor ?? (focused ? 'var(--color-blue-500)' : 'var(--c-596273)')) : envColor;
 
           return (
             <div
@@ -227,18 +227,18 @@ export default function TabsBar({
                 }
               }}
               title={editing ? undefined : `${baseTitle}${badges.length ? ` (${badges.join(', ')})` : ''}\n${presentation.renamable ? 'Double-click to rename · ' : ''}Drag to reorder${onDetach ? ', or out of the window to open it in a new one' : ''}`}
-              className={`group relative h-full shrink-0 px-4 flex items-center gap-2 border-r border-(--c-292d36) text-xs cursor-pointer select-none ${
-                active ? activeClass : 'text-gray-500 hover:text-gray-300'
-              } ${envColor && !active ? 'border-t-2' : ''} ${dragId === tab.id ? 'opacity-50' : ''}`}
-              style={
-                envColor
-                  ? {
-                      borderTopColor: envColor,
-                      ...(active && { background: `linear-gradient(${envColor}1f, transparent 70%), var(--c-111318)` }),
-                    }
-                  : undefined
-              }
+              className={`group relative h-full max-w-[200px] shrink-0 pl-2.5 pr-1.5 flex items-center gap-1.5 border-r border-(--c-292d36) text-xs cursor-pointer select-none outline-none focus-visible:bg-(--c-1c2029) ${
+                active ? `bg-(--c-111318) ${focused ? 'text-white' : 'text-gray-300'}` : 'text-gray-500 hover:bg-(--c-1c2029) hover:text-gray-300'
+              } ${dragId === tab.id ? 'opacity-50' : ''}`}
+              style={active && envColor ? { background: `linear-gradient(${envColor}1f, transparent 70%), var(--c-111318)` } : undefined}
             >
+              {topLine && (
+                <span
+                  aria-hidden
+                  className={`pointer-events-none absolute inset-x-0 top-0 ${active ? 'h-0.5' : 'h-px opacity-70'}`}
+                  style={{ background: topLine }}
+                />
+              )}
               {marker && (
                 <span
                   aria-hidden
@@ -271,7 +271,7 @@ export default function TabsBar({
                   className="h-6 w-40 rounded border border-blue-500 bg-(--c-171b24) px-1.5 text-xs text-(--c-e5e7eb) outline-none"
                 />
               ) : (
-                <span className="max-w-[180px] truncate">{presentation.label}</span>
+                <span className="min-w-0 flex-1 truncate">{presentation.label}</span>
               )}
 
               {environment && (
@@ -293,7 +293,7 @@ export default function TabsBar({
                     event.stopPropagation();
                     onUnpin?.(tab.id);
                   }}
-                  className="ml-1 rounded p-0.5 text-gray-500 hover:bg-(--c-292e39) hover:text-white"
+                  className="shrink-0 rounded p-0.5 text-gray-500 hover:bg-(--c-292e39) hover:text-white"
                 >
                   <Pin size={12} />
                 </button>
@@ -305,7 +305,11 @@ export default function TabsBar({
                     event.stopPropagation();
                     onClose(tab.id);
                   }}
-                  className="ml-1 rounded p-0.5 text-gray-600 hover:bg-(--c-292e39) hover:text-white"
+                  aria-label="Close tab"
+                  // Shown on the active tab and on hover; the space stays so that names do not move.
+                  className={`shrink-0 rounded p-0.5 text-gray-500 hover:bg-(--c-292e39) hover:text-white focus-visible:opacity-100 ${
+                    active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100'
+                  }`}
                 >
                   <X size={12} />
                 </button>
@@ -319,9 +323,10 @@ export default function TabsBar({
         type="button"
         onClick={onNewTab}
         title="New tab"
-        className="p-2 ml-1 shrink-0 text-gray-500 hover:text-white"
+        aria-label="New tab"
+        className="mx-1 shrink-0 rounded p-1 text-gray-500 hover:bg-(--c-292e39) hover:text-white"
       >
-        <Plus size={16} />
+        <Plus size={15} />
       </button>
       <span className="h-full flex-1" />
       {actions}
