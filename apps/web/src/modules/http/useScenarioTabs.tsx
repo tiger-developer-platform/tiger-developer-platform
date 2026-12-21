@@ -29,6 +29,7 @@ import {
   createResults,
   definitionJson,
   locationOf,
+  requestStep,
   runScenario,
   type ResolvedRequest,
   type ScenarioStepResult,
@@ -143,6 +144,25 @@ export function useScenarioTabs({
     const tab = createScenarioTab(scenario);
     store.addTab(tab);
     return tab.id;
+  };
+
+  /** Adds saved requests as steps at the end of a scenario (left unsaved in its tab), or saves them as a new scenario. */
+  const addRequests = async (scenario: HttpScenario | null, nodeIds: string[], name: string) => {
+    const steps = nodeIds.map((nodeId) => requestStep(nodeId));
+    if (!scenario) {
+      const created = await scenarios.change(() => httpApi.createScenario({ name, definition: definitionJson({ ...createDefinition(), steps }) }));
+      if (created) open(created);
+      return;
+    }
+    const existing = tabsOf(scenario.id)[0];
+    const tab = existing ?? createScenarioTab(scenario);
+    const patch = { definition: { ...tab.definition, steps: [...tab.definition.steps, ...steps] }, section: 'steps' as const, selectedStepId: steps[0]?.id ?? null };
+    if (existing) {
+      update(existing.id, patch);
+      store.setActiveTabId(existing.id);
+    } else {
+      store.addTab({ ...tab, ...patch });
+    }
   };
 
   const save = async (id: string) => {
@@ -299,6 +319,7 @@ export function useScenarioTabs({
     runningIds: new Set(tabs.filter((tab) => tab.running).map((tab) => tab.scenarioId)),
     dirtyIds: new Set(tabs.filter(isScenarioDirty).map((tab) => tab.scenarioId)),
     save,
+    addRequests,
     run: (id: string) => void run(id),
     present: presentScenarioTab,
     render: (tab: ScenarioTab) => (

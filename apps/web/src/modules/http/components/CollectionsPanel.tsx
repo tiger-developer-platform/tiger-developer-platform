@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type DragEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
-import type { HttpCollection, HttpCollectionNode, HttpCollectionsTree } from '@tiger-developer-platform/contracts';
+import type { HttpCollection, HttpCollectionNode, HttpCollectionsTree, HttpScenario } from '@tiger-developer-platform/contracts';
 
 import ContextMenu from '../../../core/components/ContextMenu';
 import { ChevronDown, ChevronRight, Ellipsis, Folder, FolderOpen, Plus, Search, Upload, X } from '../../../core/icons';
@@ -42,6 +42,18 @@ export interface CollectionsActions {
   deleteNode(node: HttpCollectionNode): void;
   moveNode(id: string, target: NodeTarget): void;
   copyCurl(node: HttpCollectionNode): void;
+  /**
+   * Adds a request, or every request of a folder or collection in run order, as steps of a
+   * scenario (null: a new scenario named after it).
+   */
+  addToScenario(target: ScenarioSource, scenario: HttpScenario | null): void;
+}
+
+/** A request, folder (nodeId) or whole collection (nodeId null) to add to a scenario. */
+export interface ScenarioSource {
+  collectionId: string;
+  nodeId: string | null;
+  name: string;
 }
 
 interface CollectionsPanelProps {
@@ -52,6 +64,8 @@ interface CollectionsPanelProps {
   /** Saved requests with unsaved changes in a tab. */
   dirtyNodeIds: ReadonlySet<string>;
   actions: CollectionsActions;
+  /** Saved scenarios, for "Add to Scenario". */
+  scenarios: HttpScenario[] | null;
   onRetry: () => void;
   /** Receives the tree's commands for the panel header's buttons. */
   controlsRef: RefObject<CollectionsControls | null>;
@@ -71,7 +85,7 @@ const iconButtonClass =
   'shrink-0 rounded p-0.5 text-(--c-626b7a) opacity-0 hover:bg-(--c-2b303b) hover:text-white group-hover:opacity-100 focus:opacity-100';
 
 /** Saved requests: collections, folders and requests, with rename, move and context menus. */
-export default function CollectionsPanel({ tree, error, activeNodeId, dirtyNodeIds, actions, onRetry, controlsRef }: CollectionsPanelProps) {
+export default function CollectionsPanel({ tree, error, activeNodeId, dirtyNodeIds, actions, scenarios, onRetry, controlsRef }: CollectionsPanelProps) {
   const [search, setSearch] = useState('');
   const [collapsed, setCollapsedState] = useState<Set<string>>(() => new Set(readStorage<string[]>(COLLAPSED_KEY, [])));
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -185,11 +199,28 @@ export default function CollectionsPanel({ tree, error, activeNodeId, dirtyNodeI
     ...containerMenu(collection.id, null),
     { separator: true },
     { label: 'Run Collection…', onSelect: () => actions.run(collection.id, null) },
+    scenarioMenu({ collectionId: collection.id, nodeId: null, name: collection.name }),
     { label: 'Variables, Auth and Script…', onSelect: () => actions.settings({ kind: 'collection', collection }) },
     { label: 'Export…', onSelect: () => actions.exportCollection(collection) },
     { label: 'Rename', shortcut: 'F2', onSelect: () => setRenaming(collection.id) },
     { label: 'Delete', onSelect: () => actions.deleteCollection(collection) },
   ];
+
+  const scenarioMenu = (source: ScenarioSource): MenuEntry => ({
+    label: 'Add to Scenario',
+    onSelect: () => {},
+    submenu: [
+      { label: 'New Scenario', onSelect: () => actions.addToScenario(source, null) },
+      ...(scenarios?.length
+        ? [
+            { separator: true } satisfies MenuEntry,
+            ...[...scenarios]
+              .sort((a, b) => a.name.localeCompare(b.name))
+              .map((scenario) => ({ label: scenario.name, onSelect: () => actions.addToScenario(source, scenario) })),
+          ]
+        : []),
+    ],
+  });
 
   const nodeMenu = (node: HttpCollectionNode): MenuEntry[] => [
     ...(node.kind === 'folder'
@@ -197,12 +228,14 @@ export default function CollectionsPanel({ tree, error, activeNodeId, dirtyNodeI
           ...containerMenu(node.collectionId, node.id),
           { separator: true } satisfies MenuEntry,
           { label: 'Run Folder…', onSelect: () => actions.run(node.collectionId, node.id) } satisfies MenuEntry,
+          scenarioMenu({ collectionId: node.collectionId, nodeId: node.id, name: node.name }),
           { label: 'Auth and Script…', onSelect: () => actions.settings({ kind: 'folder', folder: node }) } satisfies MenuEntry,
           { label: 'Export…', onSelect: () => actions.exportFolder(node) } satisfies MenuEntry,
         ]
       : [
           { label: 'Open', onSelect: () => actions.open(node) },
           { label: 'Copy as cURL', onSelect: () => actions.copyCurl(node) },
+          scenarioMenu({ collectionId: node.collectionId, nodeId: node.id, name: node.name }),
           { separator: true } satisfies MenuEntry,
         ]),
     { label: 'Rename', shortcut: 'F2', onSelect: () => setRenaming(node.id) },

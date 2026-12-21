@@ -54,7 +54,7 @@ import { presentWebSocketTab, useWebSockets } from './useWebSockets';
 import ScenariosPanel from './components/ScenariosPanel';
 import { useScenarios } from './hooks/useScenarios';
 import { useScenarioTabs } from './useScenarioTabs';
-import { confirmDialog } from '../../core/lib/dialogs';
+import { alertDialog, confirmDialog } from '../../core/lib/dialogs';
 
 function presentHttpTab(tab: HttpTab): TabPresentation {
   const { method, url } = tab.request;
@@ -618,6 +618,15 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
       const tab = createHttpTab(createRequest(node.request), null, linkTo(node, createRequest(node.request)));
       void navigator.clipboard.writeText(toCurl(tab.request, variablesFor(tab), inheritedFor(tab)?.auth ?? null));
     },
+    addToScenario: (source, scenario) => {
+      const node = source.nodeId ? nodesById.get(source.nodeId) : undefined;
+      const nodeIds = node?.kind === 'request' ? [node.id] : runOrder(tree?.nodes ?? [], source.collectionId, source.nodeId).map((item) => item.node.id);
+      if (!nodeIds.length) {
+        void alertDialog({ message: `"${source.name}" has no requests to add.` });
+        return;
+      }
+      void scenarioTabs.addRequests(scenario, nodeIds, source.name);
+    },
   };
 
   const activeTab = httpTabs.find((tab) => tab.id === store.activeTabId);
@@ -764,6 +773,7 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
               activeNodeId={activeTab?.saved?.nodeId ?? null}
               dirtyNodeIds={dirtyNodeIds}
               actions={actions}
+              scenarios={scenarios.scenarios}
               onRetry={() => void collections.reload()}
               controlsRef={collectionsControls}
             />
