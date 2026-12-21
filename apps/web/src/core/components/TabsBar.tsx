@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
-import { Pin, Plus, X } from '../icons';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { ChevronDown, ChevronLeft, ChevronRight, Pin, Plus, X } from '../icons';
 
 import type { MenuEntry } from '../lib/menu';
 import type { BaseTab, TabPresentation } from '../workbench/types';
 import ContextMenu from './ContextMenu';
+import OpenTabsMenu from './OpenTabsMenu';
 
 interface TabsBarProps {
   tabs: BaseTab[];
@@ -71,14 +72,49 @@ export default function TabsBar({
   /** Drop marker: before (left edge) or after (right edge) a tab. */
   const [dropAt, setDropAt] = useState<{ id: string; after: boolean } | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; tab: BaseTab } | null>(null);
+  /** Tabs hidden to the left and to the right of the strip. */
+  const [overflow, setOverflow] = useState({ left: false, right: false });
+  const [allTabs, setAllTabs] = useState<{ right: number; bottom: number } | null>(null);
 
-  // Keep the active tab visible when it changes (new tab, keyboard, explorer).
+  const measure = useCallback(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const left = list.scrollLeft > 1;
+    const right = list.scrollLeft + list.clientWidth < list.scrollWidth - 1;
+    setOverflow((current) => (current.left === left && current.right === right ? current : { left, right }));
+  }, []);
+
+  // Re-measured when the strip or its tabs change size (window, sidebar, split, renames).
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(list);
+    for (const child of list.children) observer.observe(child);
+    return () => observer.disconnect();
+  }, [measure, tabs]);
+
+  // Keep the active tab visible when it changes (new tab, keyboard, explorer, the open tabs list).
   useEffect(() => {
     if (!activeTabId) return;
-    listRef.current
-      ?.querySelector(`[data-tab-id="${CSS.escape(activeTabId)}"]`)
-      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const list = listRef.current;
+    const tab = list?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(activeTabId)}"]`);
+    if (!list || !tab) return;
+    // With room for the edge arrows, so that they do not cover it.
+    const edge = 28;
+    if (tab.offsetLeft - edge < list.scrollLeft) list.scrollTo({ left: tab.offsetLeft - edge, behavior: 'smooth' });
+    else if (tab.offsetLeft + tab.offsetWidth + edge > list.scrollLeft + list.clientWidth) {
+      list.scrollTo({ left: tab.offsetLeft + tab.offsetWidth + edge - list.clientWidth, behavior: 'smooth' });
+    }
   }, [activeTabId, tabs.length]);
+
+  /** Scrolls by most of the visible width. */
+  const page = (direction: -1 | 1) => {
+    const list = listRef.current;
+    if (list) list.scrollBy({ left: direction * Math.max(120, list.clientWidth * 0.75), behavior: 'smooth' });
+  };
+  const closeAllTabs = useCallback(() => setAllTabs(null), []);
 
   /** Only some tabs can be renamed: others are named after what they show. */
   const startRename = (tab: BaseTab) => {
@@ -139,11 +175,24 @@ export default function TabsBar({
           onClose={() => setMenu(null)}
         />
       )}
+      {allTabs && (
+        <OpenTabsMenu
+          anchor={allTabs}
+          tabs={tabs}
+          present={present}
+          activeTabId={activeTabId}
+          onSelect={onSelect}
+          onClose={onClose}
+          onDismiss={closeAllTabs}
+        />
+      )}
+      <div className="relative flex h-full min-w-0">
       <div
         ref={listRef}
         role="tablist"
-        // No scrollbar in the bar: the wheel scrolls it sideways, and the active tab is kept in view.
+        // No scrollbar in the bar: the wheel and the edge arrows scroll it, and the active tab is kept in view.
         className="flex h-full min-w-0 overflow-x-auto overflow-y-hidden [scrollbar-width:none]"
+        onScroll={measure}
         onWheel={(event) => {
           // A vertical wheel scrolls the tab strip sideways.
           if (event.deltaY && !event.deltaX && listRef.current) listRef.current.scrollLeft += event.deltaY;
@@ -318,7 +367,52 @@ export default function TabsBar({
           );
         })}
       </div>
+      {/* Faded edges with arrows where tabs are hidden. */}
+      {overflow.left && (
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-label="Scroll tabs left"
+          title="Scroll tabs left"
+          onClick={() => page(-1)}
+          className="absolute inset-y-0 left-0 z-10 flex w-9 items-center justify-start bg-linear-to-r from-(--c-171a21) from-45% to-transparent pl-1 text-gray-400 hover:text-white"
+        >
+          <ChevronLeft size={15} />
+        </button>
+      )}
+      {overflow.right && (
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-label="Scroll tabs right"
+          title="Scroll tabs right"
+          onClick={() => page(1)}
+          className="absolute inset-y-0 right-0 z-10 flex w-9 items-center justify-end bg-linear-to-l from-(--c-171a21) from-45% to-transparent pr-1 text-gray-400 hover:text-white"
+        >
+          <ChevronRight size={15} />
+        </button>
+      )}
+      </div>
 
+      {(overflow.left || overflow.right) && (
+        <button
+          type="button"
+          onClick={(event) => {
+            const rect = event.currentTarget.getBoundingClientRect();
+            setAllTabs((current) => (current ? null : { right: rect.right, bottom: rect.bottom }));
+          }}
+          title="Show all open tabs"
+          aria-label={`Show all ${tabs.length} open tabs`}
+          aria-haspopup="dialog"
+          aria-expanded={Boolean(allTabs)}
+          className={`ml-1 flex h-6 shrink-0 items-center gap-0.5 rounded px-1.5 text-[11px] tabular-nums hover:bg-(--c-292e39) hover:text-white ${
+            allTabs ? 'bg-(--c-292e39) text-white' : 'text-gray-400'
+          }`}
+        >
+          {tabs.length}
+          <ChevronDown size={13} />
+        </button>
+      )}
       <button
         type="button"
         onClick={onNewTab}
