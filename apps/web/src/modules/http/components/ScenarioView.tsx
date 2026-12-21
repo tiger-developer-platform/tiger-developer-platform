@@ -43,6 +43,8 @@ import {
 import type { ScenarioSection, ScenarioTab } from '../tabs';
 import { describeCondition } from '../lib/scenario-flow';
 import { queryTitle } from '../lib/scenario-query';
+import { htmlReport, junitReport, reportFileName, type ReportRun } from '../lib/scenario-report';
+import { downloadText } from '../lib/download';
 import KeyValueEditor from './KeyValueEditor';
 import { METHOD_COLORS, methodShort } from './methodStyle';
 import RequestPickerDialog from './RequestPickerDialog';
@@ -408,6 +410,18 @@ export default function ScenarioView({
             selectedStepId={tab.selectedStepId}
             onSelectStep={(selectedStepId) => {
               if (definition.steps.some((step) => step.id === selectedStepId)) onChange({ selectedStepId, section: 'steps' });
+            }}
+            onExport={(format) => {
+              if (!tab.summary) return;
+              const run: ReportRun = {
+                scenario: tab.name.trim() || 'Scenario',
+                startedAt: tab.runStartedAt ?? new Date().toISOString(),
+                environment: tab.runEnvironment,
+                summary: tab.summary,
+                results: tab.results,
+              };
+              if (format === 'junit') downloadText(reportFileName(run, 'xml'), junitReport(run), 'application/xml');
+              else downloadText(reportFileName(run, 'html'), htmlReport(run), 'text/html');
             }}
           />
         </div>

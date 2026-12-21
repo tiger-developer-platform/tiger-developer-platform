@@ -169,10 +169,10 @@ export function useScenarioTabs({
       runningScenarios.delete(id);
       return;
     }
-    update(id, { running: true, results: [], summary: null, viewedRun: null, runError: null });
+    const startedAt = new Date().toISOString();
+    update(id, { running: true, results: [], summary: null, viewedRun: null, runError: null, runStartedAt: startedAt, runEnvironment: environment?.name ?? null });
     // Connections are looked up when the run starts (they are edited in the database module).
     const connectionList = tab.definition.steps.some((step) => step.enabled && step.kind === 'query') ? await connections.reload() : [];
-    const startedAt = new Date().toISOString();
     const results: ScenarioStepResult[] = [];
     // Results arrive faster than renders: they are added together on the next frame.
     let frame: number | null = null;
@@ -249,6 +249,8 @@ export function useScenarioTabs({
         },
         viewedRun: summary,
         runError: null,
+        runStartedAt: summary.startedAt,
+        runEnvironment: summary.environmentName,
       });
     } catch (failure) {
       update(id, { runError: errorMessage(failure, 'The run could not be loaded.') });

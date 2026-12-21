@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { HttpScenarioRunSummary } from '@tiger-developer-platform/contracts';
 
-import { Check, ChevronDown, ChevronRight, CircleX, Database, Loader2, Play, Timer, X } from '../../../core/icons';
+import ContextMenu from '../../../core/components/ContextMenu';
+import { Check, ChevronDown, ChevronRight, CircleX, Database, Download, Loader2, Play, Timer, X } from '../../../core/icons';
 import { formatBytes, formatDuration } from '../lib/request';
 import { failedResult, type ScenarioStepResult, type ScenarioSummary } from '../lib/scenario';
 import type { ResultQuery } from '../lib/scenario-query';
@@ -18,6 +19,8 @@ interface ScenarioResultsProps {
   runError: string | null;
   selectedStepId: string | null;
   onSelectStep: (stepId: string) => void;
+  /** Saves the run shown as a report. */
+  onExport: (format: 'junit' | 'html') => void;
 }
 
 /** Pretty-printed JSON, or the text as it is. */
@@ -200,8 +203,10 @@ export default function ScenarioResults({
   runError,
   selectedStepId,
   onSelectStep,
+  onExport,
 }: ScenarioResultsProps) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [exportMenu, setExportMenu] = useState<{ x: number; y: number } | null>(null);
   const listEnd = useRef<HTMLDivElement>(null);
   const sent = results.filter((result) => result.kind !== 'delay').length;
   const iterations = useMemo(() => new Set(results.map((result) => result.iteration)).size, [results]);
@@ -270,6 +275,31 @@ export default function ScenarioResults({
             Saved run of {new Date(viewedRun.startedAt).toLocaleString()}
             {viewedRun.environmentName && <span className="text-emerald-300/80">· {viewedRun.environmentName}</span>}
           </span>
+        )}
+        {summary && !running && (
+          <button
+            type="button"
+            title="Save the run as a JUnit XML or HTML report"
+            onClick={(event) => {
+              const rect = event.currentTarget.getBoundingClientRect();
+              setExportMenu({ x: rect.left, y: rect.bottom + 4 });
+            }}
+            className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-(--c-9ca3af) hover:bg-(--c-252a34) hover:text-(--c-e5e7eb)"
+          >
+            <Download size={12} />
+            Export
+          </button>
+        )}
+        {exportMenu && (
+          <ContextMenu
+            x={exportMenu.x}
+            y={exportMenu.y}
+            onClose={() => setExportMenu(null)}
+            items={[
+              { label: 'JUnit XML (for CI)', onSelect: () => onExport('junit') },
+              { label: 'HTML report', onSelect: () => onExport('html') },
+            ]}
+          />
         )}
       </div>
 

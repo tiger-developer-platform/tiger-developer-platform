@@ -194,6 +194,9 @@ export interface ScenarioTab extends BaseTab {
   /** Saved run being shown (null: the run started in this tab). */
   viewedRun: HttpScenarioRunSummary | null;
   runError: string | null;
+  /** When the run shown started (ISO) and its environment, for exports. */
+  runStartedAt: string | null;
+  runEnvironment: string | null;
 }
 
 export const scenarioSnapshot = (name: string, definition: ScenarioDefinition) => JSON.stringify({ name: name.trim(), definition: definitionJson(definition) });
@@ -219,6 +222,8 @@ export function createScenarioTab(scenario: Pick<HttpScenario, 'id' | 'name' | '
     summary: null,
     viewedRun: null,
     runError: null,
+    runStartedAt: null,
+    runEnvironment: null,
   };
 }
 
