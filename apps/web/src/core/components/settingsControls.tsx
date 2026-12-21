@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState, type KeyboardEvent } from 'react';
 
 import { inputClass } from './Modal';
 
@@ -109,21 +109,76 @@ export function Segmented<T extends string | number>({
   /** Small buttons sized to their labels (toolbars, panels). */
   compact?: boolean;
 }) {
+  const buttons = useRef<Array<HTMLButtonElement | null>>([]);
+  const selected = options.findIndex(([optionValue]) => optionValue === value);
+
+  /** Arrow keys, Home and End move the choice, as in a native radio group. */
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+    const target =
+      event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1 : step ? (Math.max(0, selected) + step + options.length) % options.length : null;
+    if (target === null) return;
+    event.preventDefault();
+    onChange(options[target][0]);
+    buttons.current[target]?.focus();
+  };
+
+  if (compact) {
+    // One track with the chosen option raised on it.
+    return (
+      <div
+        role="radiogroup"
+        aria-label={label}
+        onKeyDown={onKeyDown}
+        className="inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-md border border-(--c-2b303b) bg-(--c-14171d) p-0.5"
+      >
+        {options.map(([optionValue, optionLabel], index) => {
+          const active = value === optionValue;
+          return (
+            <button
+              key={String(optionValue)}
+              ref={(element) => {
+                buttons.current[index] = element;
+              }}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              tabIndex={active || (selected === -1 && index === 0) ? 0 : -1}
+              onClick={() => onChange(optionValue)}
+              className={`h-6 whitespace-nowrap rounded px-2.5 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-blue-500/60 ${
+                active
+                  ? 'bg-(--c-2b303b) text-(--c-e5e7eb) shadow-[0_1px_2px_rgba(0,0,0,0.35)]'
+                  : 'text-(--c-858d9b) hover:bg-(--c-1c2029) hover:text-(--c-d5d8df)'
+              }`}
+            >
+              {optionLabel}
+            </button>
+          );
+        })}
+      </div>
+    );
+  }
+
   return (
     <div
-      className={compact ? 'inline-flex flex-wrap gap-1.5' : 'grid gap-2'}
-      style={compact ? undefined : { gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
+      className="grid gap-2"
+      style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
       role="radiogroup"
       aria-label={label}
+      onKeyDown={onKeyDown}
     >
-      {options.map(([optionValue, optionLabel]) => (
+      {options.map(([optionValue, optionLabel], index) => (
         <button
           key={String(optionValue)}
+          ref={(element) => {
+            buttons.current[index] = element;
+          }}
           type="button"
           role="radio"
           aria-checked={value === optionValue}
+          tabIndex={value === optionValue || (selected === -1 && index === 0) ? 0 : -1}
           onClick={() => onChange(optionValue)}
-          className={`rounded-md border transition ${compact ? 'px-2.5 py-1 text-xs' : 'px-3 py-2 text-sm'} ${
+          className={`rounded-md border px-3 py-2 text-sm transition ${
             value === optionValue
               ? 'border-blue-500 bg-blue-500/10 text-blue-400'
               : 'border-(--c-343a46) bg-(--c-171b24) text-gray-400 hover:border-(--c-596273)'

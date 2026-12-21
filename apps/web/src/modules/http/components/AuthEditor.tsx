@@ -84,13 +84,16 @@ export default function AuthEditor({ id, auth, onChange, inheritLabel, inherited
 
   return (
     <div className="space-y-4">
-      <Segmented<AuthType>
-        label="Authorization"
-        compact
-        value={auth.type === 'inherit' && !inheritLabel ? 'none' : auth.type}
-        onChange={(type) => onChange({ ...auth, type })}
-        options={options}
-      />
+      <div>
+        <span className={labelClass}>Type</span>
+        <Segmented<AuthType>
+          label="Authorization type"
+          compact
+          value={auth.type === 'inherit' && !inheritLabel ? 'none' : auth.type}
+          onChange={(type) => onChange({ ...auth, type })}
+          options={options}
+        />
+      </div>
       {auth.type === 'inherit' && inheritLabel && inherited}
       {auth.type === 'bearer' && (
         <div>
@@ -162,27 +165,33 @@ export default function AuthEditor({ id, auth, onChange, inheritLabel, inherited
               />
             </div>
           </div>
-          <Segmented<'header' | 'query'>
-            label="Send as"
-            compact
-            value={auth.keyIn}
-            onChange={(keyIn) => onChange({ ...auth, keyIn })}
-            options={[
-              ['header', 'Header'],
-              ['query', 'Query parameter'],
-            ]}
-          />
+          <div>
+            <span className={labelClass}>Send as</span>
+            <Segmented<'header' | 'query'>
+              label="Send as"
+              compact
+              value={auth.keyIn}
+              onChange={(keyIn) => onChange({ ...auth, keyIn })}
+              options={[
+                ['header', 'Header'],
+                ['query', 'Query parameter'],
+              ]}
+            />
+          </div>
         </div>
       )}
       {auth.type === 'oauth2' && (
         <div className="space-y-3">
-          <Segmented<OAuthGrant>
-            label="Grant type"
-            compact
-            value={auth.grantType}
-            onChange={(grantType) => onChange({ ...auth, grantType })}
-            options={(Object.keys(GRANT_LABELS) as OAuthGrant[]).map((grant) => [grant, GRANT_LABELS[grant]])}
-          />
+          <div>
+            <span className={labelClass}>Grant type</span>
+            <Segmented<OAuthGrant>
+              label="Grant type"
+              compact
+              value={auth.grantType}
+              onChange={(grantType) => onChange({ ...auth, grantType })}
+              options={(Object.keys(GRANT_LABELS) as OAuthGrant[]).map((grant) => [grant, GRANT_LABELS[grant]])}
+            />
+          </div>
           {auth.grantType === 'authorization_code' && field('authUrl', 'Authorization URL', { placeholder: 'https://id.example.com/oauth2/authorize' })}
           {auth.grantType === 'device_code' && (
             <div>
@@ -214,16 +223,19 @@ export default function AuthEditor({ id, auth, onChange, inheritLabel, inherited
               </p>
             </div>
           )}
-          <Segmented<'basic' | 'body'>
-            label="Send client credentials"
-            compact
-            value={auth.clientAuth}
-            onChange={(clientAuth) => onChange({ ...auth, clientAuth })}
-            options={[
-              ['basic', 'As Basic auth header'],
-              ['body', 'In the request body'],
-            ]}
-          />
+          <div>
+            <span className={labelClass}>Send client credentials</span>
+            <Segmented<'basic' | 'body'>
+              label="Send client credentials"
+              compact
+              value={auth.clientAuth}
+              onChange={(clientAuth) => onChange({ ...auth, clientAuth })}
+              options={[
+                ['basic', 'As Basic auth header'],
+                ['body', 'In the request body'],
+              ]}
+            />
+          </div>
           {auth.grantType === 'authorization_code' && (
             <Toggle
               label="PKCE"
