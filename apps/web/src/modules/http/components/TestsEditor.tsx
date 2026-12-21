@@ -19,6 +19,8 @@ interface TestsEditorProps {
   onExtracts: (extracts: ExtractRow[]) => void;
   /** The request is saved in a collection (collection variables can be set). */
   inCollection: boolean;
+  /** A scenario step: values are kept for the run only, so there is no scope to choose. */
+  scenarioStep?: boolean;
 }
 
 const cellClass =
@@ -45,7 +47,7 @@ function RemoveButton({ label, onClick }: { label: string; onClick: () => void }
 }
 
 /** Checks run on every response, and values saved into variables from it. */
-export default function TestsEditor({ tests, extracts, onTests, onExtracts, inCollection }: TestsEditorProps) {
+export default function TestsEditor({ tests, extracts, onTests, onExtracts, inCollection, scenarioStep = false }: TestsEditorProps) {
   const updateTest = (id: string, patch: Partial<TestRow>) => onTests(tests.map((row) => (row.id === id ? { ...row, ...patch } : row)));
   const updateExtract = (id: string, patch: Partial<ExtractRow>) =>
     onExtracts(extracts.map((row) => (row.id === id ? { ...row, ...patch } : row)));
@@ -55,7 +57,9 @@ export default function TestsEditor({ tests, extracts, onTests, onExtracts, inCo
       <section>
         <h3 className="mb-1 px-1 text-xs font-semibold text-(--c-c4c9d2)">Checks</h3>
         <p className="mb-2 px-1 text-[11px] text-(--c-626b7a)">
-          Run on every response; the results are under Tests in the response. Expected values may use{' '}
+          {scenarioStep
+            ? "Run on this step's response, besides the request's own checks. Expected values may use "
+            : 'Run on every response; the results are under Tests in the response. Expected values may use '}
           <span className="font-mono">{'{{variables}}'}</span>.
         </p>
         {tests.length > 0 && (
@@ -160,8 +164,9 @@ export default function TestsEditor({ tests, extracts, onTests, onExtracts, inCo
       <section>
         <h3 className="mb-1 px-1 text-xs font-semibold text-(--c-c4c9d2)">Save to variables</h3>
         <p className="mb-2 px-1 text-[11px] text-(--c-626b7a)">
-          After each response, the value is saved into the variable (for example a token for the next requests). Environment:
-          the active environment; collection: the collection this request is saved in.
+          {scenarioStep
+            ? 'The value is kept for the steps after this one (for example a token). It lives in the run only: environments and collections are not changed.'
+            : 'After each response, the value is saved into the variable (for example a token for the next requests). Environment: the active environment; collection: the collection this request is saved in.'}
         </p>
         {extracts.length > 0 && (
           <table className="w-full table-fixed border-collapse text-xs" aria-label="Save to variables">
@@ -171,7 +176,7 @@ export default function TestsEditor({ tests, extracts, onTests, onExtracts, inCo
                 <th className={headClass}>Variable</th>
                 <th className={`${headClass} w-[110px]`}>From</th>
                 <th className={headClass}>Header or path</th>
-                <th className={`${headClass} w-[130px]`}>Into</th>
+                {!scenarioStep && <th className={`${headClass} w-[130px]`}>Into</th>}
                 <th className="w-8" />
               </tr>
             </thead>
@@ -220,19 +225,21 @@ export default function TestsEditor({ tests, extracts, onTests, onExtracts, inCo
                       className={cellClass}
                     />
                   </td>
-                  <td className="border-l border-(--c-252a33)">
-                    <select
-                      aria-label="Where to save"
-                      value={row.scope}
-                      onChange={(event) => updateExtract(row.id, { scope: event.target.value as ExtractRow['scope'] })}
-                      className={selectClass}
-                    >
-                      <option value="environment">Environment</option>
-                      <option value="collection" disabled={!inCollection}>
-                        Collection
-                      </option>
-                    </select>
-                  </td>
+                  {!scenarioStep && (
+                    <td className="border-l border-(--c-252a33)">
+                      <select
+                        aria-label="Where to save"
+                        value={row.scope}
+                        onChange={(event) => updateExtract(row.id, { scope: event.target.value as ExtractRow['scope'] })}
+                        className={selectClass}
+                      >
+                        <option value="environment">Environment</option>
+                        <option value="collection" disabled={!inCollection}>
+                          Collection
+                        </option>
+                      </select>
+                    </td>
+                  )}
                   <td className="text-center">
                     <RemoveButton label="Remove the variable" onClick={() => onExtracts(extracts.filter((item) => item.id !== row.id))} />
                   </td>

@@ -49,8 +49,11 @@ import {
 } from './lib/request';
 import NodeSettingsDialog, { type SettingsChange, type SettingsTarget } from './components/NodeSettingsDialog';
 import type { InheritedAuth } from './components/HttpRequestView';
-import { createHttpTab, inFlight, isDirty, isHttpModuleTab, isHttpTab, isWebSocketTab, requestSnapshot, type HttpModuleTab, type HttpTab, type SavedLink } from './tabs';
+import { createHttpTab, inFlight, isDirty, isHttpModuleTab, isHttpTab, isScenarioTab, isWebSocketTab, requestSnapshot, type HttpModuleTab, type HttpTab, type SavedLink } from './tabs';
 import { presentWebSocketTab, useWebSockets } from './useWebSockets';
+import ScenariosPanel from './components/ScenariosPanel';
+import { useScenarios } from './hooks/useScenarios';
+import { useScenarioTabs } from './useScenarioTabs';
 import { confirmDialog } from '../../core/lib/dialogs';
 
 function presentHttpTab(tab: HttpTab): TabPresentation {
@@ -86,6 +89,7 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
   const { history, add: addHistory, remove: removeHistory, clear: clearHistory } = useHttpHistory();
   const collections = useCollections();
   const environments = useEnvironments();
+  const scenarios = useScenarios();
   const [saveDialogTabId, setSaveDialogTabId] = useState<string | null>(null);
   const [environmentsOpen, setEnvironmentsOpen] = useState(false);
   /** Set by the collections tree: its commands for the panel header. */
@@ -539,6 +543,36 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
   // Collections panel
   // ---------------------------------------------------------------------------
 
+  const scenarioTabs = useScenarioTabs({
+    store,
+    scenarios,
+    tree,
+    nodesById,
+    environments,
+    saveShortcut: shell.key('saveQuery'),
+    prepare: prepareRun,
+    // In a scenario run both scopes are the run's own, so scripts may always set them.
+    preRequest: (item, variables, iteration, signal, environmentName) => {
+      const scripts = scriptsFor(item.node, item.request);
+      if (!scripts.length) return Promise.resolve(null);
+      return runScripts(
+        scripts,
+        {
+          variables,
+          locals: {},
+          request: scriptRequestOf(item.request),
+          scopes: { environment: true, collection: true },
+          environmentName,
+          requestName: item.node.name,
+          iteration,
+        },
+        { send: (sent, abort) => httpApi.send(sent, abort), signal, insecure: item.request.options.insecure },
+      );
+    },
+    openRequest: (node) => openNode(node),
+    onManageEnvironments: () => setEnvironmentsOpen(true),
+  });
+
   const actions: CollectionsActions = {
     open: openNode,
     import: () => setImportOpen(true),
@@ -586,6 +620,7 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
   };
 
   const activeTab = httpTabs.find((tab) => tab.id === store.activeTabId);
+  const activeScenario = scenarioTabs.tabs.find((tab) => tab.id === store.activeTabId);
 
   // Ctrl+Enter sends the active request even when nothing in it has focus (the
   // request view handles the key itself when it has focus).
@@ -616,8 +651,8 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
 
   return {
     owns: isHttpModuleTab,
-    presentTab: (tab) => (isWebSocketTab(tab) ? presentWebSocketTab(tab) : presentHttpTab(tab)),
-    renderTab: (tab) => isWebSocketTab(tab) ? websockets.render(tab) : (
+    presentTab: (tab) => (isWebSocketTab(tab) ? presentWebSocketTab(tab) : isScenarioTab(tab) ? scenarioTabs.present(tab) : presentHttpTab(tab)),
+    renderTab: (tab) => isWebSocketTab(tab) ? websockets.render(tab) : isScenarioTab(tab) ? scenarioTabs.render(tab) : (
       <HttpRequestView
         tab={tab}
         variables={variablesFor(tab)}
@@ -646,7 +681,7 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
     tabMenu: (tab) => isWebSocketTab(tab) ? [
       { label: 'Duplicate Connection', onSelect: () => void websockets.open(structuredClone(tab.draft), tab.id) },
       { separator: true },
-    ] : [
+    ] : isScenarioTab(tab) ? scenarioTabs.tabMenu(tab) : [
       { label: 'Save', shortcut: shell.key('saveQuery'), onSelect: () => void save(tab.id) },
       { label: 'Save As…', onSelect: () => void save(tab.id, true) },
       { label: 'Duplicate Request', onSelect: () => void openTab(structuredClone(standalone(tab)), tab.id) },
@@ -656,13 +691,18 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
       },
       { separator: true },
     ],
-    canCloseTab: async (tab) =>
-      isWebSocketTab(tab) ||
-      !isDirty(tab) ||
-      confirmDialog({ message: `Close "${tab.saved?.name ?? tab.title}" without saving the changes?`, confirmLabel: "Don't save", danger: true }),
+    canCloseTab: async (tab) => {
+      if (isWebSocketTab(tab)) return true;
+      if (isScenarioTab(tab)) return scenarioTabs.canClose(tab);
+      return (
+        !isDirty(tab) ||
+        confirmDialog({ message: `Close "${tab.saved?.name ?? tab.title}" without saving the changes?`, confirmLabel: "Don't save", danger: true })
+      );
+    },
     renameTab: (tab, title) => {
       const name = title.trim();
-      if (isHttpTab(tab) && tab.saved && name) void change(() => httpApi.updateNode(tab.saved!.nodeId, { name }));
+      if (isScenarioTab(tab)) scenarioTabs.rename(tab, title);
+      else if (isHttpTab(tab) && tab.saved && name) void change(() => httpApi.updateNode(tab.saved!.nodeId, { name }));
       else update(tab.id, { title: name || null });
     },
     newTab: (beside) => openTab(undefined, beside?.id),
@@ -671,6 +711,7 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
         { label: 'New HTTP Request', onSelect: () => void openTab() },
         { label: 'New WebSocket Connection', onSelect: () => void websockets.open() },
         { label: 'New Collection…', onSelect: () => void actions.newCollection() },
+        { label: 'New Scenario', onSelect: () => void scenarioTabs.actions.create() },
         { label: 'HTTP Environments…', onSelect: () => setEnvironmentsOpen(true) },
         { separator: true },
         { label: 'Import…', onSelect: () => setImportOpen(true) },
@@ -695,9 +736,10 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
         {
           label: 'Save',
           shortcut: shell.key('saveQuery'),
-          disabled: !activeTab,
+          disabled: !activeTab && !activeScenario,
           onSelect: () => {
             if (activeTab) void save(activeTab.id);
+            else if (activeScenario) void scenarioTabs.save(activeScenario.id);
           },
         },
         {
@@ -723,6 +765,17 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
               actions={actions}
               onRetry={() => void collections.reload()}
               controlsRef={collectionsControls}
+            />
+          }
+          scenarios={
+            <ScenariosPanel
+              scenarios={scenarios.scenarios}
+              error={scenarios.error}
+              activeId={scenarioTabs.activeScenarioId}
+              runningIds={scenarioTabs.runningIds}
+              dirtyIds={scenarioTabs.dirtyIds}
+              actions={scenarioTabs.actions}
+              onRetry={() => void scenarios.reload()}
             />
           }
           history={history}

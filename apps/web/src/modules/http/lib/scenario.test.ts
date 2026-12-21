@@ -1,0 +1,190 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import type { HttpCollectionNode, HttpSendRequest, HttpSendResponse } from '@tiger-developer-platform/contracts';
+
+import { createRequest, toSendRequest } from './request.ts';
+import {
+  createDefinition,
+  definitionJson,
+  delayStep,
+  locationOf,
+  requestStep,
+  RESULT_BODY_LIMIT,
+  runScenario,
+  type ResolvedRequest,
+  type ScenarioDefinition,
+  type ScenarioStepResult,
+} from './scenario.ts';
+import { extractRow, testRow } from './tests.ts';
+
+const node = (id: string, name: string, request: Record<string, unknown>, collectionId = 'c1'): HttpCollectionNode => ({
+  id,
+  name,
+  kind: 'request',
+  collectionId,
+  parentId: null,
+  request: createRequest(request) as unknown as Record<string, unknown>,
+  auth: null,
+  position: 0,
+  updatedAt: '',
+});
+
+const nodes = new Map<string, HttpCollectionNode>([
+  ['login', node('login', 'Log in', {
+    method: 'POST',
+    url: '{{base}}/login',
+    tests: [testRow({ source: 'status', operator: 'equals', expected: '200' })],
+    extracts: [extractRow({ variable: 'token', path: 'token', scope: 'collection' })],
+  })],
+  ['orders', node('orders', 'List orders', {
+    url: '{{base}}/users/{{userId}}/orders',
+    headers: [{ name: 'Authorization', value: 'Bearer {{token}}' }],
+  })],
+  ['other', node('other', 'Other API', { url: '{{base}}/ping' }, 'c2')],
+]);
+
+const answer = (status: number, body: unknown): HttpSendResponse => ({
+  status,
+  statusText: '',
+  url: '',
+  headers: [],
+  contentType: 'application/json',
+  body: typeof body === 'string' ? body : JSON.stringify(body),
+  bodyEncoding: 'text',
+  size: 10,
+  truncated: false,
+  headersMs: 1,
+  totalMs: 5,
+});
+
+function setup(definition: Partial<ScenarioDefinition>, environment: Record<string, string> = {}) {
+  const sent: HttpSendRequest[] = [];
+  const results: ScenarioStepResult[] = [];
+  const waits: number[] = [];
+  const run = (signal = new AbortController().signal) =>
+    runScenario(createDefinition(definitionJson({ ...createDefinition(), ...definition })), signal, {
+      resolve: (id) => {
+        const found = nodes.get(id);
+        return found ? ({ node: found, request: createRequest(found.request), folder: '', collectionId: found.collectionId, location: found.collectionId } satisfies ResolvedRequest) : null;
+      },
+      collectionVariables: (id) => (id === 'c1' ? { base: 'http://one', userId: '1' } : { base: 'http://two' }),
+      environmentVariables: environment,
+      prepare: (item, variables) => toSendRequest(item.request, variables),
+      send: async (request) => {
+        sent.push(request);
+        if (request.url.endsWith('/login')) return answer(200, { token: `t${sent.length}` });
+        if (request.url.endsWith('/ping')) throw new Error('connect ECONNREFUSED');
+        const auth = request.headers.find((header) => header.name === 'Authorization')?.value;
+        return auth === 'Bearer {{token}}' ? answer(401, []) : answer(200, 'x'.repeat(RESULT_BODY_LIMIT + 10));
+      },
+      onResult: (result) => results.push(result),
+      sleep: async (ms) => {
+        waits.push(ms);
+      },
+    });
+  return { sent, results, waits, run };
+}
+
+describe('createDefinition', () => {
+  it('fills defaults and drops unknown steps', () => {
+    const definition = createDefinition({
+      steps: [{ kind: 'request', nodeId: 'a' }, { kind: 'delay', ms: -5 }, { kind: 'nope' }, { kind: 'request' }],
+      iterations: 99999,
+    });
+    assert.equal(definition.steps.length, 2);
+    assert.equal(definition.steps[0].kind, 'request');
+    assert.equal(definition.steps[1].kind === 'delay' && definition.steps[1].ms, 0);
+    assert.equal(definition.iterations, 1000);
+    assert.equal(definition.environment, 'active');
+  });
+});
+
+describe('runScenario', () => {
+  it('passes saved values to later steps and adds the step checks', async () => {
+    const { sent, results, run } = setup({
+      steps: [
+        requestStep('login'),
+        requestStep('orders', { label: 'Orders of the user', tests: [testRow({ source: 'status', operator: 'equals', expected: '200' })] }),
+      ],
+      variables: [{ id: 'v', name: 'userId', value: '42', enabled: true}],
+    });
+    const summary = await run();
+    assert.equal(sent[1].url, 'http://one/users/42/orders');
+    assert.equal(sent[1].headers.find((header) => header.name === 'Authorization')?.value, 'Bearer t1');
+    assert.deepEqual(summary, { ...summary, steps: 2, failedSteps: 0, checks: 2, failedChecks: 0, stopped: false });
+    assert.equal(results[1].name, 'Orders of the user');
+    assert.equal(results[1].url, 'http://one/users/42/orders');
+    assert.equal(results[1].response?.body.length, RESULT_BODY_LIMIT);
+    assert.equal(results[1].response?.cut, true);
+  });
+
+  it('can leave out the request own checks and saves', async () => {
+    const { results, run } = setup({ steps: [requestStep('login', { requestChecks: false }), requestStep('orders')] });
+    const summary = await run();
+    assert.equal(results[0].tests.length, 0);
+    assert.equal(results[1].status, 401);
+    assert.equal(summary.failedSteps, 0);
+  });
+
+  it('lets the environment win over the collection and the scenario win over both', async () => {
+    const { sent, run } = setup({ steps: [requestStep('other')], variables: [] }, { base: 'http://env' });
+    await run();
+    assert.equal(sent[0].url, 'http://env/ping');
+    const second = setup({ steps: [requestStep('other')], variables: [{ id: 'v', name: 'base', value: 'http://scn', enabled: true}] }, { base: 'http://env' });
+    await second.run();
+    assert.equal(second.sent[0].url, 'http://scn/ping');
+  });
+
+  it('reports deleted requests and errors, and stops on failure', async () => {
+    const { results, run } = setup({ steps: [requestStep('gone'), requestStep('other'), requestStep('login')], stopOnFailure: true });
+    const summary = await run();
+    assert.equal(results.length, 1);
+    assert.match(results[0].error ?? '', /deleted/);
+    assert.equal(summary.stopped, true);
+
+    const second = setup({ steps: [requestStep('other'), requestStep('login')] });
+    const all = await second.run();
+    assert.equal(second.results[0].error, 'connect ECONNREFUSED');
+    assert.deepEqual([all.steps, all.failedSteps, all.stopped], [2, 1, false]);
+  });
+
+  it('skips disabled steps, waits on delay steps and repeats iterations', async () => {
+    const { sent, results, waits, run } = setup({
+      steps: [requestStep('login'), delayStep(250), { ...requestStep('orders'), enabled: false }, requestStep('login')],
+      iterations: 2,
+      delayMs: 10,
+    });
+    const summary = await run();
+    assert.equal(sent.length, 4);
+    assert.deepEqual(
+      results.map((result) => [result.iteration, result.position, result.kind]),
+      [
+        [1, 1, 'request'],
+        [1, 2, 'delay'],
+        [1, 4, 'request'],
+        [2, 1, 'request'],
+        [2, 2, 'delay'],
+        [2, 4, 'request'],
+      ],
+    );
+    assert.deepEqual(waits, [250, 10, 10, 250, 10]);
+    assert.equal(summary.steps, 4);
+  });
+
+  it('stops when cancelled', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const { sent, run } = setup({ steps: [requestStep('login')] });
+    const summary = await run(controller.signal);
+    assert.equal(sent.length, 0);
+    assert.equal(summary.stopped, true);
+  });
+});
+
+describe('locationOf', () => {
+  it('joins the collection and folder names', () => {
+    const folder: HttpCollectionNode = { ...node('f', 'Orders', {}), kind: 'folder', request: null };
+    const child = { ...node('r', 'List', {}), parentId: 'f' };
+    assert.equal(locationOf(child, new Map([['f', folder]]), 'Shop'), 'Shop / Orders');
+  });
+});

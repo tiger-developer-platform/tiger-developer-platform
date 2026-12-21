@@ -13,13 +13,15 @@ import { OAuthController } from './oauth/oauth.controller';
 import { OAuthService } from './oauth/oauth.service';
 import { HttpProxyController } from './proxy/http-proxy.controller';
 import { HttpProxyService } from './proxy/http-proxy.service';
+import { HttpScenariosController } from './scenarios/http-scenarios.controller';
+import { HttpScenariosService } from './scenarios/http-scenarios.service';
 import { HttpWebSocketController } from './websocket/http-websocket.controller';
 import { HttpWebSocketService } from './websocket/http-websocket.service';
 
-/** HTTP client feature: API requests and WebSocket connections, saved collections, environments, OAuth 2.0, client certificates and the proxy. */
+/** HTTP client feature: API requests and WebSocket connections, saved collections, environments, OAuth 2.0, client certificates, the proxy and test scenarios. */
 @Module({
   imports: [CredentialModule],
-  controllers: [HttpController, HttpCollectionsController, HttpEnvironmentsController, OAuthController, HttpCertificatesController, HttpProxyController, HttpWebSocketController],
-  providers: [HttpClientService, HttpCollectionsService, HttpEnvironmentsService, OAuthService, HttpCertificatesService, HttpProxyService, HttpWebSocketService],
+  controllers: [HttpController, HttpCollectionsController, HttpEnvironmentsController, OAuthController, HttpCertificatesController, HttpProxyController, HttpWebSocketController, HttpScenariosController],
+  providers: [HttpClientService, HttpCollectionsService, HttpEnvironmentsService, OAuthService, HttpCertificatesService, HttpProxyService, HttpWebSocketService, HttpScenariosService],
 })
 export class HttpFeatureModule {}

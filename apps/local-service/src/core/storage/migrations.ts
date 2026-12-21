@@ -397,4 +397,29 @@ export const migrations: Migration[] = [
       ALTER TABLE http_nodes ADD COLUMN script TEXT NOT NULL DEFAULT '';
     `,
   },
+  {
+    version: 16,
+    description: 'HTTP client test scenarios and their saved runs',
+    up: `
+      CREATE TABLE IF NOT EXISTS http_scenarios (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        definition_json TEXT NOT NULL DEFAULT '{}',
+        position INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+
+      CREATE TABLE IF NOT EXISTS http_scenario_runs (
+        id TEXT PRIMARY KEY,
+        scenario_id TEXT NOT NULL REFERENCES http_scenarios(id) ON DELETE CASCADE,
+        started_at TEXT NOT NULL,
+        summary_json TEXT NOT NULL,
+        results_json TEXT NOT NULL DEFAULT '[]'
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_http_scenario_runs_scenario
+        ON http_scenario_runs(scenario_id, started_at);
+    `,
+  },
 ];

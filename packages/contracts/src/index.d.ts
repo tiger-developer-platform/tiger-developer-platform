@@ -1287,6 +1287,61 @@ export interface HttpEnvironment {
   position: number;
 }
 
+/**
+ * A saved API test scenario: steps that send saved requests in order, with
+ * their own checks. The definition is opaque to the service (the web app
+ * reads and versions it).
+ */
+export interface HttpScenario {
+  id: string;
+  name: string;
+  definition: Record<string, unknown>;
+  position: number;
+  createdAt: string;
+  updatedAt: string;
+  /** Outcome of the latest saved run (null: never run). */
+  lastRun: HttpScenarioRunSummary | null;
+}
+
+export interface SaveHttpScenarioPayload {
+  name: string;
+  definition: Record<string, unknown>;
+}
+
+/** Totals of a scenario run. */
+export interface HttpScenarioRunSummary {
+  id: string;
+  startedAt: string;
+  /** Wall time of the run. */
+  totalMs: number;
+  steps: number;
+  failedSteps: number;
+  checks: number;
+  failedChecks: number;
+  /** Stopped by the user or by "stop on failure". */
+  stopped: boolean;
+  /** Name of the environment the run used (null: none). */
+  environmentName: string | null;
+}
+
+/** A saved run: its totals and the step results (opaque to the service). */
+export interface HttpScenarioRun extends HttpScenarioRunSummary {
+  scenarioId: string;
+  results: Array<Record<string, unknown>>;
+}
+
+export interface SaveHttpScenarioRunPayload {
+  startedAt: string;
+  totalMs: number;
+  steps: number;
+  failedSteps: number;
+  checks: number;
+  failedChecks: number;
+  stopped: boolean;
+  environmentName: string | null;
+  results: Array<Record<string, unknown>>;
+}
+
 export interface SaveHttpEnvironmentPayload {
   name: string;
   variables: HttpEnvironmentVariable[];

@@ -30,7 +30,7 @@
 Tiger Developer Platform brings the tools developers reach for every day into one desktop app:
 
 - **Databases**: a SQL and MongoDB client for PostgreSQL, MySQL, MariaDB, SQLite, SQL Server, Oracle, IBM i (AS400), Db2 for LUW, ClickHouse and MongoDB, with an editor, a data viewer, schema tools and safe editing.
-- **HTTP client**: requests, collections, environments, OAuth 2.0, pre-request scripts, response checks, GraphQL, WebSocket and a collection runner.
+- **HTTP client**: requests, collections, environments, OAuth 2.0, pre-request scripts, response checks, GraphQL, WebSocket, a collection runner and API test scenarios.
 
 Everything runs on your machine. Connections, requests and history are stored locally, secrets are kept encrypted or in the OS credential store, and requests are sent by a local service, so browser CORS rules do not apply.
 
@@ -128,6 +128,7 @@ DDL from database generators (Oracle `DBMS_METADATA`, IBM i `GENERATE_SQL`, Clic
 - **Checks and variables**: checks on every response (status, time, a header, a JSON path such as `data.items[0].id`, or the body, compared with equals, contains, exists, less or greater than, or a regular expression), and saving response values into environment or collection variables.
 - **Collections and environments**: requests saved in collections and folders (drag to reorder or move), `{{variables}}` in URLs, headers, bodies and auth (the active environment wins), and a history of sent requests.
 - **Collection runner**: runs a collection or folder in order, any number of times, with an optional delay and a stop on the first failure; values one request saves are used by the ones after it.
+- **Test scenarios**: ordered steps that send saved requests from any collection, with delays between them. Each step can add its own checks and pass values (such as a token) to the next steps; scenario variables hold test data. Runs are isolated (environments and collections are not changed), each step's checks and response are shown in a report, and the last 20 runs are kept.
 - **GraphQL**: query and variables editors and a schema explorer that reads the server's schema by introspection and inserts a starting query for a field.
 - **WebSocket**: connections with headers, auth and subprotocols; text, JSON and binary (hex or base64) messages, and a searchable log with times and sizes.
 - **Network**: client certificates for mutual TLS (PEM or PFX/P12, by host and port), trusted CA certificates, accepting self-signed certificates per request, and an http(s) proxy with sign-in and bypassed hosts.

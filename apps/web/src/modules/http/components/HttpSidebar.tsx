@@ -1,18 +1,21 @@
 import { useMemo, useState, type ReactNode } from 'react';
 
-import { FolderPlus, FolderTree, History, LocateFixed, Network, Plus, Search, Settings, ShieldCheck, Trash2, Upload, X, Zap } from '../../../core/icons';
+import { FolderPlus, FolderTree, History, ListChecks, LocateFixed, Network, Plus, Search, Settings, ShieldCheck, Trash2, Upload, X, Zap } from '../../../core/icons';
 import { readStorage, writeStorage } from '../../../core/lib/storage';
 import type { HistoryEntry } from '../lib/history';
 import { urlLabel } from '../lib/request';
 import { METHOD_COLORS, methodShort, statusColor } from './methodStyle';
 import { confirmDialog } from '../../../core/lib/dialogs';
 
-type View = 'collections' | 'history';
+type View = 'collections' | 'history' | 'scenarios';
+const VIEWS: View[] = ['collections', 'history', 'scenarios'];
 const VIEW_KEY = 'tiger.http.sidebarView';
 
 interface HttpSidebarProps {
   /** The collections tree (shown in the Collections view). */
   collections: ReactNode;
+  /** The test scenarios (shown in the Scenarios view). */
+  scenarios: ReactNode;
   history: HistoryEntry[];
   onNew: () => void;
   onNewWebSocket: () => void;
@@ -44,6 +47,7 @@ function dayLabel(at: number): string {
 /** HTTP client panel: saved collections, and the history of sent requests. */
 export default function HttpSidebar({
   collections,
+  scenarios,
   history,
   onNew,
   onNewWebSocket,
@@ -60,7 +64,7 @@ export default function HttpSidebar({
 }: HttpSidebarProps) {
   const iconButton = 'rounded-md p-1.5 text-gray-400 hover:bg-(--c-292e39) disabled:opacity-40 disabled:hover:bg-transparent';
   const [search, setSearch] = useState('');
-  const [view, setViewState] = useState<View>(() => (readStorage<string>(VIEW_KEY, 'collections') === 'history' ? 'history' : 'collections'));
+  const [view, setViewState] = useState<View>(() => VIEWS.find((item) => item === readStorage<string>(VIEW_KEY, 'collections')) ?? 'collections');
   const setView = (next: View) => {
     setViewState(next);
     writeStorage(VIEW_KEY, next);
@@ -138,6 +142,8 @@ export default function HttpSidebar({
 
       {view === 'collections' ? (
         <div className="min-h-0 flex-1">{collections}</div>
+      ) : view === 'scenarios' ? (
+        <div className="min-h-0 flex-1">{scenarios}</div>
       ) : (
         <>
           <div className="shrink-0 px-3 pb-2">
@@ -216,10 +222,11 @@ export default function HttpSidebar({
       )}
 
       {/* Same bar as the database explorer's: the two views, then dialogs. */}
-      <div role="tablist" aria-label="HTTP panel" className="grid shrink-0 grid-cols-4 gap-1 border-t border-(--c-292d36) p-1.5">
+      <div role="tablist" aria-label="HTTP panel" className="grid shrink-0 grid-cols-5 gap-0.5 border-t border-(--c-292d36) p-1.5">
         {([
           [FolderTree, 'Collections', 'Saved requests', 'collections'],
           [History, 'History', 'Sent requests', 'history'],
+          [ListChecks, 'Scenarios', 'API test scenarios', 'scenarios'],
         ] as const).map(([Icon, label, title, item]) => (
           <button
             key={item}

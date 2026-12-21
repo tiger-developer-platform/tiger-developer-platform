@@ -1,4 +1,4 @@
-import type { HttpSendResponse } from '@tiger-developer-platform/contracts';
+import type { HttpScenario, HttpScenarioRunSummary, HttpSendResponse } from '@tiger-developer-platform/contracts';
 
 import type { BaseTab, TabKindDefinition } from '../../core/workbench/types';
 import { createRequest, newId, type HttpRequestDraft } from './lib/request';
@@ -6,6 +6,7 @@ import type { GraphqlSchema } from './lib/graphql';
 import { createWebSocketDraft, type WebSocketDraft, type WebSocketEntry } from './lib/websocket';
 import type { ExtractResult, TestResult } from './lib/tests';
 import type { ScriptLog } from './lib/script';
+import { createDefinition, definitionJson, type ScenarioDefinition, type ScenarioStepResult, type ScenarioSummary } from './lib/scenario';
 
 export const HTTP_REQUEST_KIND = 'http:request';
 
@@ -132,10 +133,10 @@ export interface WebSocketTab extends BaseTab {
 }
 
 /** Tabs of the HTTP client module. */
-export type HttpModuleTab = HttpTab | WebSocketTab;
+export type HttpModuleTab = HttpTab | WebSocketTab | ScenarioTab;
 
 export const isWebSocketTab = (tab: BaseTab): tab is WebSocketTab => tab.kind === WEBSOCKET_KIND;
-export const isHttpModuleTab = (tab: BaseTab): tab is HttpModuleTab => isHttpTab(tab) || isWebSocketTab(tab);
+export const isHttpModuleTab = (tab: BaseTab): tab is HttpModuleTab => isHttpTab(tab) || isWebSocketTab(tab) || isScenarioTab(tab);
 
 export function createWebSocketTab(draft?: Partial<WebSocketDraft>, title: string | null = null): WebSocketTab {
   return {
@@ -168,4 +169,94 @@ const webSocketKind: TabKindDefinition<WebSocketTab> = {
   },
 };
 
-export const httpModuleTabKinds = [...httpTabKinds, webSocketKind] as Array<TabKindDefinition<HttpModuleTab>>;
+// ---------------------------------------------------------------------------
+// Test scenarios
+// ---------------------------------------------------------------------------
+
+export const SCENARIO_KIND = 'http:scenario';
+
+export type ScenarioSection = 'steps' | 'variables' | 'settings' | 'runs';
+
+export interface ScenarioTab extends BaseTab {
+  kind: typeof SCENARIO_KIND;
+  scenarioId: string;
+  name: string;
+  definition: ScenarioDefinition;
+  /** Name and definition as last saved (JSON), to tell unsaved changes. */
+  snapshot: string;
+  section: ScenarioSection;
+  /** The step shown in the editor. */
+  selectedStepId: string | null;
+  /** The run shown (memory only): the one going on or the last one, or a saved one. */
+  running: boolean;
+  results: ScenarioStepResult[];
+  summary: ScenarioSummary | null;
+  /** Saved run being shown (null: the run started in this tab). */
+  viewedRun: HttpScenarioRunSummary | null;
+  runError: string | null;
+}
+
+export const scenarioSnapshot = (name: string, definition: ScenarioDefinition) => JSON.stringify({ name: name.trim(), definition: definitionJson(definition) });
+
+export const isScenarioTab = (tab: BaseTab): tab is ScenarioTab => tab.kind === SCENARIO_KIND;
+
+/** The scenario tab has changes that are not saved. */
+export const isScenarioDirty = (tab: ScenarioTab) => scenarioSnapshot(tab.name, tab.definition) !== tab.snapshot;
+
+export function createScenarioTab(scenario: Pick<HttpScenario, 'id' | 'name' | 'definition'>): ScenarioTab {
+  const definition = createDefinition(scenario.definition);
+  return {
+    kind: SCENARIO_KIND,
+    id: newId(),
+    scenarioId: scenario.id,
+    name: scenario.name,
+    definition,
+    snapshot: scenarioSnapshot(scenario.name, definition),
+    section: 'steps',
+    selectedStepId: definition.steps[0]?.id ?? null,
+    running: false,
+    results: [],
+    summary: null,
+    viewedRun: null,
+    runError: null,
+  };
+}
+
+/** Scenario runs going on, by tab id (stopped when the tab closes). */
+export const runningScenarios = new Map<string, AbortController>();
+
+const scenarioKind: TabKindDefinition<ScenarioTab> = {
+  kind: SCENARIO_KIND,
+  serialize: (tab) => ({
+    kind: tab.kind,
+    id: tab.id,
+    scenarioId: tab.scenarioId,
+    name: tab.name,
+    definition: definitionJson(tab.definition),
+    snapshot: tab.snapshot,
+    section: tab.section,
+    pinned: tab.pinned,
+  }),
+  revive: (stored) => {
+    const tab = createScenarioTab({
+      id: typeof stored.scenarioId === 'string' ? stored.scenarioId : '',
+      name: typeof stored.name === 'string' ? stored.name : 'Scenario',
+      definition: (stored.definition ?? {}) as Record<string, unknown>,
+    });
+    return {
+      ...tab,
+      id: typeof stored.id === 'string' ? stored.id : newId(),
+      snapshot: typeof stored.snapshot === 'string' ? stored.snapshot : tab.snapshot,
+      section: (['steps', 'variables', 'settings', 'runs'] as const).find((section) => section === stored.section) ?? 'steps',
+      pinned: stored.pinned === true,
+    };
+  },
+  detachBlocker: (tab) => (tab.running ? 'Stop the run before moving the scenario to another window.' : null),
+  isBlank: () => false,
+  dispose: (tab) => {
+    runningScenarios.get(tab.id)?.abort();
+    runningScenarios.delete(tab.id);
+  },
+};
+
+export const httpModuleTabKinds = [...httpTabKinds, webSocketKind, scenarioKind] as Array<TabKindDefinition<HttpModuleTab>>;

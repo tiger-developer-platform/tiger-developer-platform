@@ -23,6 +23,11 @@ import type {
   HttpWebSocketConnect,
   HttpWebSocketEvent,
   HttpWebSocketMessage,
+  HttpScenario,
+  HttpScenarioRun,
+  HttpScenarioRunSummary,
+  SaveHttpScenarioPayload,
+  SaveHttpScenarioRunPayload,
 } from '@tiger-developer-platform/contracts';
 
 import { jsonBody, request, requestStream } from '../../core/api/client';
@@ -31,6 +36,18 @@ export const httpApi = {
   /** Sends the request through the local service (no CORS limits). */
   send: (payload: HttpSendRequest, signal?: AbortSignal) =>
     request<HttpSendResponse>('/http/send', { method: 'POST', ...jsonBody(payload), signal }),
+
+  scenarios: () => request<HttpScenario[]>('/http/scenarios'),
+  createScenario: (payload: SaveHttpScenarioPayload) =>
+    request<HttpScenario>('/http/scenarios', { method: 'POST', ...jsonBody(payload) }),
+  updateScenario: (id: string, payload: SaveHttpScenarioPayload) =>
+    request<HttpScenario>(`/http/scenarios/${id}`, { method: 'PUT', ...jsonBody(payload) }),
+  deleteScenario: (id: string) => request<void>(`/http/scenarios/${id}`, { method: 'DELETE' }),
+  scenarioRuns: (id: string) => request<HttpScenarioRunSummary[]>(`/http/scenarios/${id}/runs`),
+  scenarioRun: (id: string, runId: string) => request<HttpScenarioRun>(`/http/scenarios/${id}/runs/${runId}`),
+  addScenarioRun: (id: string, payload: SaveHttpScenarioRunPayload) =>
+    request<HttpScenarioRunSummary>(`/http/scenarios/${id}/runs`, { method: 'POST', ...jsonBody(payload) }),
+  clearScenarioRuns: (id: string) => request<void>(`/http/scenarios/${id}/runs`, { method: 'DELETE' }),
 
   collections: () => request<HttpCollectionsTree>('/http/collections'),
   createCollection: (name: string) =>

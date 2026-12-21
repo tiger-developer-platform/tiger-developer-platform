@@ -1,0 +1,381 @@
+import type { HttpCollectionNode, HttpHeader, HttpMethod, HttpSendRequest, HttpSendResponse } from '@tiger-developer-platform/contracts';
+
+import { newId, resolveVariables, type HttpRequestDraft, type KeyValue, type Variables } from './request.ts';
+import type { RunItem } from './runner.ts';
+import { applyScriptRequest, type ScriptLog, type ScriptOutcome } from './script.ts';
+import { createExtracts, createTests, extractValues, runTests, type ExtractResult, type ExtractRow, type TestResult, type TestRow, type VariableScope } from './tests.ts';
+
+/*
+ * API test scenarios: steps that send saved requests in order. Each request
+ * step can add its own checks and values to pass on. A run is isolated: the
+ * values it sets live only in the run, nothing is written back to the
+ * environment or the collections.
+ */
+
+/** Test data of the scenario (plain values: secrets belong in an environment). */
+export type ScenarioVariable = KeyValue;
+
+export interface RequestStep {
+  id: string;
+  kind: 'request';
+  enabled: boolean;
+  /** The saved request it sends. */
+  nodeId: string;
+  /** Shown instead of the request's name ('' for the request's name). */
+  label: string;
+  /** Also runs the checks and value saves of the request itself. */
+  requestChecks: boolean;
+  tests: TestRow[];
+  extracts: ExtractRow[];
+}
+
+export interface DelayStep {
+  id: string;
+  kind: 'delay';
+  enabled: boolean;
+  ms: number;
+}
+
+export type ScenarioStep = RequestStep | DelayStep;
+
+/** 'active': the environment selected in the app; 'none': no environment; else an environment id. */
+export type ScenarioEnvironment = 'active' | 'none' | (string & {});
+
+export interface ScenarioDefinition {
+  description: string;
+  variables: ScenarioVariable[];
+  steps: ScenarioStep[];
+  environment: ScenarioEnvironment;
+  iterations: number;
+  /** Wait between request steps, in ms. */
+  delayMs: number;
+  stopOnFailure: boolean;
+}
+
+export const MAX_ITERATIONS = 1000;
+export const MAX_DELAY_MS = 600_000;
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const text = (value: unknown) => (typeof value === 'string' ? value : '');
+const whole = (value: unknown, fallback: number, min: number, max: number) =>
+  typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) : fallback;
+
+export const requestStep = (nodeId: string, partial: Partial<RequestStep> = {}): RequestStep => ({
+  id: newId(),
+  kind: 'request',
+  enabled: true,
+  nodeId,
+  label: '',
+  requestChecks: true,
+  tests: [],
+  extracts: [],
+  ...partial,
+});
+
+export const delayStep = (ms = 1000): DelayStep => ({ id: newId(), kind: 'delay', enabled: true, ms });
+
+function createStep(value: unknown): ScenarioStep | null {
+  if (!isObject(value)) return null;
+  const id = text(value.id) || newId();
+  const enabled = value.enabled !== false;
+  if (value.kind === 'delay') return { id, kind: 'delay', enabled, ms: whole(value.ms, 1000, 0, MAX_DELAY_MS) };
+  if (value.kind !== 'request' || !text(value.nodeId)) return null;
+  return {
+    id,
+    kind: 'request',
+    enabled,
+    nodeId: text(value.nodeId),
+    label: text(value.label),
+    requestChecks: value.requestChecks !== false,
+    tests: createTests(value.tests),
+    extracts: createExtracts(value.extracts),
+  };
+}
+
+/** A scenario from stored JSON (unknown fields dropped, missing ones filled). */
+export function createDefinition(value: unknown = {}): ScenarioDefinition {
+  const stored = isObject(value) ? value : {};
+  return {
+    description: text(stored.description),
+    variables: (Array.isArray(stored.variables) ? stored.variables : []).filter(isObject).map((row) => ({
+      id: text(row.id) || newId(),
+      name: text(row.name),
+      value: text(row.value),
+      enabled: row.enabled !== false,
+    })),
+    steps: (Array.isArray(stored.steps) ? stored.steps : []).map(createStep).filter((step): step is ScenarioStep => step !== null),
+    environment: text(stored.environment) || 'active',
+    iterations: whole(stored.iterations, 1, 1, MAX_ITERATIONS),
+    delayMs: whole(stored.delayMs, 0, 0, MAX_DELAY_MS),
+    stopOnFailure: stored.stopOnFailure === true,
+  };
+}
+
+/** The definition as stored. */
+export const definitionJson = (definition: ScenarioDefinition) => JSON.parse(JSON.stringify(definition)) as Record<string, unknown>;
+
+// ---------------------------------------------------------------------------
+// Running
+// ---------------------------------------------------------------------------
+
+/** The response as kept in a result: headers and at most RESULT_BODY_LIMIT characters of text. */
+export interface ResultResponse {
+  status: number;
+  statusText: string;
+  headers: HttpHeader[];
+  contentType: string | null;
+  /** Text body (cut to the limit); '' for binary content. */
+  body: string;
+  binary: boolean;
+  /** Bytes received. */
+  size: number;
+  /** The body here is shorter than the response's. */
+  cut: boolean;
+}
+
+export interface ScenarioStepResult {
+  /** Unique within the run. */
+  key: string;
+  stepId: string;
+  /** 1-based position of the step in the scenario. */
+  position: number;
+  /** 1-based. */
+  iteration: number;
+  kind: ScenarioStep['kind'];
+  name: string;
+  /** "Collection / Folder" of the request ('' for other steps). */
+  location: string;
+  method: HttpMethod | null;
+  /** Address the request went to (variables filled in). */
+  url: string | null;
+  status: number | null;
+  totalMs: number | null;
+  /** Why the step failed without a response. */
+  error: string | null;
+  tests: TestResult[];
+  extracts: ExtractResult[];
+  logs: ScriptLog[];
+  response: ResultResponse | null;
+}
+
+export interface ScenarioSummary {
+  /** Request steps run. */
+  steps: number;
+  failedSteps: number;
+  checks: number;
+  failedChecks: number;
+  stopped: boolean;
+  totalMs: number;
+}
+
+/** A request step's saved request, as found when the run starts. */
+export interface ResolvedRequest extends RunItem {
+  collectionId: string;
+  /** "Collection / Folder". */
+  location: string;
+}
+
+export interface ScenarioDependencies {
+  /** The saved request of a step (null: it was deleted). */
+  resolve: (nodeId: string) => ResolvedRequest | null;
+  /** Variables of a collection when the run starts. */
+  collectionVariables: (collectionId: string) => Variables;
+  /** Variables of the scenario's environment when the run starts. */
+  environmentVariables: Variables;
+  prepare: (item: RunItem, variables: Variables) => HttpSendRequest | Promise<HttpSendRequest>;
+  send: (request: HttpSendRequest, signal: AbortSignal) => Promise<HttpSendResponse>;
+  /** Runs the request's pre-request scripts (null when it has none). */
+  preRequest?: (item: RunItem, variables: Record<VariableScope, Variables>, iteration: number, signal: AbortSignal) => Promise<ScriptOutcome | null>;
+  onResult: (result: ScenarioStepResult) => void;
+  sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
+}
+
+/** Characters of a response body kept in a result. */
+export const RESULT_BODY_LIMIT = 32_000;
+
+export const failedResult = (result: ScenarioStepResult) => result.error !== null || result.tests.some((test) => !test.passed);
+
+const defaultSleep = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    if (ms <= 0 || signal.aborted) {
+      resolve();
+      return;
+    }
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(timer);
+        resolve();
+      },
+      { once: true },
+    );
+  });
+
+function keptResponse(response: HttpSendResponse): ResultResponse {
+  const binary = response.bodyEncoding !== 'text';
+  const body = binary ? '' : response.body.slice(0, RESULT_BODY_LIMIT);
+  return {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+    contentType: response.contentType,
+    body,
+    binary,
+    size: response.size,
+    cut: response.truncated || (!binary && body.length < response.body.length),
+  };
+}
+
+/**
+ * Runs the enabled steps in order (repeated `iterations` times). Values a
+ * step saves are used by the steps after it, within the run only.
+ */
+export async function runScenario(definition: ScenarioDefinition, signal: AbortSignal, deps: ScenarioDependencies): Promise<ScenarioSummary> {
+  const started = Date.now();
+  const sleep = deps.sleep ?? defaultSleep;
+  const summary: ScenarioSummary = { steps: 0, failedSteps: 0, checks: 0, failedChecks: 0, stopped: false, totalMs: 0 };
+
+  // Layers, weakest first: each collection's, the environment's, the
+  // scenario's, then the values saved during the run.
+  const collections = new Map<string, Variables>();
+  const collectionLayer = (id: string) => {
+    if (!collections.has(id)) collections.set(id, { ...deps.collectionVariables(id) });
+    return collections.get(id)!;
+  };
+  const environment: Variables = { ...deps.environmentVariables };
+  const scenario: Variables = {};
+  for (const variable of definition.variables) if (variable.enabled && variable.name.trim()) scenario[variable.name.trim()] = variable.value;
+  const saved: Variables = {};
+  const set = (layer: Variables, values: Record<string, string | null>) => {
+    for (const [name, value] of Object.entries(values)) {
+      if (value === null) delete layer[name];
+      else layer[name] = value;
+    }
+  };
+
+  const steps = definition.steps.map((step, index) => ({ step, position: index + 1 })).filter(({ step }) => step.enabled);
+  let sentAny = false;
+
+  run: for (let iteration = 1; iteration <= definition.iterations; iteration += 1) {
+    for (const { step, position } of steps) {
+      if (signal.aborted) {
+        summary.stopped = true;
+        break run;
+      }
+      const result: ScenarioStepResult = {
+        key: `${iteration}-${position}-${step.id}`,
+        stepId: step.id,
+        position,
+        iteration,
+        kind: step.kind,
+        name: step.kind === 'delay' ? `Wait ${step.ms} ms` : step.label,
+        location: '',
+        method: null,
+        url: null,
+        status: null,
+        totalMs: null,
+        error: null,
+        tests: [],
+        extracts: [],
+        logs: [],
+        response: null,
+      };
+
+      if (step.kind === 'delay') {
+        const waitStarted = Date.now();
+        await sleep(step.ms, signal);
+        if (signal.aborted) {
+          summary.stopped = true;
+          break run;
+        }
+        result.totalMs = Date.now() - waitStarted;
+        deps.onResult(result);
+        continue;
+      }
+
+      if (sentAny) await sleep(definition.delayMs, signal);
+      if (signal.aborted) {
+        summary.stopped = true;
+        break run;
+      }
+      sentAny = true;
+      const resolved = deps.resolve(step.nodeId);
+      try {
+        if (!resolved) throw new Error('The request of this step was deleted.');
+        result.name = step.label || resolved.node.name;
+        result.location = resolved.location;
+        result.method = resolved.request.method;
+        const collection = collectionLayer(resolved.collectionId);
+        let request: HttpRequestDraft = resolved.request;
+        let locals: Variables = {};
+        const scripted = deps.preRequest
+          ? await deps.preRequest(
+              resolved,
+              // Scripts read the scenario and run values as environment values.
+              { collection: { ...collection }, environment: { ...environment, ...scenario, ...saved } },
+              iteration,
+              signal,
+            )
+          : null;
+        if (scripted) {
+          result.logs = scripted.logs;
+          set(collection, scripted.changes.collection);
+          set(saved, scripted.changes.environment);
+          if (signal.aborted) throw new Error('Cancelled.');
+          if (scripted.error) throw new Error(`Pre-request script failed: ${scripted.error}`);
+          request = applyScriptRequest(resolved.request, scripted.state.request);
+          locals = scripted.state.locals;
+          result.method = request.method;
+        }
+        if (!request.url.trim()) throw new Error('The request has no URL.');
+        const variables = { ...collection, ...environment, ...scenario, ...saved, ...locals };
+        result.url = resolveVariables(request.url, variables);
+        const response = await deps.send(await deps.prepare({ ...resolved, request }, variables), signal);
+        result.status = response.status;
+        result.totalMs = response.totalMs;
+        result.response = keptResponse(response);
+        const tests = [...(step.requestChecks ? request.tests : []), ...step.tests];
+        const extracts = [...(step.requestChecks ? request.extracts : []), ...step.extracts];
+        result.tests = runTests(tests, response, (value) => resolveVariables(value, variables));
+        result.extracts = extractValues(extracts, response);
+        for (const extract of result.extracts) if (extract.value !== null) saved[extract.variable] = extract.value;
+      } catch (error) {
+        if (signal.aborted) {
+          summary.stopped = true;
+          break run;
+        }
+        result.error = error instanceof Error ? error.message : String(error);
+      }
+      summary.steps += 1;
+      summary.checks += result.tests.length;
+      summary.failedChecks += result.tests.filter((test) => !test.passed).length;
+      if (failedResult(result)) summary.failedSteps += 1;
+      deps.onResult(result);
+      if (definition.stopOnFailure && failedResult(result)) {
+        summary.stopped = true;
+        break run;
+      }
+    }
+  }
+  summary.totalMs = Date.now() - started;
+  return summary;
+}
+
+/** "Collection / Folder" of a saved request. */
+export function locationOf(node: HttpCollectionNode, nodesById: Map<string, HttpCollectionNode>, collectionName: string): string {
+  const path: string[] = [];
+  for (let parent = node.parentId ? nodesById.get(node.parentId) : undefined; parent; parent = parent.parentId ? nodesById.get(parent.parentId) : undefined) {
+    path.unshift(parent.name);
+  }
+  return [collectionName, ...path].join(' / ');
+}
+
+/** Step results from a saved run (unknown shapes dropped). */
+export function createResults(value: unknown): ScenarioStepResult[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (row): row is ScenarioStepResult => isObject(row) && typeof row.key === 'string' && typeof row.stepId === 'string' && Array.isArray(row.tests),
+  );
+}
