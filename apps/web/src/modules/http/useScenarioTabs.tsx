@@ -13,13 +13,17 @@ import { confirmDialog } from '../../core/lib/dialogs';
 import type { MenuEntry } from '../../core/lib/menu';
 import type { TabPresentation } from '../../core/workbench/types';
 import type { TabStore } from '../../core/workbench/useTabStore';
+import { connectionsApi } from '../database/api/connections';
+import { queriesApi } from '../database/api/queries';
 import { httpApi } from './api';
 import ScenarioView, { type StepRequestInfo } from './components/ScenarioView';
 import type { ScenariosActions } from './components/ScenariosPanel';
+import { useDatabaseConnections } from './hooks/useDatabaseConnections';
 import type { Environments } from './hooks/useEnvironments';
 import type { Scenarios } from './hooks/useScenarios';
 import { createRequest, variablesOf, type Variables } from './lib/request';
 import type { RunItem } from './lib/runner';
+import { QUERY_MAX_ROWS } from './lib/scenario-query';
 import {
   createDefinition,
   createResults,
@@ -96,6 +100,7 @@ export function useScenarioTabs({
   onManageEnvironments,
 }: ScenarioTabsOptions) {
   const tabs = store.tabs.filter(isScenarioTab);
+  const connections = useDatabaseConnections();
   const tabById = (id: string) => store.tabsRef.current.find((tab): tab is ScenarioTab => tab.id === id && isScenarioTab(tab));
   const update = (id: string, patch: Partial<ScenarioTab>) => store.updateTab<ScenarioTab>(id, patch);
   const tabsOf = (scenarioId: string) => store.tabsRef.current.filter((tab): tab is ScenarioTab => isScenarioTab(tab) && tab.scenarioId === scenarioId);
@@ -165,6 +170,8 @@ export function useScenarioTabs({
       return;
     }
     update(id, { running: true, results: [], summary: null, viewedRun: null, runError: null });
+    // Connections are looked up when the run starts (they are edited in the database module).
+    const connectionList = tab.definition.steps.some((step) => step.enabled && step.kind === 'query') ? await connections.reload() : [];
     const startedAt = new Date().toISOString();
     const results: ScenarioStepResult[] = [];
     // Results arrive faster than renders: they are added together on the next frame.
@@ -181,6 +188,18 @@ export function useScenarioTabs({
         prepare,
         send: (request, signal) => httpApi.send(request, signal),
         preRequest: (item, variables, iteration, signal, data) => preRequest(item, variables, iteration, signal, environment?.name ?? null, data),
+        connection: (connectionId) => {
+          const found = connectionList.find((connection) => connection.id === connectionId);
+          return found ? { name: found.name, type: found.type } : null;
+        },
+        query: (connectionId, sql, signal) => {
+          const queryId = crypto.randomUUID();
+          const cancel = () => void queriesApi.cancel(queryId).catch(() => undefined);
+          signal.addEventListener('abort', cancel, { once: true });
+          return connectionsApi
+            .executeQuery(connectionId, { sql, maxRows: QUERY_MAX_ROWS, queryId, skipHistory: true })
+            .finally(() => signal.removeEventListener('abort', cancel));
+        },
         onResult: (result) => {
           results.push(result);
           frame ??= requestAnimationFrame(flush);
@@ -285,6 +304,7 @@ export function useScenarioTabs({
         tab={tab}
         tree={tree}
         requestInfo={requestInfo}
+        connections={connections}
         environments={environments}
         dirty={isScenarioDirty(tab)}
         saveShortcut={saveShortcut}

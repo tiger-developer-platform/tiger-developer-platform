@@ -1,16 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { HttpScenarioRunSummary } from '@tiger-developer-platform/contracts';
 
-import { Check, ChevronDown, ChevronRight, CircleX, Loader2, Play, Timer, X } from '../../../core/icons';
+import { Check, ChevronDown, ChevronRight, CircleX, Database, Loader2, Play, Timer, X } from '../../../core/icons';
 import { formatBytes, formatDuration } from '../lib/request';
 import { failedResult, type ScenarioStepResult, type ScenarioSummary } from '../lib/scenario';
+import type { ResultQuery } from '../lib/scenario-query';
 import { LOG_COLORS, METHOD_COLORS, methodShort, statusColor } from './methodStyle';
 
 interface ScenarioResultsProps {
   results: ScenarioStepResult[];
   summary: ScenarioSummary | null;
   running: boolean;
-  /** Request steps the run will send (for the progress). */
+  /** Request and database steps the run will make (for the progress). */
   planned: number;
   /** Saved run shown instead of the tab's own (null: the tab's own). */
   viewedRun: HttpScenarioRunSummary | null;
@@ -92,6 +93,7 @@ function ResultDetails({ result }: { result: ScenarioStepResult }) {
           ))}
         </div>
       )}
+      {result.query && <QueryDetails query={result.query} totalMs={result.totalMs} />}
       {response && (
         <div>
           <h4 className={sectionTitle}>Response</h4>
@@ -132,6 +134,62 @@ function ResultDetails({ result }: { result: ScenarioStepResult }) {
   );
 }
 
+/** Cell text of a query result value. */
+const cellText = (value: unknown) => (value === null || value === undefined ? 'NULL' : typeof value === 'object' ? JSON.stringify(value) : String(value));
+
+function QueryDetails({ query, totalMs }: { query: ResultQuery; totalMs: number | null }) {
+  return (
+    <div>
+      <h4 className={sectionTitle}>Query · {query.connectionName}</h4>
+      <pre className="mb-2 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded border border-(--c-252a33) bg-(--c-111318) p-2 font-mono text-[11px] leading-relaxed text-(--c-d1d5db)">
+        {query.query}
+      </pre>
+      <p className="mb-1.5 flex flex-wrap items-center gap-x-3 font-mono text-(--c-858d9b)">
+        <span className="font-semibold text-cyan-300">
+          {query.rowCount} {query.rowCount === 1 ? 'row' : 'rows'}
+        </span>
+        {totalMs !== null && <span>{formatDuration(totalMs)}</span>}
+      </p>
+      {query.columns.length > 0 && (
+        <div className="max-h-72 overflow-auto rounded border border-(--c-252a33)">
+          <table className="w-max min-w-full border-collapse font-mono text-[11px]">
+            <thead className="sticky top-0 bg-(--c-151820)">
+              <tr>
+                {query.columns.map((column) => (
+                  <th key={column} className="border-b border-r border-(--c-252a33) px-2 py-1 text-left font-medium text-(--c-9ca3af) last:border-r-0">
+                    {column}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {query.rows.map((row, index) => (
+                <tr key={index}>
+                  {query.columns.map((column) => {
+                    const value = cellText(row[column]);
+                    return (
+                      <td
+                        key={column}
+                        title={value}
+                        className={`max-w-[280px] truncate border-b border-r border-(--c-1c2029) px-2 py-0.5 last:border-r-0 ${
+                          row[column] === null || row[column] === undefined ? 'text-(--c-4b5563)' : 'text-(--c-d1d5db)'
+                        }`}
+                      >
+                        {value}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {query.cut && <p className="mt-1 text-[10.5px] text-(--c-626b7a)">Only the first {query.rows.length} rows are kept with the run.</p>}
+    </div>
+  );
+}
+
 /** The report of a scenario run: totals, then each step with its checks and response. */
 export default function ScenarioResults({
   results,
@@ -145,7 +203,7 @@ export default function ScenarioResults({
 }: ScenarioResultsProps) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const listEnd = useRef<HTMLDivElement>(null);
-  const sent = results.filter((result) => result.kind === 'request').length;
+  const sent = results.filter((result) => result.kind !== 'delay').length;
   const iterations = useMemo(() => new Set(results.map((result) => result.iteration)).size, [results]);
 
   // A new run (or a saved one shown) opens its first failed step.
@@ -242,10 +300,10 @@ export default function ScenarioResults({
                 )}
                 <button
                   type="button"
-                  aria-expanded={result.kind === 'request' ? open : undefined}
+                  aria-expanded={result.kind !== 'delay' ? open : undefined}
                   onClick={() => {
                     onSelectStep(result.stepId);
-                    if (result.kind === 'request') toggle(result.key);
+                    if (result.kind !== 'delay') toggle(result.key);
                   }}
                   className={`flex w-full items-center gap-2.5 border-b border-(--c-1c2029) px-3 py-1.5 text-left text-xs hover:bg-(--c-171b24) ${
                     selectedStepId === result.stepId ? 'bg-(--c-171b24)' : ''
@@ -259,9 +317,13 @@ export default function ScenarioResults({
                     <Check size={13} className="shrink-0 text-emerald-400" aria-label="Passed" />
                   )}
                   <span className="w-5 shrink-0 text-right font-mono text-[10.5px] text-(--c-626b7a)">{result.position}</span>
-                  <span className={`w-9 shrink-0 font-mono text-[10px] font-bold ${result.method ? METHOD_COLORS[result.method] : 'text-(--c-626b7a)'}`}>
-                    {result.method ? methodShort(result.method) : ''}
-                  </span>
+                  {result.kind === 'query' ? (
+                    <Database size={12} className="w-9 shrink-0 text-cyan-400" />
+                  ) : (
+                    <span className={`w-9 shrink-0 font-mono text-[10px] font-bold ${result.method ? METHOD_COLORS[result.method] : 'text-(--c-626b7a)'}`}>
+                      {result.method ? methodShort(result.method) : ''}
+                    </span>
+                  )}
                   <span className={`min-w-0 flex-1 truncate ${result.kind === 'delay' ? 'text-(--c-737d8d)' : 'text-(--c-d5d8df)'}`}>
                     {result.name || '(deleted request)'}
                     {result.location && <span className="text-(--c-626b7a)"> · {result.location}</span>}
@@ -274,16 +336,24 @@ export default function ScenarioResults({
                   {result.kind === 'request' && (
                     <span className={`w-9 shrink-0 text-right font-mono text-[11px] font-semibold ${statusColor(result.status)}`}>{result.status ?? 'ERR'}</span>
                   )}
+                  {result.kind === 'query' && (
+                    <span
+                      title="Rows returned, or rows changed"
+                      className={`w-9 shrink-0 text-right font-mono text-[11px] font-semibold ${result.status === null ? 'text-red-400' : 'text-cyan-300'}`}
+                    >
+                      {result.status ?? 'ERR'}
+                    </span>
+                  )}
                   <span className="w-14 shrink-0 text-right font-mono text-[11px] text-(--c-858d9b)">
                     {result.totalMs === null ? '' : formatDuration(result.totalMs)}
                   </span>
-                  {result.kind === 'request' ? (
+                  {result.kind !== 'delay' ? (
                     open ? <ChevronDown size={13} className="shrink-0 text-(--c-626b7a)" /> : <ChevronRight size={13} className="shrink-0 text-(--c-626b7a)" />
                   ) : (
                     <span className="w-[13px] shrink-0" />
                   )}
                 </button>
-                {open && result.kind === 'request' && <ResultDetails result={result} />}
+                {open && result.kind !== 'delay' && <ResultDetails result={result} />}
               </li>
             );
           })}

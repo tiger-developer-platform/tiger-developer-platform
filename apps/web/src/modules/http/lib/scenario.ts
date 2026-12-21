@@ -1,10 +1,11 @@
-import type { HttpCollectionNode, HttpHeader, HttpMethod, HttpSendRequest, HttpSendResponse } from '@tiger-developer-platform/contracts';
+import type { DatabaseType, HttpCollectionNode, HttpHeader, HttpMethod, HttpSendRequest, HttpSendResponse, QueryResult } from '@tiger-developer-platform/contracts';
 
 import { createData, type ScenarioData } from './scenario-data.ts';
+import { fillQueryVariables, keptQuery, queryResponse, queryTitle, type ResultQuery } from './scenario-query.ts';
 import { newId, resolveVariables, type HttpRequestDraft, type KeyValue, type Variables } from './request.ts';
 import type { RunItem } from './runner.ts';
 import { applyScriptRequest, type ScriptLog, type ScriptOutcome } from './script.ts';
-import { createExtracts, createTests, extractValues, runTests, type ExtractResult, type ExtractRow, type TestResult, type TestRow, type VariableScope } from './tests.ts';
+import { createExtracts, createTests, extractValues, QUERY_SOURCE_LABELS, runTests, type ExtractResult, type ExtractRow, type TestResult, type TestRow, type VariableScope } from './tests.ts';
 
 /*
  * API test scenarios: steps that send saved requests in order. Each request
@@ -37,7 +38,21 @@ export interface DelayStep {
   ms: number;
 }
 
-export type ScenarioStep = RequestStep | DelayStep;
+/** A query on a saved database connection, checked like a response. */
+export interface QueryStep {
+  id: string;
+  kind: 'query';
+  enabled: boolean;
+  /** Database connection ('' until one is chosen). */
+  connectionId: string;
+  label: string;
+  /** SQL (or a MongoDB query); {{variables}} are written in as literals. */
+  query: string;
+  tests: TestRow[];
+  extracts: ExtractRow[];
+}
+
+export type ScenarioStep = RequestStep | DelayStep | QueryStep;
 
 /** 'active': the environment selected in the app; 'none': no environment; else an environment id. */
 export type ScenarioEnvironment = 'active' | 'none' | (string & {});
@@ -78,11 +93,35 @@ export const requestStep = (nodeId: string, partial: Partial<RequestStep> = {}):
 
 export const delayStep = (ms = 1000): DelayStep => ({ id: newId(), kind: 'delay', enabled: true, ms });
 
+export const queryStep = (connectionId = '', partial: Partial<QueryStep> = {}): QueryStep => ({
+  id: newId(),
+  kind: 'query',
+  enabled: true,
+  connectionId,
+  label: '',
+  query: '',
+  tests: [],
+  extracts: [],
+  ...partial,
+});
+
 function createStep(value: unknown): ScenarioStep | null {
   if (!isObject(value)) return null;
   const id = text(value.id) || newId();
   const enabled = value.enabled !== false;
   if (value.kind === 'delay') return { id, kind: 'delay', enabled, ms: whole(value.ms, 1000, 0, MAX_DELAY_MS) };
+  if (value.kind === 'query') {
+    return {
+      id,
+      kind: 'query',
+      enabled,
+      connectionId: text(value.connectionId),
+      label: text(value.label),
+      query: text(value.query),
+      tests: createTests(value.tests),
+      extracts: createExtracts(value.extracts),
+    };
+  }
   if (value.kind !== 'request' || !text(value.nodeId)) return null;
   return {
     id,
@@ -163,10 +202,12 @@ export interface ScenarioStepResult {
   extracts: ExtractResult[];
   logs: ScriptLog[];
   response: ResultResponse | null;
+  /** The query of a database step and its result. */
+  query?: ResultQuery | null;
 }
 
 export interface ScenarioSummary {
-  /** Request steps run. */
+  /** Request and database steps run. */
   steps: number;
   failedSteps: number;
   checks: number;
@@ -199,6 +240,10 @@ export interface ScenarioDependencies {
     signal: AbortSignal,
     data: Variables | null,
   ) => Promise<ScriptOutcome | null>;
+  /** A saved database connection (null: deleted). */
+  connection?: (connectionId: string) => { name: string; type: DatabaseType } | null;
+  /** Runs a query on a connection. */
+  query?: (connectionId: string, query: string, signal: AbortSignal) => Promise<QueryResult>;
   onResult: (result: ScenarioStepResult) => void;
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
 }
@@ -272,6 +317,18 @@ export async function runScenario(definition: ScenarioDefinition, signal: AbortS
     }
   };
 
+  /** Counts a finished request or database step; true when the run stops on it. */
+  const record = (result: ScenarioStepResult) => {
+    summary.steps += 1;
+    summary.checks += result.tests.length;
+    summary.failedChecks += result.tests.filter((test) => !test.passed).length;
+    if (failedResult(result)) summary.failedSteps += 1;
+    deps.onResult(result);
+    if (!definition.stopOnFailure || !failedResult(result)) return false;
+    summary.stopped = true;
+    return true;
+  };
+
   const steps = definition.steps.map((step, index) => ({ step, position: index + 1 })).filter(({ step }) => step.enabled);
   let sentAny = false;
 
@@ -313,6 +370,35 @@ export async function runScenario(definition: ScenarioDefinition, signal: AbortS
         }
         result.totalMs = Date.now() - waitStarted;
         deps.onResult(result);
+        continue;
+      }
+
+      if (step.kind === 'query') {
+        try {
+          const connection = step.connectionId ? (deps.connection?.(step.connectionId) ?? null) : null;
+          result.name = step.label || queryTitle(step.query) || 'Database query';
+          if (!step.connectionId) throw new Error('Choose a database connection for this step.');
+          if (!connection || !deps.query) throw new Error('The database connection of this step was deleted.');
+          result.location = connection.name;
+          if (!step.query.trim()) throw new Error('The step has no query.');
+          const variables = { ...environment, ...scenario, ...saved, ...data };
+          const query = fillQueryVariables(step.query, variables, connection.type);
+          const output = await deps.query(step.connectionId, query, signal);
+          const response = queryResponse(output);
+          result.status = output.rowCount;
+          result.totalMs = output.durationMs;
+          result.query = keptQuery(connection.name, query, output);
+          result.tests = runTests(step.tests, response, (value) => resolveVariables(value, variables), QUERY_SOURCE_LABELS);
+          result.extracts = extractValues(step.extracts, response);
+          for (const extract of result.extracts) if (extract.value !== null) saved[extract.variable] = extract.value;
+        } catch (error) {
+          if (signal.aborted) {
+            summary.stopped = true;
+            break run;
+          }
+          result.error = error instanceof Error ? error.message : String(error);
+        }
+        if (record(result)) break run;
         continue;
       }
 
@@ -370,15 +456,7 @@ export async function runScenario(definition: ScenarioDefinition, signal: AbortS
         }
         result.error = error instanceof Error ? error.message : String(error);
       }
-      summary.steps += 1;
-      summary.checks += result.tests.length;
-      summary.failedChecks += result.tests.filter((test) => !test.passed).length;
-      if (failedResult(result)) summary.failedSteps += 1;
-      deps.onResult(result);
-      if (definition.stopOnFailure && failedResult(result)) {
-        summary.stopped = true;
-        break run;
-      }
+      if (record(result)) break run;
     }
   }
   summary.totalMs = Date.now() - started;

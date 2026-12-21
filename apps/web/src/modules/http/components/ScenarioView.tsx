@@ -8,6 +8,7 @@ import {
   AlertTriangle,
   Check,
   Copy,
+  Database,
   ExternalLink,
   GripVertical,
   ListChecks,
@@ -24,10 +25,23 @@ import {
 import { confirmDialog } from '../../../core/lib/dialogs';
 import { formatShortcut } from '../../../core/lib/menu';
 import { shortcutFromEvent } from '../../../core/lib/shortcuts';
+import type { DatabaseConnections } from '../hooks/useDatabaseConnections';
 import type { Environments } from '../hooks/useEnvironments';
 import { formatDuration, newId } from '../lib/request';
-import { delayStep, iterationCount, MAX_DELAY_MS, MAX_ITERATIONS, requestStep, type RequestStep, type ScenarioDefinition, type ScenarioStep } from '../lib/scenario';
+import {
+  delayStep,
+  iterationCount,
+  MAX_DELAY_MS,
+  MAX_ITERATIONS,
+  queryStep,
+  requestStep,
+  type QueryStep,
+  type RequestStep,
+  type ScenarioDefinition,
+  type ScenarioStep,
+} from '../lib/scenario';
 import type { ScenarioSection, ScenarioTab } from '../tabs';
+import { queryTitle } from '../lib/scenario-query';
 import KeyValueEditor from './KeyValueEditor';
 import { METHOD_COLORS, methodShort } from './methodStyle';
 import RequestPickerDialog from './RequestPickerDialog';
@@ -52,6 +66,7 @@ interface ScenarioViewProps {
   tree: HttpCollectionsTree | null;
   /** The saved request of a step (null: deleted). */
   requestInfo: (nodeId: string) => StepRequestInfo | null;
+  connections: DatabaseConnections;
   environments: Environments;
   dirty: boolean;
   saveShortcut: string | undefined;
@@ -73,6 +88,7 @@ export default function ScenarioView({
   tab,
   tree,
   requestInfo,
+  connections,
   environments,
   dirty,
   saveShortcut,
@@ -94,7 +110,8 @@ export default function ScenarioView({
   const update = (patch: Partial<ScenarioDefinition>) => onChange({ definition: { ...definition, ...patch } });
   const setSteps = (steps: ScenarioStep[]) => update({ steps });
   const selected = definition.steps.find((step) => step.id === tab.selectedStepId) ?? null;
-  const requestSteps = definition.steps.filter((step) => step.enabled && step.kind === 'request').length;
+  const requestSteps = definition.steps.filter((step) => step.enabled && step.kind !== 'delay').length;
+  const connectionName = (id: string) => connections.list?.find((connection) => connection.id === id)?.name ?? null;
   const planned = requestSteps * iterationCount(definition);
 
   // Results of the run shown, by step: the last one wins (for the list markers).
@@ -226,11 +243,17 @@ export default function ScenarioView({
                   steps={definition.steps}
                   selectedId={tab.selectedStepId}
                   requestInfo={requestInfo}
+                  connectionName={connectionName}
                   lastResult={(id) => lastResult.get(id) ?? null}
                   onSelect={(selectedStepId) => onChange({ selectedStepId })}
                   onChange={setSteps}
                   onAddRequests={() => setPicker({ replace: null })}
                   onAddDelay={() => addSteps([delayStep()])}
+                  onAddQuery={() => {
+                    // The connection of the last query step, else the first one.
+                    const last = [...definition.steps].reverse().find((step): step is QueryStep => step.kind === 'query');
+                    addSteps([queryStep(last?.connectionId ?? connections.list?.[0]?.id ?? '')]);
+                  }}
                   onRemove={(step) => {
                     const index = definition.steps.indexOf(step);
                     const steps = definition.steps.filter((item) => item.id !== step.id);
@@ -241,7 +264,7 @@ export default function ScenarioView({
                   }}
                   onDuplicate={(step) => {
                     const copy: ScenarioStep =
-                      step.kind === 'request'
+                      step.kind !== 'delay'
                         ? { ...structuredClone(step), id: newId(), tests: step.tests.map((row) => ({ ...row, id: newId() })), extracts: step.extracts.map((row) => ({ ...row, id: newId() })) }
                         : { ...step, id: newId() };
                     const steps = [...definition.steps];
@@ -254,6 +277,7 @@ export default function ScenarioView({
                     <StepDetail
                       step={selected}
                       info={selected.kind === 'request' ? requestInfo(selected.nodeId) : null}
+                      connections={connections}
                       onChange={(step) => setSteps(definition.steps.map((item) => (item.id === step.id ? step : item)))}
                       onOpenRequest={onOpenRequest}
                       onReplace={() => setPicker({ replace: selected.id })}
@@ -415,11 +439,13 @@ interface StepListProps {
   steps: ScenarioStep[];
   selectedId: string | null;
   requestInfo: (nodeId: string) => StepRequestInfo | null;
+  connectionName: (id: string) => string | null;
   lastResult: (stepId: string) => { status: number | null; error: string | null; tests: Array<{ passed: boolean }> } | null;
   onSelect: (id: string) => void;
   onChange: (steps: ScenarioStep[]) => void;
   onAddRequests: () => void;
   onAddDelay: () => void;
+  onAddQuery: () => void;
   onRemove: (step: ScenarioStep) => void;
   onDuplicate: (step: ScenarioStep) => void;
 }
@@ -431,7 +457,20 @@ const move = <T,>(items: T[], from: number, to: number) => {
   return next;
 };
 
-function StepList({ steps, selectedId, requestInfo, lastResult, onSelect, onChange, onAddRequests, onAddDelay, onRemove, onDuplicate }: StepListProps) {
+function StepList({
+  steps,
+  selectedId,
+  requestInfo,
+  connectionName,
+  lastResult,
+  onSelect,
+  onChange,
+  onAddRequests,
+  onAddDelay,
+  onAddQuery,
+  onRemove,
+  onDuplicate,
+}: StepListProps) {
   const [dragging, setDragging] = useState<number | null>(null);
   /** Index the dragged step would be dropped before (steps.length: at the end). */
   const [dropAt, setDropAt] = useState<number | null>(null);
@@ -480,7 +519,7 @@ function StepList({ steps, selectedId, requestInfo, lastResult, onSelect, onChan
       <ol className="min-h-0 flex-1 overflow-auto py-1" aria-label="Steps" onDragLeave={(event) => !event.currentTarget.contains(event.relatedTarget as Node) && setDropAt(null)}>
         {steps.length === 0 && (
           <li className="px-4 py-8 text-center text-xs leading-relaxed text-(--c-626b7a)">
-            Add the saved requests this scenario sends, in order.
+            Add the saved requests this scenario sends, in order, and database queries that check what they changed.
             <br />
             Each step can add its own checks and pass values to the next ones.
           </li>
@@ -490,7 +529,9 @@ function StepList({ steps, selectedId, requestInfo, lastResult, onSelect, onChan
           const result = lastResult(step.id);
           const failed = result ? result.error !== null || result.tests.some((test) => !test.passed) : false;
           const active = step.id === selectedId;
-          const checks = step.kind === 'request' ? step.tests.filter((row) => row.enabled).length + (step.requestChecks ? (info?.checks ?? 0) : 0) : 0;
+          const checks =
+            step.kind === 'delay' ? 0 : step.tests.filter((row) => row.enabled).length + (step.kind === 'request' && step.requestChecks ? (info?.checks ?? 0) : 0);
+          const connection = step.kind === 'query' && step.connectionId ? connectionName(step.connectionId) : null;
           return (
             <li
               key={step.id}
@@ -534,6 +575,21 @@ function StepList({ steps, selectedId, requestInfo, lastResult, onSelect, onChan
                   <Timer size={13} className="w-9 shrink-0 text-(--c-737d8d)" />
                   <span className="min-w-0 flex-1 truncate text-(--c-aab1bd)">Wait {formatDuration(step.ms)}</span>
                 </>
+              ) : step.kind === 'query' ? (
+                <>
+                  <Database size={13} className="w-9 shrink-0 text-cyan-400" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-(--c-d5d8df)">{step.label || queryTitle(step.query) || 'Database query'}</span>
+                    <span className={`block truncate text-[10.5px] ${connection ? 'text-(--c-626b7a)' : 'text-amber-300/80'}`}>
+                      {connection ?? (step.connectionId ? 'Deleted connection' : 'Choose a connection')}
+                    </span>
+                  </span>
+                  {checks > 0 && (
+                    <span className="shrink-0 rounded bg-(--c-252a33) px-1 font-mono text-[10px] text-(--c-858d9b)" title={`${checks} checks`}>
+                      {checks}
+                    </span>
+                  )}
+                </>
               ) : (
                 <>
                   <span className={`w-9 shrink-0 font-mono text-[10px] font-bold ${info ? METHOD_COLORS[info.method] : 'text-red-400'}`}>
@@ -552,7 +608,7 @@ function StepList({ steps, selectedId, requestInfo, lastResult, onSelect, onChan
                   )}
                 </>
               )}
-              {result && step.kind === 'request' && (
+              {result && step.kind !== 'delay' && (
                 <span title={failed ? 'Failed in the run shown' : 'Passed in the run shown'} className="shrink-0">
                   {failed ? <X size={12} className="text-red-400" /> : <Check size={12} className="text-emerald-400" />}
                 </span>
@@ -604,20 +660,34 @@ function StepList({ steps, selectedId, requestInfo, lastResult, onSelect, onChan
           <Timer size={12} />
           Add delay
         </button>
+        <button
+          type="button"
+          onClick={onAddQuery}
+          title="A query on a database connection, checked like a response"
+          className="flex items-center gap-1.5 rounded px-2 py-1 text-xs text-(--c-858d9b) hover:bg-(--c-252a34) hover:text-white"
+        >
+          <Database size={12} />
+          Add query
+        </button>
       </div>
     </div>
   );
 }
 
+const inputClass =
+  'h-8 w-full rounded-md border border-(--c-343a46) bg-(--c-171b24) px-2.5 text-xs text-(--c-e5e7eb) outline-none placeholder:text-(--c-4b5563) focus:border-blue-500';
+
 interface StepDetailProps {
   step: ScenarioStep;
   info: StepRequestInfo | null;
+  connections: DatabaseConnections;
   onChange: (step: ScenarioStep) => void;
   onOpenRequest: (nodeId: string) => void;
   onReplace: () => void;
 }
 
-function StepDetail({ step, info, onChange, onOpenRequest, onReplace }: StepDetailProps) {
+function StepDetail({ step, info, connections, onChange, onOpenRequest, onReplace }: StepDetailProps) {
+  if (step.kind === 'query') return <QueryStepDetail step={step} connections={connections} onChange={onChange} />;
   if (step.kind === 'delay') {
     return (
       <div className="max-w-[360px] p-4">
@@ -698,6 +768,81 @@ function StepDetail({ step, info, onChange, onOpenRequest, onReplace }: StepDeta
         onExtracts={(extracts) => onChange({ ...request, extracts })}
         inCollection={false}
         scenarioStep
+      />
+    </div>
+  );
+}
+
+function QueryStepDetail({ step, connections, onChange }: { step: QueryStep; connections: DatabaseConnections; onChange: (step: QueryStep) => void }) {
+  const list = connections.list ?? [];
+  const known = list.some((connection) => connection.id === step.connectionId);
+  return (
+    <div>
+      <div className="grid gap-3 px-4 pt-3">
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className={labelClass} htmlFor={`connection-${step.id}`}>
+              Connection
+            </label>
+            <select
+              id={`connection-${step.id}`}
+              value={step.connectionId}
+              onFocus={() => void connections.reload()}
+              onChange={(event) => onChange({ ...step, connectionId: event.target.value })}
+              className={`${inputClass} cursor-pointer [&>option]:bg-(--c-171b24)`}
+            >
+              {!step.connectionId && <option value="">Choose a connection…</option>}
+              {step.connectionId && !known && <option value={step.connectionId}>{connections.list ? 'Deleted connection' : 'Loading…'}</option>}
+              {list.map((connection) => (
+                <option key={connection.id} value={connection.id}>
+                  {connection.name} · {connection.type}
+                </option>
+              ))}
+            </select>
+            {connections.list && list.length === 0 && (
+              <p className="mt-1 text-[11px] text-(--c-626b7a)">No database connections yet: add one in the Database Explorer.</p>
+            )}
+          </div>
+          <div>
+            <label className={labelClass} htmlFor={`label-${step.id}`}>
+              Step name
+            </label>
+            <input
+              id={`label-${step.id}`}
+              value={step.label}
+              placeholder={queryTitle(step.query) || 'Database query'}
+              onChange={(event) => onChange({ ...step, label: event.target.value })}
+              className={inputClass}
+            />
+          </div>
+        </div>
+        <div>
+          <label className={labelClass} htmlFor={`query-${step.id}`}>
+            Query
+          </label>
+          <textarea
+            id={`query-${step.id}`}
+            value={step.query}
+            rows={6}
+            spellCheck={false}
+            placeholder={'SELECT id, status FROM orders WHERE user_id = {{userId}}'}
+            onChange={(event) => onChange({ ...step, query: event.target.value })}
+            className="w-full resize-y rounded-md border border-(--c-343a46) bg-(--c-171b24) px-2.5 py-2 font-mono text-xs leading-relaxed text-(--c-e5e7eb) outline-none placeholder:text-(--c-4b5563) focus:border-blue-500"
+          />
+          <p className="mt-1 text-[11px] leading-relaxed text-(--c-626b7a)">
+            <span className="font-mono">{'{{variables}}'}</span> are written in as values: numbers as they are, text quoted and escaped (inside{' '}
+            <span className="font-mono">{"'…'"}</span> as escaped text), so a value cannot change the query. Changes are committed. Up to 1000 rows are read.
+          </p>
+        </div>
+      </div>
+      <TestsEditor
+        tests={step.tests}
+        extracts={step.extracts}
+        onTests={(tests) => onChange({ ...step, tests })}
+        onExtracts={(extracts) => onChange({ ...step, extracts })}
+        inCollection={false}
+        scenarioStep
+        query
       />
     </div>
   );

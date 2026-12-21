@@ -2,6 +2,7 @@ import { Plus, Trash2 } from '../../../core/icons';
 import {
   extractRow,
   OPERATOR_LABELS,
+  QUERY_SOURCE_LABELS,
   SOURCE_LABELS,
   testRow,
   UNARY_OPERATORS,
@@ -21,6 +22,8 @@ interface TestsEditorProps {
   inCollection: boolean;
   /** A scenario step: values are kept for the run only, so there is no scope to choose. */
   scenarioStep?: boolean;
+  /** A database step: values are read from the query's result (row count, paths into the rows). */
+  query?: boolean;
 }
 
 const cellClass =
@@ -30,7 +33,13 @@ const selectClass =
 const headClass = 'px-2 py-1.5 font-semibold';
 const addClass = 'flex items-center gap-1.5 rounded px-2 py-1 text-xs text-(--c-858d9b) hover:bg-(--c-252a34) hover:text-white';
 
-const pathPlaceholder = (source: ValueSource) => (source === 'header' ? 'Content-Type' : source === 'json' ? 'data.items[0].id' : '');
+const pathPlaceholder = (source: ValueSource, query: boolean) =>
+  source === 'header' ? 'Content-Type' : source === 'json' ? (query ? '[0].email' : 'data.items[0].id') : '';
+
+const CHECK_SOURCES: ValueSource[] = ['status', 'time', 'header', 'json', 'body'];
+const QUERY_CHECK_SOURCES: ValueSource[] = ['status', 'json', 'body', 'time'];
+const SAVE_SOURCES = ['json', 'header', 'body', 'status'] as const;
+const QUERY_SAVE_SOURCES = ['json', 'body', 'status'] as const;
 
 function RemoveButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
@@ -47,7 +56,9 @@ function RemoveButton({ label, onClick }: { label: string; onClick: () => void }
 }
 
 /** Checks run on every response, and values saved into variables from it. */
-export default function TestsEditor({ tests, extracts, onTests, onExtracts, inCollection, scenarioStep = false }: TestsEditorProps) {
+export default function TestsEditor({ tests, extracts, onTests, onExtracts, inCollection, scenarioStep = false, query = false }: TestsEditorProps) {
+  const labels = query ? QUERY_SOURCE_LABELS : SOURCE_LABELS;
+  const pathHead = query ? 'Path in the rows' : 'Header or path';
   const updateTest = (id: string, patch: Partial<TestRow>) => onTests(tests.map((row) => (row.id === id ? { ...row, ...patch } : row)));
   const updateExtract = (id: string, patch: Partial<ExtractRow>) =>
     onExtracts(extracts.map((row) => (row.id === id ? { ...row, ...patch } : row)));
@@ -57,9 +68,11 @@ export default function TestsEditor({ tests, extracts, onTests, onExtracts, inCo
       <section>
         <h3 className="mb-1 px-1 text-xs font-semibold text-(--c-c4c9d2)">Checks</h3>
         <p className="mb-2 px-1 text-[11px] text-(--c-626b7a)">
-          {scenarioStep
-            ? "Run on this step's response, besides the request's own checks. Expected values may use "
-            : 'Run on every response; the results are under Tests in the response. Expected values may use '}
+          {query
+            ? 'Run on the result: the row count (rows affected for changes), or a value by path, such as [0].email for the email column of the first row. Expected values may use '
+            : scenarioStep
+              ? "Run on this step's response, besides the request's own checks. Expected values may use "
+              : 'Run on every response; the results are under Tests in the response. Expected values may use '}
           <span className="font-mono">{'{{variables}}'}</span>.
         </p>
         {tests.length > 0 && (
@@ -68,7 +81,7 @@ export default function TestsEditor({ tests, extracts, onTests, onExtracts, inCo
               <tr className="text-left text-[10.5px] uppercase tracking-wide text-(--c-626b7a)">
                 <th className="w-8" />
                 <th className={`${headClass} w-[110px]`}>Value</th>
-                <th className={headClass}>Header or path</th>
+                <th className={headClass}>{pathHead}</th>
                 <th className={`${headClass} w-[150px]`}>Check</th>
                 <th className={headClass}>Expected</th>
                 <th className="w-8" />
@@ -93,9 +106,9 @@ export default function TestsEditor({ tests, extracts, onTests, onExtracts, inCo
                       onChange={(event) => updateTest(row.id, { source: event.target.value as ValueSource })}
                       className={selectClass}
                     >
-                      {(Object.keys(SOURCE_LABELS) as ValueSource[]).map((source) => (
+                      {(query ? QUERY_CHECK_SOURCES : CHECK_SOURCES).map((source) => (
                         <option key={source} value={source}>
-                          {SOURCE_LABELS[source]}
+                          {labels[source]}
                         </option>
                       ))}
                     </select>
@@ -105,7 +118,7 @@ export default function TestsEditor({ tests, extracts, onTests, onExtracts, inCo
                       aria-label="Header name or JSON path"
                       value={usesPath(row.source) ? row.path : ''}
                       disabled={!usesPath(row.source)}
-                      placeholder={pathPlaceholder(row.source)}
+                      placeholder={pathPlaceholder(row.source, query)}
                       onChange={(event) => updateTest(row.id, { path: event.target.value })}
                       className={cellClass}
                     />
@@ -143,11 +156,24 @@ export default function TestsEditor({ tests, extracts, onTests, onExtracts, inCo
           </table>
         )}
         <div className="mt-1 flex flex-wrap gap-1">
-          <button type="button" className={addClass} onClick={() => onTests([...tests, testRow()])}>
+          <button
+            type="button"
+            className={addClass}
+            onClick={() => onTests([...tests, query ? testRow({ source: 'status', operator: 'equals', expected: '1' }) : testRow()])}
+          >
             <Plus size={12} />
             Add check
           </button>
-          {tests.length === 0 && (
+          {tests.length === 0 && query && (
+            <button
+              type="button"
+              className={addClass}
+              onClick={() => onTests([testRow({ source: 'status', operator: 'greaterThan', expected: '0' })])}
+            >
+              Returns at least one row
+            </button>
+          )}
+          {tests.length === 0 && !query && (
             <>
               <button
                 type="button"
@@ -175,7 +201,7 @@ export default function TestsEditor({ tests, extracts, onTests, onExtracts, inCo
                 <th className="w-8" />
                 <th className={headClass}>Variable</th>
                 <th className={`${headClass} w-[110px]`}>From</th>
-                <th className={headClass}>Header or path</th>
+                <th className={headClass}>{pathHead}</th>
                 {!scenarioStep && <th className={`${headClass} w-[130px]`}>Into</th>}
                 <th className="w-8" />
               </tr>
@@ -208,9 +234,9 @@ export default function TestsEditor({ tests, extracts, onTests, onExtracts, inCo
                       onChange={(event) => updateExtract(row.id, { source: event.target.value as ExtractRow['source'] })}
                       className={selectClass}
                     >
-                      {(['json', 'header', 'body', 'status'] as const).map((source) => (
+                      {(query ? QUERY_SAVE_SOURCES : SAVE_SOURCES).map((source) => (
                         <option key={source} value={source}>
-                          {SOURCE_LABELS[source]}
+                          {labels[source]}
                         </option>
                       ))}
                     </select>
@@ -220,7 +246,7 @@ export default function TestsEditor({ tests, extracts, onTests, onExtracts, inCo
                       aria-label="Header name or JSON path to save"
                       value={usesPath(row.source) ? row.path : ''}
                       disabled={!usesPath(row.source)}
-                      placeholder={pathPlaceholder(row.source)}
+                      placeholder={pathPlaceholder(row.source, query)}
                       onChange={(event) => updateExtract(row.id, { path: event.target.value })}
                       className={cellClass}
                     />

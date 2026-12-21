@@ -8,6 +8,7 @@ import {
   definitionJson,
   delayStep,
   locationOf,
+  queryStep,
   requestStep,
   RESULT_BODY_LIMIT,
   runScenario,
@@ -249,5 +250,60 @@ describe('data file precedence', () => {
       sent.filter((request) => request.url.includes('/users/')).map((request) => request.url),
       ['http://one/users/5/orders', 'http://one/users/6/orders'],
     );
+  });
+});
+
+describe('database steps', () => {
+  it('runs the query with run variables, checks the rows and passes values on', async () => {
+    const queries: string[] = [];
+    const results: ScenarioStepResult[] = [];
+    const sent: HttpSendRequest[] = [];
+    const definition = createDefinition(
+      definitionJson({
+        ...createDefinition(),
+        variables: [{ id: 'v', name: 'email', value: 'ada@x.com', enabled: true }],
+        steps: [
+          queryStep('db', {
+            query: 'SELECT id FROM users WHERE email = {{email}}',
+            tests: [testRow({ source: 'status', operator: 'equals', expected: '1' }), testRow({ source: 'json', path: '[0].id', operator: 'equals', expected: '8' })],
+            extracts: [extractRow({ variable: 'userId', path: '[0].id' })],
+          }),
+          requestStep('orders', { requestChecks: false }),
+          queryStep('gone', { query: 'SELECT 1' }),
+        ],
+      }),
+    );
+    const summary = await runScenario(definition, new AbortController().signal, {
+      resolve: (id) => {
+        const found = nodes.get(id)!;
+        return { node: found, request: createRequest(found.request), folder: '', collectionId: found.collectionId, location: '' };
+      },
+      collectionVariables: () => ({ base: 'http://one' }),
+      environmentVariables: {},
+      prepare: (item, variables) => toSendRequest(item.request, variables),
+      send: async (request) => {
+        sent.push(request);
+        return answer(200, []);
+      },
+      connection: (id) => (id === 'db' ? { name: 'Shop DB', type: 'postgresql' } : null),
+      query: async (_id, query) => {
+        queries.push(query);
+        return { columns: ['id'], rows: [{ id: 7 }], rowCount: 1, durationMs: 4, truncated: false, statementCount: 1 };
+      },
+      onResult: (result) => results.push(result),
+    });
+    assert.deepEqual(queries, ["SELECT id FROM users WHERE email = 'ada@x.com'"]);
+    assert.deepEqual(
+      results[0].tests.map((test) => [test.label, test.passed]),
+      [
+        ['row count equals 1', true],
+        ['[0].id equals 8', false],
+      ],
+    );
+    assert.equal(results[0].query?.connectionName, 'Shop DB');
+    assert.equal(sent[0].url, 'http://one/users/7/orders');
+    assert.match(results[2].error ?? '', /connection of this step was deleted/);
+    assert.equal(summary.steps, 3);
+    assert.equal(summary.failedSteps, 2);
   });
 });

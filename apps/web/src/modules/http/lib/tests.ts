@@ -72,6 +72,15 @@ export const SOURCE_LABELS: Record<ValueSource, string> = {
   body: 'Body text',
 };
 
+/** Labels when the checks read a database query's result (see scenario-query.ts). */
+export const QUERY_SOURCE_LABELS: Record<ValueSource, string> = {
+  status: 'Row count',
+  time: 'Time (ms)',
+  header: 'Header',
+  json: 'Rows (path)',
+  body: 'Result text',
+};
+
 export const OPERATOR_LABELS: Record<TestOperator, string> = {
   equals: 'equals',
   notEquals: 'does not equal',
@@ -268,22 +277,31 @@ function contains(actual: unknown, expected: string): boolean {
 const number = (value: unknown) => (typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? Number(value) : NaN);
 
 /** "status equals 200", "header Content-Type contains json". */
-export function describeTest(row: TestRow): string {
+export function describeTest(row: TestRow, labels: Record<ValueSource, string> = SOURCE_LABELS): string {
   const subject =
-    row.source === 'header' ? `header ${row.path.trim() || '?'}` : row.source === 'json' ? row.path.trim() || 'JSON body' : SOURCE_LABELS[row.source].toLowerCase();
+    row.source === 'header'
+      ? `header ${row.path.trim() || '?'}`
+      : row.source === 'json'
+        ? row.path.trim() || (labels === SOURCE_LABELS ? 'JSON body' : 'rows')
+        : labels[row.source].toLowerCase();
   return UNARY_OPERATORS.includes(row.operator)
     ? `${subject} ${OPERATOR_LABELS[row.operator]}`
     : `${subject} ${OPERATOR_LABELS[row.operator]} ${row.expected}`;
 }
 
 /** Runs the enabled checks; `resolve` fills {{variables}} in the expected values. */
-export function runTests(rows: TestRow[], response: HttpSendResponse, resolve: (text: string) => string = (value) => value): TestResult[] {
+export function runTests(
+  rows: TestRow[],
+  response: HttpSendResponse,
+  resolve: (text: string) => string = (value) => value,
+  labels: Record<ValueSource, string> = SOURCE_LABELS,
+): TestResult[] {
   const reader = new ResponseReader(response);
   return rows
     .filter((row) => row.enabled)
     .map((source) => {
       const row = { ...source, expected: resolve(source.expected), path: resolve(source.path) };
-      const label = describeTest(row);
+      const label = describeTest(row, labels);
       let read: { found: boolean; value: unknown };
       try {
         read = reader.read(row.source, row.path);
