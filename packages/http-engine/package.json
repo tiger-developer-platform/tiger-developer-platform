@@ -1,6 +1,6 @@
 {
   "name": "@tiger-developer-platform/http-engine",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "private": true,
   "description": "HTTP requests, checks, scripts and test scenarios as plain TypeScript, shared by the web UI and the local service.",
   "type": "module",
