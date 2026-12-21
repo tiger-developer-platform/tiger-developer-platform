@@ -1,6 +1,7 @@
 import type { DatabaseType, HttpCollectionNode, HttpHeader, HttpMethod, HttpSendRequest, HttpSendResponse, QueryResult } from '@tiger-developer-platform/contracts';
 
 import { createData, type ScenarioData } from './scenario-data.ts';
+import { conditionHolds, createCondition, createRetry, DEFAULT_RETRY, describeCondition, type StepCondition, type StepRetry } from './scenario-flow.ts';
 import { fillQueryVariables, keptQuery, queryResponse, queryTitle, type ResultQuery } from './scenario-query.ts';
 import { newId, resolveVariables, type HttpRequestDraft, type KeyValue, type Variables } from './request.ts';
 import type { RunItem } from './runner.ts';
@@ -29,6 +30,10 @@ export interface RequestStep {
   requestChecks: boolean;
   tests: TestRow[];
   extracts: ExtractRow[];
+  /** Runs the step only when this holds (null: always). */
+  condition: StepCondition | null;
+  /** Tries again while the step fails. */
+  retry: StepRetry;
 }
 
 export interface DelayStep {
@@ -50,6 +55,8 @@ export interface QueryStep {
   query: string;
   tests: TestRow[];
   extracts: ExtractRow[];
+  condition: StepCondition | null;
+  retry: StepRetry;
 }
 
 export type ScenarioStep = RequestStep | DelayStep | QueryStep;
@@ -88,6 +95,8 @@ export const requestStep = (nodeId: string, partial: Partial<RequestStep> = {}):
   requestChecks: true,
   tests: [],
   extracts: [],
+  condition: null,
+  retry: { ...DEFAULT_RETRY },
   ...partial,
 });
 
@@ -102,6 +111,8 @@ export const queryStep = (connectionId = '', partial: Partial<QueryStep> = {}): 
   query: '',
   tests: [],
   extracts: [],
+  condition: null,
+  retry: { ...DEFAULT_RETRY },
   ...partial,
 });
 
@@ -120,6 +131,8 @@ function createStep(value: unknown): ScenarioStep | null {
       query: text(value.query),
       tests: createTests(value.tests),
       extracts: createExtracts(value.extracts),
+      condition: createCondition(value.condition),
+      retry: createRetry(value.retry, MAX_DELAY_MS),
     };
   }
   if (value.kind !== 'request' || !text(value.nodeId)) return null;
@@ -132,6 +145,8 @@ function createStep(value: unknown): ScenarioStep | null {
     requestChecks: value.requestChecks !== false,
     tests: createTests(value.tests),
     extracts: createExtracts(value.extracts),
+    condition: createCondition(value.condition),
+    retry: createRetry(value.retry, MAX_DELAY_MS),
   };
 }
 
@@ -204,6 +219,10 @@ export interface ScenarioStepResult {
   response: ResultResponse | null;
   /** The query of a database step and its result. */
   query?: ResultQuery | null;
+  /** The step did not run: its condition, as "{{userId}} is set". */
+  skipped?: string | null;
+  /** Tries made (more than 1 when the step was retried). */
+  attempts?: number;
 }
 
 export interface ScenarioSummary {
@@ -329,6 +348,68 @@ export async function runScenario(definition: ScenarioDefinition, signal: AbortS
     return true;
   };
 
+  /** One try of a database step: fills `result`, returns the values to save; throws on errors. */
+  const tryQuery = async (step: QueryStep, result: ScenarioStepResult, data: Variables) => {
+    const connection = step.connectionId ? (deps.connection?.(step.connectionId) ?? null) : null;
+    if (!step.connectionId) throw new Error('Choose a database connection for this step.');
+    if (!connection || !deps.query) throw new Error('The database connection of this step was deleted.');
+    result.location = connection.name;
+    if (!step.query.trim()) throw new Error('The step has no query.');
+    const variables = { ...environment, ...scenario, ...saved, ...data };
+    const query = fillQueryVariables(step.query, variables, connection.type);
+    const output = await deps.query(step.connectionId, query, signal);
+    const response = queryResponse(output);
+    result.status = output.rowCount;
+    result.totalMs = output.durationMs;
+    result.query = keptQuery(connection.name, query, output);
+    result.tests = runTests(step.tests, response, (value) => resolveVariables(value, variables), QUERY_SOURCE_LABELS);
+    result.extracts = extractValues(step.extracts, response);
+  };
+
+  /** One try of a request step: fills `result`; throws on errors. */
+  const tryRequest = async (step: RequestStep, resolved: ResolvedRequest, result: ScenarioStepResult, iteration: number, row: Variables | null) => {
+    const data = row ?? {};
+    const collection = collectionLayer(resolved.collectionId);
+    let request: HttpRequestDraft = resolved.request;
+    let locals: Variables = {};
+    const scripted = deps.preRequest
+      ? await deps.preRequest(
+          resolved,
+          // Scripts read the scenario and run values as environment values.
+          { collection: { ...collection }, environment: { ...environment, ...scenario, ...saved, ...data } },
+          iteration,
+          signal,
+          row,
+        )
+      : null;
+    if (scripted) {
+      result.logs = scripted.logs;
+      set(collection, scripted.changes.collection);
+      set(saved, scripted.changes.environment);
+      if (signal.aborted) throw new Error('Cancelled.');
+      if (scripted.error) throw new Error(`Pre-request script failed: ${scripted.error}`);
+      request = applyScriptRequest(resolved.request, scripted.state.request);
+      locals = scripted.state.locals;
+      result.method = request.method;
+    }
+    if (!request.url.trim()) throw new Error('The request has no URL.');
+    const variables = { ...collection, ...environment, ...scenario, ...saved, ...data, ...locals };
+    result.url = resolveVariables(request.url, variables);
+    const response = await deps.send(await deps.prepare({ ...resolved, request }, variables), signal);
+    result.status = response.status;
+    result.totalMs = response.totalMs;
+    result.response = keptResponse(response);
+    const tests = [...(step.requestChecks ? request.tests : []), ...step.tests];
+    const extracts = [...(step.requestChecks ? request.extracts : []), ...step.extracts];
+    result.tests = runTests(tests, response, (value) => resolveVariables(value, variables));
+    result.extracts = extractValues(extracts, response);
+  };
+
+  /** Clears what a try wrote, before the next one. */
+  const resetTry = (result: ScenarioStepResult) => {
+    Object.assign(result, { url: null, status: null, totalMs: null, error: null, tests: [], extracts: [], logs: [], response: null, query: null });
+  };
+
   const steps = definition.steps.map((step, index) => ({ step, position: index + 1 })).filter(({ step }) => step.enabled);
   let sentAny = false;
 
@@ -373,24 +454,43 @@ export async function runScenario(definition: ScenarioDefinition, signal: AbortS
         continue;
       }
 
+      const resolved = step.kind === 'request' ? deps.resolve(step.nodeId) : null;
       if (step.kind === 'query') {
+        result.name = step.label || queryTitle(step.query) || 'Database query';
+      } else if (resolved) {
+        result.name = step.label || resolved.node.name;
+        result.location = resolved.location;
+        result.method = resolved.request.method;
+      }
+
+      // The condition reads the run's values (the request's collection layer included).
+      const conditionVariables = { ...(resolved ? collectionLayer(resolved.collectionId) : {}), ...environment, ...scenario, ...saved, ...data };
+      if (!conditionHolds(step.condition, conditionVariables)) {
+        result.skipped = step.condition ? describeCondition(step.condition) : '';
+        deps.onResult(result);
+        continue;
+      }
+
+      for (let attempt = 1; attempt <= step.retry.attempts; attempt += 1) {
+        if (attempt > 1) {
+          await sleep(step.retry.intervalMs, signal);
+          resetTry(result);
+        } else if (step.kind === 'request') {
+          if (sentAny) await sleep(definition.delayMs, signal);
+          sentAny = true;
+        }
+        if (signal.aborted) {
+          summary.stopped = true;
+          break run;
+        }
+        result.attempts = attempt;
         try {
-          const connection = step.connectionId ? (deps.connection?.(step.connectionId) ?? null) : null;
-          result.name = step.label || queryTitle(step.query) || 'Database query';
-          if (!step.connectionId) throw new Error('Choose a database connection for this step.');
-          if (!connection || !deps.query) throw new Error('The database connection of this step was deleted.');
-          result.location = connection.name;
-          if (!step.query.trim()) throw new Error('The step has no query.');
-          const variables = { ...environment, ...scenario, ...saved, ...data };
-          const query = fillQueryVariables(step.query, variables, connection.type);
-          const output = await deps.query(step.connectionId, query, signal);
-          const response = queryResponse(output);
-          result.status = output.rowCount;
-          result.totalMs = output.durationMs;
-          result.query = keptQuery(connection.name, query, output);
-          result.tests = runTests(step.tests, response, (value) => resolveVariables(value, variables), QUERY_SOURCE_LABELS);
-          result.extracts = extractValues(step.extracts, response);
-          for (const extract of result.extracts) if (extract.value !== null) saved[extract.variable] = extract.value;
+          if (step.kind === 'query') {
+            await tryQuery(step, result, data);
+          } else {
+            if (!resolved) throw new Error('The request of this step was deleted.');
+            await tryRequest(step, resolved, result, iteration, row);
+          }
         } catch (error) {
           if (signal.aborted) {
             summary.stopped = true;
@@ -398,64 +498,10 @@ export async function runScenario(definition: ScenarioDefinition, signal: AbortS
           }
           result.error = error instanceof Error ? error.message : String(error);
         }
-        if (record(result)) break run;
-        continue;
+        if (!failedResult(result)) break;
       }
-
-      if (sentAny) await sleep(definition.delayMs, signal);
-      if (signal.aborted) {
-        summary.stopped = true;
-        break run;
-      }
-      sentAny = true;
-      const resolved = deps.resolve(step.nodeId);
-      try {
-        if (!resolved) throw new Error('The request of this step was deleted.');
-        result.name = step.label || resolved.node.name;
-        result.location = resolved.location;
-        result.method = resolved.request.method;
-        const collection = collectionLayer(resolved.collectionId);
-        let request: HttpRequestDraft = resolved.request;
-        let locals: Variables = {};
-        const scripted = deps.preRequest
-          ? await deps.preRequest(
-              resolved,
-              // Scripts read the scenario and run values as environment values.
-              { collection: { ...collection }, environment: { ...environment, ...scenario, ...saved, ...data } },
-              iteration,
-              signal,
-              row,
-            )
-          : null;
-        if (scripted) {
-          result.logs = scripted.logs;
-          set(collection, scripted.changes.collection);
-          set(saved, scripted.changes.environment);
-          if (signal.aborted) throw new Error('Cancelled.');
-          if (scripted.error) throw new Error(`Pre-request script failed: ${scripted.error}`);
-          request = applyScriptRequest(resolved.request, scripted.state.request);
-          locals = scripted.state.locals;
-          result.method = request.method;
-        }
-        if (!request.url.trim()) throw new Error('The request has no URL.');
-        const variables = { ...collection, ...environment, ...scenario, ...saved, ...data, ...locals };
-        result.url = resolveVariables(request.url, variables);
-        const response = await deps.send(await deps.prepare({ ...resolved, request }, variables), signal);
-        result.status = response.status;
-        result.totalMs = response.totalMs;
-        result.response = keptResponse(response);
-        const tests = [...(step.requestChecks ? request.tests : []), ...step.tests];
-        const extracts = [...(step.requestChecks ? request.extracts : []), ...step.extracts];
-        result.tests = runTests(tests, response, (value) => resolveVariables(value, variables));
-        result.extracts = extractValues(extracts, response);
-        for (const extract of result.extracts) if (extract.value !== null) saved[extract.variable] = extract.value;
-      } catch (error) {
-        if (signal.aborted) {
-          summary.stopped = true;
-          break run;
-        }
-        result.error = error instanceof Error ? error.message : String(error);
-      }
+      // Values are saved from the last try only.
+      for (const extract of result.extracts) if (extract.value !== null) saved[extract.variable] = extract.value;
       if (record(result)) break run;
     }
   }

@@ -307,3 +307,73 @@ describe('database steps', () => {
     assert.equal(summary.failedSteps, 2);
   });
 });
+
+describe('flow control', () => {
+  const db = (answers: number[]) => {
+    const queries: string[] = [];
+    const deps = {
+      resolve: () => null,
+      collectionVariables: () => ({}),
+      environmentVariables: {},
+      prepare: () => {
+        throw new Error('unused');
+      },
+      send: async () => answer(200, []),
+      connection: () => ({ name: 'DB', type: 'sqlite' as const }),
+      query: async (_id: string, query: string) => {
+        queries.push(query);
+        const count = answers[Math.min(queries.length - 1, answers.length - 1)];
+        return { columns: ['n'], rows: Array.from({ length: count }, (_, n) => ({ n })), rowCount: count, durationMs: 1, truncated: false, statementCount: 1 };
+      },
+    };
+    return { queries, deps };
+  };
+  const waitFor = (attempts: number) =>
+    queryStep('db', {
+      query: 'SELECT 1',
+      tests: [testRow({ source: 'status', operator: 'greaterThan', expected: '0' })],
+      extracts: [extractRow({ variable: 'count', source: 'status' })],
+      retry: { attempts, intervalMs: 250 },
+    });
+
+  it('retries until the checks pass and saves values from the last try', async () => {
+    const { queries, deps } = db([0, 0, 2]);
+    const results: ScenarioStepResult[] = [];
+    const waits: number[] = [];
+    const definition = createDefinition(
+      definitionJson({
+        ...createDefinition(),
+        steps: [waitFor(5), queryStep('db', { query: 'SELECT {{count}}', condition: { variable: 'count', operator: 'equals', value: '2' } })],
+      }),
+    );
+    const summary = await runScenario(definition, new AbortController().signal, {
+      ...deps,
+      onResult: (result) => results.push(result),
+      sleep: async (ms) => {
+        waits.push(ms);
+      },
+    });
+    assert.equal(results[0].attempts, 3);
+    assert.deepEqual(waits, [250, 250]);
+    assert.equal(results[0].tests[0].passed, true);
+    assert.deepEqual(queries.slice(3), ['SELECT 2']);
+    assert.equal(summary.failedSteps, 0);
+  });
+
+  it('fails after the last try and skips steps whose condition does not hold', async () => {
+    const { queries, deps } = db([0]);
+    const results: ScenarioStepResult[] = [];
+    const definition = createDefinition(
+      definitionJson({
+        ...createDefinition(),
+        steps: [waitFor(2), queryStep('db', { query: 'SELECT 2', condition: { variable: 'missing', operator: 'isSet', value: '' } })],
+      }),
+    );
+    const summary = await runScenario(definition, new AbortController().signal, { ...deps, onResult: (result) => results.push(result), sleep: async () => {} });
+    assert.equal(results[0].attempts, 2);
+    assert.equal(queries.length, 2);
+    assert.equal(results[1].skipped, '{{missing}} is set');
+    assert.equal(summary.steps, 1);
+    assert.equal(summary.failedSteps, 1);
+  });
+});

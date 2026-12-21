@@ -41,11 +41,13 @@ import {
   type ScenarioStep,
 } from '../lib/scenario';
 import type { ScenarioSection, ScenarioTab } from '../tabs';
+import { describeCondition } from '../lib/scenario-flow';
 import { queryTitle } from '../lib/scenario-query';
 import KeyValueEditor from './KeyValueEditor';
 import { METHOD_COLORS, methodShort } from './methodStyle';
 import RequestPickerDialog from './RequestPickerDialog';
 import ScenarioDataPanel from './ScenarioDataPanel';
+import StepFlowEditor from './StepFlowEditor';
 import ScenarioResults from './ScenarioResults';
 import SubTabs from './SubTabs';
 import TestsEditor from './TestsEditor';
@@ -440,7 +442,7 @@ interface StepListProps {
   selectedId: string | null;
   requestInfo: (nodeId: string) => StepRequestInfo | null;
   connectionName: (id: string) => string | null;
-  lastResult: (stepId: string) => { status: number | null; error: string | null; tests: Array<{ passed: boolean }> } | null;
+  lastResult: (stepId: string) => { status: number | null; error: string | null; tests: Array<{ passed: boolean }>; skipped?: string | null } | null;
   onSelect: (id: string) => void;
   onChange: (steps: ScenarioStep[]) => void;
   onAddRequests: () => void;
@@ -608,9 +610,34 @@ function StepList({
                   )}
                 </>
               )}
+              {step.kind !== 'delay' && step.condition?.variable.trim() && (
+                <span
+                  className="shrink-0 rounded bg-violet-500/15 px-1 font-mono text-[10px] text-violet-300"
+                  title={`Runs only when ${describeCondition(step.condition)}`}
+                >
+                  if
+                </span>
+              )}
+              {step.kind !== 'delay' && step.retry.attempts > 1 && (
+                <span
+                  className="shrink-0 rounded bg-amber-500/15 px-1 font-mono text-[10px] text-amber-300"
+                  title={`Tried up to ${step.retry.attempts} times, ${formatDuration(step.retry.intervalMs)} apart`}
+                >
+                  ×{step.retry.attempts}
+                </span>
+              )}
               {result && step.kind !== 'delay' && (
-                <span title={failed ? 'Failed in the run shown' : 'Passed in the run shown'} className="shrink-0">
-                  {failed ? <X size={12} className="text-red-400" /> : <Check size={12} className="text-emerald-400" />}
+                <span
+                  title={typeof result.skipped === 'string' ? 'Skipped in the run shown' : failed ? 'Failed in the run shown' : 'Passed in the run shown'}
+                  className="shrink-0"
+                >
+                  {typeof result.skipped === 'string' ? (
+                    <span className="block w-3 text-center font-mono text-[11px] leading-none text-(--c-626b7a)">–</span>
+                  ) : failed ? (
+                    <X size={12} className="text-red-400" />
+                  ) : (
+                    <Check size={12} className="text-emerald-400" />
+                  )}
                 </span>
               )}
               <span className="hidden shrink-0 items-center group-hover:flex group-focus-within:flex">
@@ -769,6 +796,7 @@ function StepDetail({ step, info, connections, onChange, onOpenRequest, onReplac
         inCollection={false}
         scenarioStep
       />
+      <StepFlowEditor id={request.id} condition={request.condition} retry={request.retry} onChange={(patch) => onChange({ ...request, ...patch })} />
     </div>
   );
 }
@@ -844,6 +872,7 @@ function QueryStepDetail({ step, connections, onChange }: { step: QueryStep; con
         scenarioStep
         query
       />
+      <StepFlowEditor id={step.id} condition={step.condition} retry={step.retry} onChange={(patch) => onChange({ ...step, ...patch })} />
     </div>
   );
 }

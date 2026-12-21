@@ -227,6 +227,7 @@ export default function ScenarioResults({
     });
 
   const passedSteps = summary ? summary.steps - summary.failedSteps : 0;
+  const skippedSteps = results.filter((result) => typeof result.skipped === 'string').length;
   const outcome = !summary ? null : summary.failedSteps > 0 ? 'failed' : summary.stopped ? 'stopped' : 'passed';
 
   return (
@@ -254,6 +255,7 @@ export default function ScenarioResults({
             <span className="text-(--c-aab1bd)">
               {passedSteps}/{summary.steps} steps
             </span>
+            {skippedSteps > 0 && <span className="text-(--c-858d9b)">{skippedSteps} skipped</span>}
             {summary.checks > 0 && (
               <span className={summary.failedChecks ? 'text-red-300' : 'text-(--c-aab1bd)'}>
                 {summary.checks - summary.failedChecks}/{summary.checks} checks
@@ -286,7 +288,9 @@ export default function ScenarioResults({
         )}
         <ol>
           {results.map((result, index) => {
+            const skipped = typeof result.skipped === 'string';
             const failed = failedResult(result);
+            const expandable = result.kind !== 'delay' && !skipped;
             const open = expanded.has(result.key);
             const passedChecks = result.tests.filter((test) => test.passed).length;
             const newIteration = (iterations > 1 || Boolean(result.data)) && (index === 0 || results[index - 1].iteration !== result.iteration);
@@ -300,10 +304,10 @@ export default function ScenarioResults({
                 )}
                 <button
                   type="button"
-                  aria-expanded={result.kind !== 'delay' ? open : undefined}
+                  aria-expanded={expandable ? open : undefined}
                   onClick={() => {
                     onSelectStep(result.stepId);
-                    if (result.kind !== 'delay') toggle(result.key);
+                    if (expandable) toggle(result.key);
                   }}
                   className={`flex w-full items-center gap-2.5 border-b border-(--c-1c2029) px-3 py-1.5 text-left text-xs hover:bg-(--c-171b24) ${
                     selectedStepId === result.stepId ? 'bg-(--c-171b24)' : ''
@@ -311,6 +315,10 @@ export default function ScenarioResults({
                 >
                   {result.kind === 'delay' ? (
                     <Timer size={13} className="shrink-0 text-(--c-626b7a)" />
+                  ) : skipped ? (
+                    <span className="w-[13px] shrink-0 text-center font-mono text-xs text-(--c-626b7a)" aria-label="Skipped">
+                      –
+                    </span>
                   ) : failed ? (
                     <X size={13} className="shrink-0 text-red-400" aria-label="Failed" />
                   ) : (
@@ -324,19 +332,25 @@ export default function ScenarioResults({
                       {result.method ? methodShort(result.method) : ''}
                     </span>
                   )}
-                  <span className={`min-w-0 flex-1 truncate ${result.kind === 'delay' ? 'text-(--c-737d8d)' : 'text-(--c-d5d8df)'}`}>
+                  <span className={`min-w-0 flex-1 truncate ${result.kind === 'delay' || skipped ? 'text-(--c-737d8d)' : 'text-(--c-d5d8df)'}`}>
                     {result.name || '(deleted request)'}
                     {result.location && <span className="text-(--c-626b7a)"> · {result.location}</span>}
+                    {skipped && <span className="text-(--c-626b7a)"> · skipped{result.skipped ? ` (runs when ${result.skipped})` : ''}</span>}
                   </span>
+                  {(result.attempts ?? 1) > 1 && (
+                    <span className="shrink-0 rounded bg-amber-500/15 px-1 font-mono text-[10px] text-amber-300" title={`Passed or gave up on try ${result.attempts}`}>
+                      try {result.attempts}
+                    </span>
+                  )}
                   {result.tests.length > 0 && (
                     <span className={`shrink-0 font-mono text-[10.5px] ${passedChecks === result.tests.length ? 'text-emerald-400' : 'text-red-400'}`}>
                       {passedChecks}/{result.tests.length}
                     </span>
                   )}
-                  {result.kind === 'request' && (
+                  {result.kind === 'request' && !skipped && (
                     <span className={`w-9 shrink-0 text-right font-mono text-[11px] font-semibold ${statusColor(result.status)}`}>{result.status ?? 'ERR'}</span>
                   )}
-                  {result.kind === 'query' && (
+                  {result.kind === 'query' && !skipped && (
                     <span
                       title="Rows returned, or rows changed"
                       className={`w-9 shrink-0 text-right font-mono text-[11px] font-semibold ${result.status === null ? 'text-red-400' : 'text-cyan-300'}`}
@@ -347,13 +361,13 @@ export default function ScenarioResults({
                   <span className="w-14 shrink-0 text-right font-mono text-[11px] text-(--c-858d9b)">
                     {result.totalMs === null ? '' : formatDuration(result.totalMs)}
                   </span>
-                  {result.kind !== 'delay' ? (
+                  {expandable ? (
                     open ? <ChevronDown size={13} className="shrink-0 text-(--c-626b7a)" /> : <ChevronRight size={13} className="shrink-0 text-(--c-626b7a)" />
                   ) : (
                     <span className="w-[13px] shrink-0" />
                   )}
                 </button>
-                {open && result.kind !== 'delay' && <ResultDetails result={result} />}
+                {open && expandable && <ResultDetails result={result} />}
               </li>
             );
           })}
