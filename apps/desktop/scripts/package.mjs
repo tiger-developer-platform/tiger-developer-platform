@@ -305,7 +305,8 @@ async function main() {
     run('pnpm', ['--filter', 'web', 'build']);
 
     step('Building local service');
-    run('pnpm', ['--filter', 'local-service', 'build']);
+    // "local-service..." builds the workspace packages it uses first.
+    run('pnpm', ['--filter', 'local-service...', 'build']);
   }
 
   step(`Preparing staging directory (${path.relative(repoRoot, stagingDir)})`);

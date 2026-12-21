@@ -88,9 +88,11 @@ export class ConnectionQueryService {
           durationMs: result.durationMs,
         });
 
-      this.logger.log(
-        `Query executed successfully. Connection: ${connection.name}, Duration: ${result.durationMs}ms, Rows: ${result.rowCount}${result.truncated ? ' (truncated)' : ''}`,
-      );
+      // Queries of tools that keep their own record (scenarios, load tests) are not logged one by one.
+      if (!dto.skipHistory)
+        this.logger.log(
+          `Query executed successfully. Connection: ${connection.name}, Duration: ${result.durationMs}ms, Rows: ${result.rowCount}${result.truncated ? ' (truncated)' : ''}`,
+        );
 
       return {
         success: true,
@@ -115,9 +117,10 @@ export class ConnectionQueryService {
           durationMs: Math.round(performance.now() - startedAt),
         });
 
-      this.logger.warn(
-        `Query execution failed. Connection: ${connection.name}, Error: ${message}`,
-      );
+      if (!dto.skipHistory)
+        this.logger.warn(
+          `Query execution failed. Connection: ${connection.name}, Error: ${message}`,
+        );
 
       // SQL errors from the database are user errors: return 400, not 500.
       // Included when known so the editor can highlight the position.

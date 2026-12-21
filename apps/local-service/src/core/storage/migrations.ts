@@ -422,4 +422,30 @@ export const migrations: Migration[] = [
         ON http_scenario_runs(scenario_id, started_at);
     `,
   },
+  {
+    version: 17,
+    description: 'Load test plans and their saved runs',
+    up: `
+      CREATE TABLE IF NOT EXISTS load_plans (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        scenario_id TEXT,
+        config_json TEXT NOT NULL DEFAULT '{}',
+        position INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+
+      CREATE TABLE IF NOT EXISTS load_runs (
+        id TEXT PRIMARY KEY,
+        plan_id TEXT NOT NULL REFERENCES load_plans(id) ON DELETE CASCADE,
+        started_at TEXT NOT NULL,
+        summary_json TEXT NOT NULL,
+        detail_json TEXT NOT NULL DEFAULT '{}'
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_load_runs_plan
+        ON load_runs(plan_id, started_at);
+    `,
+  },
 ];

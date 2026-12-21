@@ -16,7 +16,7 @@ Only the composition roots know which modules exist:
 | web | `src/App.tsx` | `src/modules/index.ts` (`MODULES`) |
 | service | `src/app.module.ts` | `src/modules/index.ts` (`FEATURE_MODULES`) |
 
-Modules may import from core. They should not import from each other. Anything two modules need belongs in core.
+Modules may import from core. They should not import from each other. Anything two modules need belongs in core. The one exception is the service's `load` module, which builds on the other two: it imports `HttpFeatureModule` (exports `HttpClientService`) and `DatabaseFeatureModule` (exports the connections and drivers modules) to send requests and run queries the way they do.
 
 ## Local service (`apps/local-service/src`)
 
@@ -32,6 +32,8 @@ modules/
   database/
     database-feature.module.ts
     connections/ drivers/ jdbc-drivers/ queries/
+  load/
+    load-feature.module.ts   Load tests (/load/plans, /load/runs)
   http/
     http-feature.module.ts
     http-client.service.ts   Sends requests for the UI (POST /http/send), with undici:
@@ -123,6 +125,10 @@ Give tab kinds of new modules a namespaced name, such as `http:request`. A modul
 ## Shared packages
 
 `packages/http-engine` holds what makes up an HTTP request and a test scenario, with no UI and no I/O: the request draft and its conversion to a send request, checks and saved values, pre-request scripts (QuickJS), the collection runner, the scenario engine (with database steps, conditions and retries), scenario reports and SQL parameter literals. Everything it needs from outside (sending, queries, scripts' requests, the saved requests) is passed in. The web app imports it from its TypeScript sources through the `source` export condition (set in `vite.config.ts`, `tsconfig.app.json` and the test script); the service imports the compiled `dist`, so build the package before the service.
+
+## Load testing
+
+A load test plan (`load_plans`, migration 17) names a scenario and holds its config: the profile (constant users for a time, or ramping stages), think time and thresholds. To run it the UI posts the plan's config with a bundle (`LoadBundle`): the scenario definition, its saved requests with what they inherit (auth and its OAuth token owner, pre-request scripts) and the collection and environment variables. The service runs it in-process with the engine's `LoadRunner` (`packages/http-engine/src/load-runner.ts`), one run at a time: each virtual user runs the scenario again and again, one iteration at a time with fresh run values and the next data row; requests go through `HttpClientService` (its agents, certificates, proxy and OAuth tokens) and database steps through `ConnectionQueryService` (without history). `LoadMetrics` keeps response times in log-scale buckets (about 2% precision, fixed memory), per step, overall and per second. A request counts as failed on an error, a failed check, or a 4xx/5xx status when the step does not check the status itself. Thresholds with "abort" stop the run as soon as they fail. `GET /load/runs/:id?after=<second>` serves a running run's state for polling; finished runs are saved with their timeline (the latest 30 per plan).
 
 ## Adding a module
 

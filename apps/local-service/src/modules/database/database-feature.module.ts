@@ -11,5 +11,7 @@ import { QueriesModule } from './queries/queries.module';
  */
 @Module({
   imports: [ConnectionsModule, DriversModule, JdbcDriversModule, QueriesModule],
+  // The load test module runs queries of scenario steps.
+  exports: [ConnectionsModule, DriversModule],
 })
 export class DatabaseFeatureModule {}

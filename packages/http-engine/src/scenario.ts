@@ -265,6 +265,8 @@ export interface ScenarioDependencies {
   query?: (connectionId: string, query: string, signal: AbortSignal) => Promise<QueryResult>;
   onResult: (result: ScenarioStepResult) => void;
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
+  /** Pause before each request after the first, instead of the scenario's delay (load tests' think time). */
+  stepDelayMs?: () => number;
 }
 
 /** Characters of a response body kept in a result. */
@@ -476,7 +478,7 @@ export async function runScenario(definition: ScenarioDefinition, signal: AbortS
           await sleep(step.retry.intervalMs, signal);
           resetTry(result);
         } else if (step.kind === 'request') {
-          if (sentAny) await sleep(definition.delayMs, signal);
+          if (sentAny) await sleep(deps.stepDelayMs ? deps.stepDelayMs() : definition.delayMs, signal);
           sentAny = true;
         }
         if (signal.aborted) {

@@ -1346,3 +1346,173 @@ export interface SaveHttpEnvironmentPayload {
   name: string;
   variables: HttpEnvironmentVariable[];
 }
+
+// ---------------------------------------------------------------------------
+// Load tests: a scenario run by many virtual users at once, in the service
+// ---------------------------------------------------------------------------
+
+/** One part of a ramping profile: reach `users` over `seconds`. */
+export interface LoadStage {
+  seconds: number;
+  users: number;
+}
+
+/** How many virtual users run over time. */
+export type LoadProfile =
+  | { kind: 'constant'; users: number; seconds: number }
+  | { kind: 'ramping'; startUsers: number; stages: LoadStage[] };
+
+/** What a threshold measures: response times in ms, rates in %, throughput per second. */
+export type LoadMetric = 'avg' | 'p50' | 'p90' | 'p95' | 'p99' | 'max' | 'errorRate' | 'failedChecks' | 'rps';
+
+export interface LoadThreshold {
+  id: string;
+  enabled: boolean;
+  metric: LoadMetric;
+  /** A step of the scenario, or null for all of them. */
+  stepId: string | null;
+  operator: 'below' | 'above';
+  value: number;
+  /** Stops the run as soon as the threshold fails. */
+  abort: boolean;
+}
+
+export interface LoadPlanConfig {
+  profile: LoadProfile;
+  /** Pause of each user between its requests and iterations, picked in this range (ms). */
+  thinkTime: { minMs: number; maxMs: number };
+  thresholds: LoadThreshold[];
+  /** 'none' or the id of an HTTP environment. */
+  environment: string;
+}
+
+/** A saved load test: a scenario and how to load it (the config is checked by the UI). */
+export interface LoadPlan {
+  id: string;
+  name: string;
+  scenarioId: string | null;
+  config: Record<string, unknown>;
+  position: number;
+  createdAt: string;
+  updatedAt: string;
+  lastRun: LoadRunSummary | null;
+}
+
+export interface SaveLoadPlanPayload {
+  name: string;
+  scenarioId: string | null;
+  config: Record<string, unknown>;
+}
+
+/** Response times (ms) and counts of a set of requests. */
+export interface LoadStats {
+  count: number;
+  failed: number;
+  avg: number;
+  min: number;
+  max: number;
+  p50: number;
+  p90: number;
+  p95: number;
+  p99: number;
+}
+
+export interface LoadStepStats extends LoadStats {
+  stepId: string;
+  name: string;
+  /** "Collection / Folder" or the connection's name. */
+  location: string;
+  kind: 'request' | 'query';
+  checks: number;
+  failedChecks: number;
+  /** Responses by status code (rows by count for queries are not kept). */
+  statuses: Record<string, number>;
+}
+
+/** One second of a run. */
+export interface LoadPoint {
+  second: number;
+  users: number;
+  requests: number;
+  failed: number;
+  avg: number;
+  p50: number;
+  p95: number;
+  p99: number;
+}
+
+export interface LoadThresholdResult {
+  id: string;
+  /** "p95 of all requests below 500 ms". */
+  label: string;
+  actual: number | null;
+  passed: boolean;
+}
+
+/** A message seen during a run (errors and failed checks), with how often. */
+export interface LoadIssue {
+  stepName: string;
+  message: string;
+  count: number;
+}
+
+export type LoadRunStatus = 'running' | 'passed' | 'failed' | 'stopped' | 'aborted' | 'error';
+
+export interface LoadRunSummary {
+  id: string;
+  planId: string;
+  status: LoadRunStatus;
+  startedAt: string;
+  durationMs: number;
+  scenarioName: string;
+  environmentName: string | null;
+  peakUsers: number;
+  iterations: number;
+  checks: number;
+  failedChecks: number;
+  /** Requests and database steps per second, over the run. */
+  rps: number;
+  totals: LoadStats;
+  thresholds: LoadThresholdResult[];
+  /** Why the run could not go on (status 'error'). */
+  error: string | null;
+}
+
+export interface LoadRunDetail extends LoadRunSummary {
+  config: LoadPlanConfig;
+  steps: LoadStepStats[];
+  points: LoadPoint[];
+  issues: LoadIssue[];
+}
+
+/** A saved request of the scenario, with what it inherits from its collection and folders. */
+export interface LoadBundleRequest {
+  node: HttpCollectionNode;
+  collectionId: string;
+  /** "Collection / Folder". */
+  location: string;
+  /** "Folder / Sub-folder" ('' at the top). */
+  folder: string;
+  /** Auth of the nearest folder or the collection (for requests that inherit it). */
+  inheritedAuth: Record<string, unknown> | null;
+  /** Key of the inherited auth's OAuth tokens ("col-…" or "node-…"). */
+  inheritedOwner: string | null;
+  /** Pre-request scripts: the collection's, its folders', then the request's own. */
+  scripts: Array<{ source: string; code: string }>;
+}
+
+/** Everything a run needs, gathered by the UI when it starts. */
+export interface LoadBundle {
+  definition: Record<string, unknown>;
+  requests: LoadBundleRequest[];
+  collectionVariables: Record<string, Record<string, string>>;
+  environmentVariables: Record<string, string>;
+}
+
+export interface StartLoadRunPayload {
+  planId: string;
+  config: Record<string, unknown>;
+  scenarioName: string;
+  environmentName: string | null;
+  bundle: LoadBundle;
+}

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { HttpCollectionNode } from '@tiger-developer-platform/contracts';
+import { inheritedAuthOf, preRequestScripts } from '@tiger-developer-platform/http-engine/collection-tree';
 
 import { errorMessage } from '../../core/api/client';
 import { Globe, Loader2 } from '../../core/icons';
@@ -34,7 +35,6 @@ import type { ExportTarget } from './lib/transfer.ts';
 import { variableSources, type VariableOrigin } from './lib/variable-sources';
 import { fileBase64, pickedFiles } from './lib/pickedFiles';
 import {
-  createAuth,
   createRequest,
   filesInMemory,
   newId,
@@ -163,40 +163,15 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
   const inheritedForNode = (node: HttpCollectionNode | undefined): InheritedAuth | null => {
     const collection = node ? tree?.collections.find((item) => item.id === node.collectionId) : undefined;
     if (!node || !collection) return null;
-    for (let folder = node.parentId ? nodesById.get(node.parentId) : undefined; folder; folder = folder.parentId ? nodesById.get(folder.parentId) : undefined) {
-      if (folder.auth) {
-        const owner = folder;
-        return {
-          auth: createAuth(owner.auth),
-          source: `the folder "${owner.name}"`,
-          owner: `node-${owner.id}`,
-          onEdit: () => setSettingsTarget({ kind: 'folder', folder: owner }),
-        };
-      }
-    }
-    return {
-      auth: collection.auth ? createAuth(collection.auth) : null,
-      source: `the collection "${collection.name}"`,
-      owner: `col-${collection.id}`,
-      onEdit: () => setSettingsTarget({ kind: 'collection', collection, section: 'auth' }),
-    };
+    const { auth, folder, owner } = inheritedAuthOf(node, collection, nodesById);
+    return folder
+      ? { auth, owner, source: `the folder "${folder.name}"`, onEdit: () => setSettingsTarget({ kind: 'folder', folder }) }
+      : { auth, owner, source: `the collection "${collection.name}"`, onEdit: () => setSettingsTarget({ kind: 'collection', collection, section: 'auth' }) };
   };
 
   /** Scripts run before a request: the collection's, its folders' (outermost first), then its own. */
-  const scriptsFor = (node: HttpCollectionNode | undefined, request: HttpRequestDraft): ScriptSource[] => {
-    const scripts: ScriptSource[] = [];
-    const collection = node ? tree?.collections.find((item) => item.id === node.collectionId) : undefined;
-    if (node && collection) {
-      if (collection.script.trim()) scripts.push({ source: `Collection "${collection.name}"`, code: collection.script });
-      const folders: HttpCollectionNode[] = [];
-      for (let folder = node.parentId ? nodesById.get(node.parentId) : undefined; folder; folder = folder.parentId ? nodesById.get(folder.parentId) : undefined) {
-        folders.unshift(folder);
-      }
-      for (const folder of folders) if (folder.script.trim()) scripts.push({ source: `Folder "${folder.name}"`, code: folder.script });
-    }
-    if (request.preRequestScript.trim()) scripts.push({ source: 'Request', code: request.preRequestScript });
-    return scripts;
-  };
+  const scriptsFor = (node: HttpCollectionNode | undefined, request: HttpRequestDraft): ScriptSource[] =>
+    preRequestScripts(node, node ? tree?.collections.find((item) => item.id === node.collectionId) : undefined, nodesById, request);
 
   /**
    * Runs the scripts of a request with the given variables (collection and

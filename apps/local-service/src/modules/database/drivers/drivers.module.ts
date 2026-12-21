@@ -55,6 +55,7 @@ import { TransactionSessionsService } from './transaction-sessions.service';
     ConnectionTestService,
     ConnectionQueryService,
     DatabaseExplorerService,
+    RunningQueriesService,
   ],
 })
 export class DriversModule {}
