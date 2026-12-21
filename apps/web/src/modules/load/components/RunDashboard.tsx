@@ -187,6 +187,7 @@ export default function RunDashboard({ run }: { run: LoadRunDetail }) {
                 ]}
               />
               <LoadChart
+                className="xl:col-span-2"
                 title="Virtual users"
                 x={x}
                 unit=""

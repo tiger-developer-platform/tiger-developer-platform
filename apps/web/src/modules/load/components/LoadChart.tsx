@@ -24,6 +24,8 @@ interface LoadChartProps {
   area?: boolean;
   /** Shown when there is nothing to plot yet. */
   empty?: string;
+  /** Extra classes of the figure (e.g. its span in a grid). */
+  className?: string;
 }
 
 const PAD = { top: 10, right: 64, bottom: 22, left: 44 };
@@ -50,7 +52,7 @@ function useWidth<T extends HTMLElement>() {
 }
 
 /** Time-series lines on one shared y-axis, with a crosshair tooltip. */
-export default function LoadChart({ title, x, series, unit, height = 180, area = false, empty = 'No data yet.' }: LoadChartProps) {
+export default function LoadChart({ title, x, series, unit, height = 180, area = false, empty = 'No data yet.', className = '' }: LoadChartProps) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
   const plotWidth = Math.max(10, width - PAD.left - PAD.right);
@@ -117,7 +119,7 @@ export default function LoadChart({ title, x, series, unit, height = 180, area =
   const hoverX = hover !== null && hover < x.length ? scale.px(x[hover]) : null;
 
   return (
-    <figure className="load-viz m-0 min-w-0">
+    <figure className={`load-viz m-0 min-w-0 ${className}`}>
       <figcaption className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
         <span className="font-semibold text-(--c-aab1bd)">{title}</span>
         {series.length >= 2 &&
