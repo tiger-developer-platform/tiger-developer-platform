@@ -26,11 +26,12 @@ import { formatShortcut } from '../../../core/lib/menu';
 import { shortcutFromEvent } from '../../../core/lib/shortcuts';
 import type { Environments } from '../hooks/useEnvironments';
 import { formatDuration, newId } from '../lib/request';
-import { delayStep, MAX_DELAY_MS, MAX_ITERATIONS, requestStep, type RequestStep, type ScenarioDefinition, type ScenarioStep } from '../lib/scenario';
+import { delayStep, iterationCount, MAX_DELAY_MS, MAX_ITERATIONS, requestStep, type RequestStep, type ScenarioDefinition, type ScenarioStep } from '../lib/scenario';
 import type { ScenarioSection, ScenarioTab } from '../tabs';
 import KeyValueEditor from './KeyValueEditor';
 import { METHOD_COLORS, methodShort } from './methodStyle';
 import RequestPickerDialog from './RequestPickerDialog';
+import ScenarioDataPanel from './ScenarioDataPanel';
 import ScenarioResults from './ScenarioResults';
 import SubTabs from './SubTabs';
 import TestsEditor from './TestsEditor';
@@ -94,7 +95,7 @@ export default function ScenarioView({
   const setSteps = (steps: ScenarioStep[]) => update({ steps });
   const selected = definition.steps.find((step) => step.id === tab.selectedStepId) ?? null;
   const requestSteps = definition.steps.filter((step) => step.enabled && step.kind === 'request').length;
-  const planned = requestSteps * definition.iterations;
+  const planned = requestSteps * iterationCount(definition);
 
   // Results of the run shown, by step: the last one wins (for the list markers).
   const lastResult = new Map(tab.results.map((result) => [result.stepId, result]));
@@ -213,6 +214,7 @@ export default function ScenarioView({
             items={[
               { id: 'steps', label: 'Steps', badge: definition.steps.length || null },
               { id: 'variables', label: 'Variables', badge: definition.variables.filter((row) => row.enabled && row.name).length || null },
+              { id: 'data', label: 'Data', badge: definition.data?.rows.length || null },
               { id: 'settings', label: 'Settings' },
               { id: 'runs', label: 'Saved runs' },
             ]}
@@ -266,7 +268,7 @@ export default function ScenarioView({
               <div className="h-full overflow-auto">
                 <p className="px-3 pt-3 text-[11px] leading-relaxed text-(--c-626b7a)">
                   Test data of the scenario, used as <span className="font-mono">{'{{name}}'}</span> in its requests. They win over the environment and
-                  collection values; values saved by steps win over them. Keep secrets in an environment.
+                  collection values; values saved by steps and data file rows win over them. Keep secrets in an environment.
                 </p>
                 <KeyValueEditor
                   rows={definition.variables}
@@ -277,6 +279,7 @@ export default function ScenarioView({
                 />
               </div>
             )}
+            {tab.section === 'data' && <ScenarioDataPanel data={definition.data} onChange={(data) => update({ data })} />}
             {tab.section === 'settings' && (
               <div className="h-full overflow-auto p-4">
                 <div className="grid max-w-[560px] gap-4">
@@ -298,13 +301,22 @@ export default function ScenarioView({
                       <label className={labelClass} htmlFor={`scenario-iterations-${tab.id}`}>
                         Iterations
                       </label>
-                      <NumberField
-                        id={`scenario-iterations-${tab.id}`}
-                        value={definition.iterations}
-                        onChange={(iterations) => update({ iterations })}
-                        min={1}
-                        max={MAX_ITERATIONS}
-                      />
+                      {definition.data ? (
+                        <p id={`scenario-iterations-${tab.id}`} className="py-1 text-xs text-(--c-9ca3af)">
+                          One per data row ({definition.data.rows.length}){' '}
+                          <button type="button" onClick={() => onChange({ section: 'data' })} className="text-blue-400 hover:underline">
+                            Data
+                          </button>
+                        </p>
+                      ) : (
+                        <NumberField
+                          id={`scenario-iterations-${tab.id}`}
+                          value={definition.iterations}
+                          onChange={(iterations) => update({ iterations })}
+                          min={1}
+                          max={MAX_ITERATIONS}
+                        />
+                      )}
                     </div>
                     <div>
                       <label className={labelClass} htmlFor={`scenario-delay-${tab.id}`}>

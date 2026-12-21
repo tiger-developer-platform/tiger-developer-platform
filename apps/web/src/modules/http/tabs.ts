@@ -175,7 +175,7 @@ const webSocketKind: TabKindDefinition<WebSocketTab> = {
 
 export const SCENARIO_KIND = 'http:scenario';
 
-export type ScenarioSection = 'steps' | 'variables' | 'settings' | 'runs';
+export type ScenarioSection = 'steps' | 'variables' | 'data' | 'settings' | 'runs';
 
 export interface ScenarioTab extends BaseTab {
   kind: typeof SCENARIO_KIND;
@@ -247,7 +247,7 @@ const scenarioKind: TabKindDefinition<ScenarioTab> = {
       ...tab,
       id: typeof stored.id === 'string' ? stored.id : newId(),
       snapshot: typeof stored.snapshot === 'string' ? stored.snapshot : tab.snapshot,
-      section: (['steps', 'variables', 'settings', 'runs'] as const).find((section) => section === stored.section) ?? 'steps',
+      section: (['steps', 'variables', 'data', 'settings', 'runs'] as const).find((section) => section === stored.section) ?? 'steps',
       pinned: stored.pinned === true,
     };
   },

@@ -231,12 +231,13 @@ export default function ScenarioResults({
             const failed = failedResult(result);
             const open = expanded.has(result.key);
             const passedChecks = result.tests.filter((test) => test.passed).length;
-            const newIteration = iterations > 1 && (index === 0 || results[index - 1].iteration !== result.iteration);
+            const newIteration = (iterations > 1 || Boolean(result.data)) && (index === 0 || results[index - 1].iteration !== result.iteration);
             return (
               <li key={result.key}>
                 {newIteration && (
-                  <div className="sticky top-0 z-10 border-b border-(--c-1c2029) bg-(--c-171a21) px-3 py-1 text-[10.5px] font-semibold uppercase tracking-wide text-(--c-737d8d)">
-                    Iteration {result.iteration}
+                  <div className="sticky top-0 z-10 flex items-baseline gap-3 border-b border-(--c-1c2029) bg-(--c-171a21) px-3 py-1">
+                    <span className="shrink-0 text-[10.5px] font-semibold uppercase tracking-wide text-(--c-737d8d)">Iteration {result.iteration}</span>
+                    {result.data && <RowValues row={result.data} />}
                   </div>
                 )}
                 <button
@@ -290,5 +291,20 @@ export default function ScenarioResults({
         <div ref={listEnd} />
       </div>
     </div>
+  );
+}
+
+/** The data row of an iteration, as "name = value" pairs. */
+function RowValues({ row }: { row: Record<string, string> }) {
+  const entries = Object.entries(row);
+  return (
+    <span className="min-w-0 truncate font-mono text-[11px] text-(--c-858d9b)" title={entries.map(([name, value]) => `${name} = ${value}`).join('\n')}>
+      {entries.map(([name, value], index) => (
+        <span key={name}>
+          {index > 0 && <span className="text-(--c-4b5563)"> · </span>}
+          <span className="text-(--c-626b7a)">{name}</span> {value === '' ? <span className="text-(--c-4b5563)">(empty)</span> : value}
+        </span>
+      ))}
+    </span>
   );
 }

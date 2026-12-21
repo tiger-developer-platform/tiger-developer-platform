@@ -409,6 +409,14 @@ const __crypto = {
 
 // --- pm -------------------------------------------------------------------------------------
 
+// The data row of a scenario iteration: read-only.
+const __row = __state.iterationData || {};
+const __iterationData = {
+  get: (name) => (Object.prototype.hasOwnProperty.call(__row, name) ? __row[name] : undefined),
+  has: (name) => Object.prototype.hasOwnProperty.call(__row, name),
+  toObject: () => ({ ...__row }),
+};
+
 const __environment = __scope('environment');
 Object.defineProperty(__environment, 'name', { value: __state.environmentName, enumerable: true });
 
@@ -423,6 +431,7 @@ const __api = {
   sendRequest: __sendRequest,
   crypto: __crypto,
   info: { eventName: 'prerequest', requestName: __state.requestName, iteration: __state.iteration },
+  iterationData: __iterationData,
 };
 
 // tdp is the app's name for the API; pm, Postman's, is the same object.

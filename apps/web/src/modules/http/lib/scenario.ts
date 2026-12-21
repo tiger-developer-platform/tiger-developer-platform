@@ -1,5 +1,6 @@
 import type { HttpCollectionNode, HttpHeader, HttpMethod, HttpSendRequest, HttpSendResponse } from '@tiger-developer-platform/contracts';
 
+import { createData, type ScenarioData } from './scenario-data.ts';
 import { newId, resolveVariables, type HttpRequestDraft, type KeyValue, type Variables } from './request.ts';
 import type { RunItem } from './runner.ts';
 import { applyScriptRequest, type ScriptLog, type ScriptOutcome } from './script.ts';
@@ -46,6 +47,8 @@ export interface ScenarioDefinition {
   variables: ScenarioVariable[];
   steps: ScenarioStep[];
   environment: ScenarioEnvironment;
+  /** Rows to run the steps with, one iteration each (null: `iterations` times). */
+  data: ScenarioData | null;
   iterations: number;
   /** Wait between request steps, in ms. */
   delayMs: number;
@@ -106,6 +109,7 @@ export function createDefinition(value: unknown = {}): ScenarioDefinition {
     })),
     steps: (Array.isArray(stored.steps) ? stored.steps : []).map(createStep).filter((step): step is ScenarioStep => step !== null),
     environment: text(stored.environment) || 'active',
+    data: createData(stored.data),
     iterations: whole(stored.iterations, 1, 1, MAX_ITERATIONS),
     delayMs: whole(stored.delayMs, 0, 0, MAX_DELAY_MS),
     stopOnFailure: stored.stopOnFailure === true,
@@ -142,6 +146,8 @@ export interface ScenarioStepResult {
   position: number;
   /** 1-based. */
   iteration: number;
+  /** The data row of the iteration (null without a data file). */
+  data?: Variables | null;
   kind: ScenarioStep['kind'];
   name: string;
   /** "Collection / Folder" of the request ('' for other steps). */
@@ -186,7 +192,13 @@ export interface ScenarioDependencies {
   prepare: (item: RunItem, variables: Variables) => HttpSendRequest | Promise<HttpSendRequest>;
   send: (request: HttpSendRequest, signal: AbortSignal) => Promise<HttpSendResponse>;
   /** Runs the request's pre-request scripts (null when it has none). */
-  preRequest?: (item: RunItem, variables: Record<VariableScope, Variables>, iteration: number, signal: AbortSignal) => Promise<ScriptOutcome | null>;
+  preRequest?: (
+    item: RunItem,
+    variables: Record<VariableScope, Variables>,
+    iteration: number,
+    signal: AbortSignal,
+    data: Variables | null,
+  ) => Promise<ScriptOutcome | null>;
   onResult: (result: ScenarioStepResult) => void;
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
 }
@@ -228,9 +240,13 @@ function keptResponse(response: HttpSendResponse): ResultResponse {
   };
 }
 
+/** Iterations a run makes: one per data row, else the setting. */
+export const iterationCount = (definition: ScenarioDefinition) => definition.data?.rows.length || definition.iterations;
+
 /**
- * Runs the enabled steps in order (repeated `iterations` times). Values a
- * step saves are used by the steps after it, within the run only.
+ * Runs the enabled steps in order, once per data row (or `iterations`
+ * times). Values a step saves are used by the steps after it, within the run
+ * only.
  */
 export async function runScenario(definition: ScenarioDefinition, signal: AbortSignal, deps: ScenarioDependencies): Promise<ScenarioSummary> {
   const started = Date.now();
@@ -238,7 +254,8 @@ export async function runScenario(definition: ScenarioDefinition, signal: AbortS
   const summary: ScenarioSummary = { steps: 0, failedSteps: 0, checks: 0, failedChecks: 0, stopped: false, totalMs: 0 };
 
   // Layers, weakest first: each collection's, the environment's, the
-  // scenario's, then the values saved during the run.
+  // scenario's, the values saved during the run, then the data row (as in
+  // Postman, a row wins over values set by earlier requests).
   const collections = new Map<string, Variables>();
   const collectionLayer = (id: string) => {
     if (!collections.has(id)) collections.set(id, { ...deps.collectionVariables(id) });
@@ -258,7 +275,10 @@ export async function runScenario(definition: ScenarioDefinition, signal: AbortS
   const steps = definition.steps.map((step, index) => ({ step, position: index + 1 })).filter(({ step }) => step.enabled);
   let sentAny = false;
 
-  run: for (let iteration = 1; iteration <= definition.iterations; iteration += 1) {
+  const iterations = iterationCount(definition);
+  run: for (let iteration = 1; iteration <= iterations; iteration += 1) {
+    const row: Variables | null = definition.data ? definition.data.rows[iteration - 1] : null;
+    const data: Variables = row ?? {};
     for (const { step, position } of steps) {
       if (signal.aborted) {
         summary.stopped = true;
@@ -269,6 +289,7 @@ export async function runScenario(definition: ScenarioDefinition, signal: AbortS
         stepId: step.id,
         position,
         iteration,
+        data: row,
         kind: step.kind,
         name: step.kind === 'delay' ? `Wait ${step.ms} ms` : step.label,
         location: '',
@@ -314,9 +335,10 @@ export async function runScenario(definition: ScenarioDefinition, signal: AbortS
           ? await deps.preRequest(
               resolved,
               // Scripts read the scenario and run values as environment values.
-              { collection: { ...collection }, environment: { ...environment, ...scenario, ...saved } },
+              { collection: { ...collection }, environment: { ...environment, ...scenario, ...saved, ...data } },
               iteration,
               signal,
+              row,
             )
           : null;
         if (scripted) {
@@ -330,7 +352,7 @@ export async function runScenario(definition: ScenarioDefinition, signal: AbortS
           result.method = request.method;
         }
         if (!request.url.trim()) throw new Error('The request has no URL.');
-        const variables = { ...collection, ...environment, ...scenario, ...saved, ...locals };
+        const variables = { ...collection, ...environment, ...scenario, ...saved, ...data, ...locals };
         result.url = resolveVariables(request.url, variables);
         const response = await deps.send(await deps.prepare({ ...resolved, request }, variables), signal);
         result.status = response.status;

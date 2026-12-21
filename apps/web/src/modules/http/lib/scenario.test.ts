@@ -188,3 +188,66 @@ describe('locationOf', () => {
     assert.equal(locationOf(child, new Map([['f', folder]]), 'Shop'), 'Shop / Orders');
   });
 });
+
+describe('data files', () => {
+  it('runs one iteration per row, with the row above the scenario variables', async () => {
+    const { sent, results, run } = setup({
+      variables: [{ id: 'v', name: 'userId', value: 'scenario', enabled: true }],
+      steps: [requestStep('orders', { requestChecks: false, tests: [testRow({ source: 'status', operator: 'equals', expected: '401' })] })],
+      iterations: 7,
+      data: { fileName: 'users.csv', columns: ['userId'], rows: [{ userId: '5' }, { userId: '6' }] },
+    });
+    const summary = await run();
+    assert.deepEqual(
+      sent.map((request) => request.url),
+      ['http://one/users/5/orders', 'http://one/users/6/orders'],
+    );
+    assert.equal(summary.steps, 2);
+    assert.deepEqual(
+      results.map((result) => [result.iteration, result.data?.userId]),
+      [
+        [1, '5'],
+        [2, '6'],
+      ],
+    );
+  });
+
+  it('gives scripts the row', async () => {
+    let seen: Record<string, string> | null = null;
+    const definition = createDefinition(definitionJson({ ...createDefinition(), steps: [requestStep('orders')], data: { fileName: 'd.json', columns: ['userId'], rows: [{ userId: '9' }] } }));
+    await runScenario(definition, new AbortController().signal, {
+      resolve: (id) => {
+        const found = nodes.get(id)!;
+        return { node: found, request: createRequest(found.request), folder: '', collectionId: found.collectionId, location: '' };
+      },
+      collectionVariables: () => ({}),
+      environmentVariables: {},
+      prepare: (item, variables) => toSendRequest(item.request, variables),
+      send: async () => answer(200, []),
+      preRequest: async (_item, variables, _iteration, _signal, data) => {
+        seen = data;
+        assert.equal(variables.environment.userId, '9');
+        return null;
+      },
+      onResult: () => {},
+    });
+    assert.deepEqual(seen, { userId: '9' });
+  });
+});
+
+describe('data file precedence', () => {
+  it('keeps the row over values saved by earlier steps', async () => {
+    const { sent, run } = setup({
+      steps: [
+        requestStep('login', { requestChecks: false, extracts: [extractRow({ variable: 'userId', path: 'token', scope: 'collection' })] }),
+        requestStep('orders', { requestChecks: false }),
+      ],
+      data: { fileName: 'd.csv', columns: ['userId'], rows: [{ userId: '5' }, { userId: '6' }] },
+    });
+    await run();
+    assert.deepEqual(
+      sent.filter((request) => request.url.includes('/users/')).map((request) => request.url),
+      ['http://one/users/5/orders', 'http://one/users/6/orders'],
+    );
+  });
+});

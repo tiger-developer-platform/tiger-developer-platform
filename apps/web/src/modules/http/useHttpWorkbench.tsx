@@ -552,7 +552,7 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
     saveShortcut: shell.key('saveQuery'),
     prepare: prepareRun,
     // In a scenario run both scopes are the run's own, so scripts may always set them.
-    preRequest: (item, variables, iteration, signal, environmentName) => {
+    preRequest: (item, variables, iteration, signal, environmentName, data) => {
       const scripts = scriptsFor(item.node, item.request);
       if (!scripts.length) return Promise.resolve(null);
       return runScripts(
@@ -565,6 +565,7 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
           environmentName,
           requestName: item.node.name,
           iteration,
+          iterationData: data ?? {},
         },
         { send: (sent, abort) => httpApi.send(sent, abort), signal, insecure: item.request.options.insecure },
       );

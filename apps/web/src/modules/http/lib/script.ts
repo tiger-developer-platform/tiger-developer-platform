@@ -33,6 +33,8 @@ export interface ScriptState {
   requestName: string;
   /** 1-based iteration of a collection run (1 when sending one request). */
   iteration: number;
+  /** The data row of a scenario iteration (tdp.iterationData). */
+  iterationData?: Variables;
 }
 
 export type ScriptLogLevel = 'log' | 'info' | 'warn' | 'error' | 'debug';

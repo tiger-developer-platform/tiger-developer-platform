@@ -76,6 +76,7 @@ interface ScenarioTabsOptions {
     iteration: number,
     signal: AbortSignal,
     environmentName: string | null,
+    data: Variables | null,
   ) => Promise<ScriptOutcome | null>;
   openRequest: (node: HttpCollectionNode) => void;
   onManageEnvironments: () => void;
@@ -179,7 +180,7 @@ export function useScenarioTabs({
         environmentVariables: variablesOf(environment),
         prepare,
         send: (request, signal) => httpApi.send(request, signal),
-        preRequest: (item, variables, iteration, signal) => preRequest(item, variables, iteration, signal, environment?.name ?? null),
+        preRequest: (item, variables, iteration, signal, data) => preRequest(item, variables, iteration, signal, environment?.name ?? null, data),
         onResult: (result) => {
           results.push(result);
           frame ??= requestAnimationFrame(flush);
