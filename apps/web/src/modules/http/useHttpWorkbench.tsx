@@ -31,6 +31,7 @@ import {
 } from './lib/script';
 import { extractValues, runTests, setVariables, type ExtractResult, type VariableScope } from './lib/tests';
 import type { ExportTarget } from './lib/transfer.ts';
+import { variableSources, type VariableOrigin } from './lib/variable-sources';
 import { fileBase64, pickedFiles } from './lib/pickedFiles';
 import {
   createAuth,
@@ -121,6 +122,34 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
     const node = tab?.saved ? nodesById.get(tab.saved.nodeId) : undefined;
     const collection = node ? tree?.collections.find((item) => item.id === node.collectionId) : undefined;
     return collection ? { ...variablesOf(collection), ...environments.variables } : environments.variables;
+  };
+
+  /** The collection a saved request belongs to. */
+  const collectionOf = (tab: HttpTab | undefined) => {
+    const node = tab?.saved ? nodesById.get(tab.saved.nodeId) : undefined;
+    return node ? tree?.collections.find((item) => item.id === node.collectionId) : undefined;
+  };
+
+  /** Saves one variable value from the address bar into the environment or the request's collection. */
+  const saveVariable = async (tab: HttpTab, origin: VariableOrigin, name: string, value: string): Promise<boolean> => {
+    if (origin === 'environment') {
+      const environment = environments.active;
+      if (!environment) return false;
+      const saved = await environments.save(environment.id, {
+        name: environment.name,
+        variables: setVariables(environment.variables, { [name]: value }),
+      });
+      return Boolean(saved);
+    }
+    const collection = collectionOf(tab);
+    if (!collection) return false;
+    const saved = await change(() =>
+      httpApi.updateCollectionSettings(collection.id, {
+        variables: setVariables(collection.variables, { [name]: value }),
+        auth: collection.auth,
+      }),
+    );
+    return Boolean(saved);
   };
 
   /** What a saved request inherits: the nearest folder auth, else the collection's. */
@@ -592,6 +621,14 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
       <HttpRequestView
         tab={tab}
         variables={variablesFor(tab)}
+        variableSources={variableSources(collectionOf(tab)?.variables, environments.active?.variables)}
+        collectionName={collectionOf(tab)?.name ?? null}
+        onSaveVariable={(origin, name, value) => saveVariable(tab, origin, name, value)}
+        onOpenVariableOrigin={(origin) => {
+          const collection = collectionOf(tab);
+          if (origin === 'environment') setEnvironmentsOpen(true);
+          else if (collection) setSettingsTarget({ kind: 'collection', collection, section: 'variables' });
+        }}
         inheritedAuth={inheritedFor(tab)}
         location={tab.saved ? locationOf(tab.saved.nodeId) : null}
         dirty={isDirty(tab)}

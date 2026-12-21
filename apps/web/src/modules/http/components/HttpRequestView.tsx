@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react';
 import type { HttpMethod } from '@tiger-developer-platform/contracts';
+import VariableUrlField from './VariableUrlField';
+import type { VariableOrigin, VariableSource } from '../lib/variable-sources';
 
 import CodeEditor from '../../../core/components/CodeEditor';
 import ResizeHandle from '../../../core/components/ResizeHandle';
@@ -50,6 +52,12 @@ interface HttpRequestViewProps {
   tab: HttpTab;
   /** Collection and environment variables (the environment wins). */
   variables: Variables;
+  /** The same variables with where each comes from. */
+  variableSources: Record<string, VariableSource>;
+  /** Name of the request's collection (null: not saved in one). */
+  collectionName: string | null;
+  onSaveVariable: (origin: VariableOrigin, name: string, value: string) => Promise<boolean>;
+  onOpenVariableOrigin: (origin: VariableOrigin) => void;
   /** null: the request is not in a collection (nothing to inherit). */
   inheritedAuth: InheritedAuth | null;
   /** "Collection / Folder" of the saved request (null: not saved). */
@@ -79,6 +87,10 @@ const enabledCount = (rows: Array<{ enabled: boolean; name: string }>) =>
 export default function HttpRequestView({
   tab,
   variables,
+  variableSources,
+  collectionName,
+  onSaveVariable,
+  onOpenVariableOrigin,
   inheritedAuth,
   location,
   dirty,
@@ -196,27 +208,33 @@ export default function HttpRequestView({
               </option>
             ))}
           </select>
-          <input
-            aria-label="URL"
-            value={request.url}
-            placeholder="https://api.example.com/resource or localhost:3000/health"
-            spellCheck={false}
-            autoFocus={!request.url}
-            title={resolvedUrl !== request.url ? resolvedUrl : undefined}
-            onChange={(event) => update({ url: event.target.value, params: paramsFromUrl(event.target.value, request.params) })}
-            onPaste={(event) => {
-              const pasted = event.clipboardData.getData('text');
-              if (!isCurlCommand(pasted)) return;
-              try {
-                const { request: imported, warnings } = parseCurl(pasted);
-                event.preventDefault();
-                onChange(imported);
-                setPasteNotice(['Imported from cURL.', ...warnings].join(' '));
-              } catch {
-                // Not a command we can read: paste it as text.
-              }
+          <VariableUrlField
+            resolvedUrl={resolvedUrl}
+            sources={variableSources}
+            environmentName={environments.active?.name ?? null}
+            collectionName={collectionName}
+            onSaveVariable={onSaveVariable}
+            onOpenOrigin={onOpenVariableOrigin}
+            inputProps={{
+              'aria-label': 'URL',
+              value: request.url,
+              placeholder: 'https://api.example.com/resource or localhost:3000/health',
+              spellCheck: false,
+              autoFocus: !request.url,
+              onChange: (event) => update({ url: event.target.value, params: paramsFromUrl(event.target.value, request.params) }),
+              onPaste: (event) => {
+                const pasted = event.clipboardData.getData('text');
+                if (!isCurlCommand(pasted)) return;
+                try {
+                  const { request: imported, warnings } = parseCurl(pasted);
+                  event.preventDefault();
+                  onChange(imported);
+                  setPasteNotice(['Imported from cURL.', ...warnings].join(' '));
+                } catch {
+                  // Not a command we can read: paste it as text.
+                }
+              },
             }}
-            className="h-8 min-w-0 flex-1 bg-transparent px-3 font-mono text-[13px] text-(--c-e5e7eb) outline-none placeholder:text-(--c-4b5563)"
           />
         </div>
         <button
