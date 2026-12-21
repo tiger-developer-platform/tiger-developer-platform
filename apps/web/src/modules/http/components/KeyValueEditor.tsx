@@ -1,7 +1,7 @@
 import { useState } from 'react';
 
 import { Trash2 } from '../../../core/icons';
-import { keyValue, type KeyValue } from '../lib/request';
+import { keyValue, type KeyValue } from '@tiger-developer-platform/http-engine/request';
 
 interface KeyValueEditorProps {
   rows: KeyValue[];

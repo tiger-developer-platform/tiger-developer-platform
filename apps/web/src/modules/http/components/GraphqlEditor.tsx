@@ -2,7 +2,7 @@ import { useState } from 'react';
 
 import CodeEditor from '../../../core/components/CodeEditor';
 import { ChevronLeft, Loader2, RefreshCw, Search } from '../../../core/icons';
-import { fieldSnippet, graphqlVariablesProblem, operationName, type GraphqlDraft, type GraphqlSchema, type SchemaField } from '../lib/graphql';
+import { fieldSnippet, graphqlVariablesProblem, operationName, type GraphqlDraft, type GraphqlSchema, type SchemaField } from '@tiger-developer-platform/http-engine/graphql';
 
 interface GraphqlEditorProps {
   graphql: GraphqlDraft;

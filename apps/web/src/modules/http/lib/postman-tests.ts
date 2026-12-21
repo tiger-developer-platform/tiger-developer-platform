@@ -1,4 +1,4 @@
-import { createExtracts, createTests, describeTest, parseJsonPath, UNARY_OPERATORS, type ExtractRow, type TestRow, type ValueSource } from './tests.ts';
+import { createExtracts, createTests, describeTest, parseJsonPath, UNARY_OPERATORS, type ExtractRow, type TestRow, type ValueSource } from '@tiger-developer-platform/http-engine/tests';
 
 /**
  * Checks and variable saves as a Postman test script. The script runs in

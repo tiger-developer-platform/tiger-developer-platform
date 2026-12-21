@@ -1,20 +1,11 @@
 import { detectDelimiter, parseCsv } from '../../database/lib/tabularFile.ts';
-import type { Variables } from './request.ts';
+import { MAX_DATA_ROWS, type ScenarioData } from '@tiger-developer-platform/http-engine/scenario-data';
 
 /*
  * Data files of test scenarios: each row of a CSV or JSON file is one run of
  * the steps, with the row's columns as variables.
  */
 
-export interface ScenarioData {
-  /** Name of the file it was read from. */
-  fileName: string;
-  columns: string[];
-  rows: Variables[];
-}
-
-/** Rows a data file may have (one iteration each). */
-export const MAX_DATA_ROWS = 1000;
 export const MAX_DATA_FILE_BYTES = 2 * 1024 * 1024;
 export const DATA_FILE_ACCEPT = '.csv,.tsv,.txt,.json,text/csv,application/json';
 
@@ -63,14 +54,3 @@ export function parseDataFile(fileName: string, text: string): ScenarioData {
   return data;
 }
 
-/** Stored data (unknown shapes dropped). */
-export function createData(value: unknown): ScenarioData | null {
-  if (!isObject(value) || !Array.isArray(value.columns) || !Array.isArray(value.rows)) return null;
-  const columns = value.columns.filter((name): name is string => typeof name === 'string');
-  const rows = value.rows
-    .filter(isObject)
-    .slice(0, MAX_DATA_ROWS)
-    .map((row) => Object.fromEntries(columns.map((name) => [name, typeof row[name] === 'string' ? row[name] : ''])));
-  if (!columns.length || !rows.length) return null;
-  return { fileName: typeof value.fileName === 'string' ? value.fileName : 'data', columns, rows };
-}

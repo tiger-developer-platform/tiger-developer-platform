@@ -6,7 +6,7 @@ import type { TabStore } from '../../core/workbench/useTabStore';
 import { httpApi } from './api';
 import WebSocketView from './components/WebSocketView';
 import type { Environments } from './hooks/useEnvironments';
-import { newId, resolveVariables, urlLabel } from './lib/request';
+import { newId, resolveVariables, urlLabel } from '@tiger-developer-platform/http-engine/request';
 import { appendEntries, entryOf, toConnect, toMessage, type WebSocketDraft, type WebSocketEntry } from './lib/websocket';
 import { createWebSocketTab, isWebSocketTab, openSockets, type HttpModuleTab, type WebSocketTab } from './tabs';
 

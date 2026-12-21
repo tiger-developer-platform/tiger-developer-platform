@@ -7,7 +7,7 @@ import {
   type ParameterType,
   type ParameterValue,
   type QueryParameter,
-} from '../lib/queryParameters';
+} from '@tiger-developer-platform/http-engine/queryParameters';
 import { readStorage, writeStorage } from '../../../core/lib/storage';
 import Modal, { inputClass, primaryButtonClass, secondaryButtonClass } from '../../../core/components/Modal';
 

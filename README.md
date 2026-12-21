@@ -169,6 +169,7 @@ pnpm dev:desktop
 | `apps/local-service/java` | Java bridge for IBM i and custom JDBC drivers |
 | `apps/desktop` | Electron shell, updater and packaging scripts |
 | `packages/contracts` | Types shared by the UI and the service |
+| `packages/http-engine` | Requests, checks, scripts and test scenarios as plain TypeScript, used by the UI and the service |
 | `vendor/` | Bundled Java runtime, jt400 and vendored native npm packages |
 
 See [DEVELOPMENT.md](DEVELOPMENT.md) for tests, packaging, releases, environment variables and vendored dependencies, and [ARCHITECTURE.md](ARCHITECTURE.md) for how the modules fit together.

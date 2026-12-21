@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { HttpEnvironmentVariable } from '@tiger-developer-platform/contracts';
 
 import { Lock, Trash2 } from '../../../core/icons';
-import { newId } from '../lib/request';
+import { newId } from '@tiger-developer-platform/http-engine/request';
 
 const emptyVariable = (): HttpEnvironmentVariable => ({ id: newId(), name: '', value: '', enabled: true, secret: false });
 

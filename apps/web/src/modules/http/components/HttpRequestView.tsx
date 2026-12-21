@@ -24,7 +24,7 @@ import {
   type HttpRequestDraft,
   type RequestAuth,
   type Variables,
-} from '../lib/request';
+} from '@tiger-developer-platform/http-engine/request';
 import type { HttpTab } from '../tabs';
 import AuthEditor from './AuthEditor';
 import CertificateHint from './CertificateHint';

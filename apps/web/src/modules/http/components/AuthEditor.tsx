@@ -13,7 +13,7 @@ import {
   type OAuthGrant,
   type RequestAuth,
   type Variables,
-} from '../lib/request';
+} from '@tiger-developer-platform/http-engine/request';
 import OAuthTokenPanel from './OAuthTokenPanel';
 
 /** Where an OAuth token belongs ("node-<id>", "col-<id>", "tab-<id>") and the variables to fill in. */

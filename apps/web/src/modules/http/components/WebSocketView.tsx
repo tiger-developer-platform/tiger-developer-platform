@@ -5,7 +5,7 @@ import ResizeHandle from '../../../core/components/ResizeHandle';
 import { Segmented, Toggle } from '../../../core/components/settingsControls';
 import { ArrowDown, ArrowUp, Eraser, Info, Loader2, Send, Settings2, X, Zap } from '../../../core/icons';
 import type { Environments } from '../hooks/useEnvironments';
-import { formatBytes, prettyBody, resolveVariables, unresolvedVariables, createRequest, type Variables } from '../lib/request';
+import { formatBytes, prettyBody, resolveVariables, unresolvedVariables, createRequest, type Variables } from '@tiger-developer-platform/http-engine/request';
 import { hexBytes, type MessageFormat, type WebSocketDraft, type WebSocketEntry } from '../lib/websocket';
 import type { WebSocketTab } from '../tabs';
 import AuthEditor from './AuthEditor';

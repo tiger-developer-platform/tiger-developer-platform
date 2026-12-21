@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { createData, MAX_DATA_ROWS, parseDataFile } from './scenario-data.ts';
+import { createData, MAX_DATA_ROWS } from '@tiger-developer-platform/http-engine/scenario-data';
+
+import { parseDataFile } from './scenario-data.ts';
 
 describe('parseDataFile', () => {
   it('reads CSV with quotes, a detected delimiter and a BOM', () => {

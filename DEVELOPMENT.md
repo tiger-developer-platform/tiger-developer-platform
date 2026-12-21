@@ -23,6 +23,7 @@ The service listens on `http://127.0.0.1:4317` and the UI on `http://127.0.0.1:5
 | `apps/local-service/java` | Java bridge for IBM i and custom JDBC drivers |
 | `apps/desktop` | Electron shell, updater and packaging scripts |
 | `packages/contracts` | Types shared by the UI and the service |
+| `packages/http-engine` | Requests, checks, scripts and test scenarios as plain TypeScript, used by the UI and the service |
 | `vendor/` | Bundled Java 21 runtime (`vendor/jre`), jt400 (`vendor/java`) and native npm packages (`vendor/npm`) |
 
 The apps are split into a shared core and one module per tool.
@@ -74,7 +75,7 @@ Installed apps check GitHub Releases for new versions (`apps/desktop/src/updater
 
 To release a version:
 
-1. Set `version` in the root `package.json` (and in `apps/desktop` and `packages/contracts`), and commit it.
+1. Set `version` in the root `package.json` (and in `apps/desktop`, `packages/contracts` and `packages/http-engine`), and commit it.
 2. Push a matching tag: `git tag v0.2.0` and `git push origin v0.2.0`.
 
 The Release workflow (`.github/workflows/release.yml`) checks that the tag matches the version, builds the Windows, macOS (arm64 and x64) and Linux packages, uploads them with the `latest*.yml` update files to a draft release, and publishes it once every platform has succeeded. A local build can be uploaded with `pnpm package:desktop -- --publish` and a `GH_TOKEN` environment variable.

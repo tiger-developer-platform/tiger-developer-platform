@@ -11,7 +11,7 @@ import {
   type KeyValue,
   type RequestAuth,
   type RequestOptions,
-} from './request.ts';
+} from '@tiger-developer-platform/http-engine/request';
 
 const SCHEMA = 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json';
 

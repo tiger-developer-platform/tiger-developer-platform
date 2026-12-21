@@ -4,7 +4,7 @@ import type { HttpEnvironment, HttpEnvironmentVariable } from '@tiger-developer-
 import Modal, { inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from '../../../core/components/Modal';
 import { Download, Plus, Settings2, Trash2 } from '../../../core/icons';
 import type { Environments } from '../hooks/useEnvironments';
-import { filledVariables } from '../lib/request';
+import { filledVariables } from '@tiger-developer-platform/http-engine/request';
 import VariablesTable from './VariablesTable';
 import { confirmDialog } from '../../../core/lib/dialogs';
 

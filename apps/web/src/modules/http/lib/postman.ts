@@ -16,7 +16,7 @@ import {
   type OAuthGrant,
   type RequestAuth,
   type RequestOptions,
-} from './request.ts';
+} from '@tiger-developer-platform/http-engine/request';
 import { fromPostmanTls } from './postman-tls.ts';
 
 /** A variable read from a Postman file. */

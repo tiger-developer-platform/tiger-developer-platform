@@ -3,7 +3,7 @@ import type { HttpCollection, HttpCollectionNode, HttpEnvironmentVariable } from
 
 import Modal, { primaryButtonClass, secondaryButtonClass } from '../../../core/components/Modal';
 import { Folder, FolderTree } from '../../../core/icons';
-import { createAuth, filledVariables, NO_AUTH, variablesOf, type RequestAuth, type Variables } from '../lib/request';
+import { createAuth, filledVariables, NO_AUTH, variablesOf, type RequestAuth, type Variables } from '@tiger-developer-platform/http-engine/request';
 import AuthEditor from './AuthEditor';
 import ScriptEditor from './ScriptEditor';
 import SubTabs from './SubTabs';

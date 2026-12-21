@@ -16,7 +16,7 @@ import {
   toSendRequest,
   withInheritedAuth,
   withoutSecrets,
-} from './request.ts';
+} from '@tiger-developer-platform/http-engine/request';
 
 const rows = (list: Array<{ name: string; value: string; enabled: boolean }>) =>
   list.map(({ name, value, enabled }) => [name, value, enabled]);

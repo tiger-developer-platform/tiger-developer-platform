@@ -120,10 +120,14 @@ All tabs live in one store, so groups, split view, pinning, ordering and "move t
 
 Give tab kinds of new modules a namespaced name, such as `http:request`. A module must only act on its own tabs: filter the store's tabs with its `owns` check before treating them as its own type. The database kinds (`query`, `table`, `er`, `compare`, `activity`) keep their old names so existing workspaces still load.
 
+## Shared packages
+
+`packages/http-engine` holds what makes up an HTTP request and a test scenario, with no UI and no I/O: the request draft and its conversion to a send request, checks and saved values, pre-request scripts (QuickJS), the collection runner, the scenario engine (with database steps, conditions and retries), scenario reports and SQL parameter literals. Everything it needs from outside (sending, queries, scripts' requests, the saved requests) is passed in. The web app imports it from its TypeScript sources through the `source` export condition (set in `vite.config.ts`, `tsconfig.app.json` and the test script); the service imports the compiled `dist`, so build the package before the service.
+
 ## Adding a module
 
 1. Service: create `src/modules/<name>/<name>-feature.module.ts` and add it to `FEATURE_MODULES`.
-2. Shared types: add them to `packages/contracts`.
+2. Shared types: add them to `packages/contracts`. Logic the UI and the service both run goes in a package of its own, like `packages/http-engine`.
 3. Web: create `src/modules/<name>/index.ts` that exports a `WorkbenchModule`. Add it to `MODULES` and call its `useWorkbench` in `useModules` (`src/App.tsx`).
 
 ## Next steps

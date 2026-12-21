@@ -1,12 +1,12 @@
 import type { HttpScenario, HttpScenarioRunSummary, HttpSendResponse } from '@tiger-developer-platform/contracts';
 
 import type { BaseTab, TabKindDefinition } from '../../core/workbench/types';
-import { createRequest, newId, type HttpRequestDraft } from './lib/request';
-import type { GraphqlSchema } from './lib/graphql';
+import { createRequest, newId, type HttpRequestDraft } from '@tiger-developer-platform/http-engine/request';
+import type { GraphqlSchema } from '@tiger-developer-platform/http-engine/graphql';
 import { createWebSocketDraft, type WebSocketDraft, type WebSocketEntry } from './lib/websocket';
-import type { ExtractResult, TestResult } from './lib/tests';
-import type { ScriptLog } from './lib/script';
-import { createDefinition, definitionJson, type ScenarioDefinition, type ScenarioStepResult, type ScenarioSummary } from './lib/scenario';
+import type { ExtractResult, TestResult } from '@tiger-developer-platform/http-engine/tests';
+import type { ScriptLog } from '@tiger-developer-platform/http-engine/script';
+import { createDefinition, definitionJson, type ScenarioDefinition, type ScenarioStepResult, type ScenarioSummary } from '@tiger-developer-platform/http-engine/scenario';
 
 export const HTTP_REQUEST_KIND = 'http:request';
 

@@ -5,7 +5,7 @@ import type { HttpCollection, HttpCollectionNode } from '@tiger-developer-platfo
 import { parseCurl } from './curl.ts';
 import { parsePostman } from './postman.ts';
 import { exportPostmanCollection } from './postman-export.ts';
-import { createOptions, createRequest, DEFAULT_REQUEST_OPTIONS, toCurl, toSendRequest } from './request.ts';
+import { createOptions, createRequest, DEFAULT_REQUEST_OPTIONS, toCurl, toSendRequest } from '@tiger-developer-platform/http-engine/request';
 
 const custom = {
   ...DEFAULT_REQUEST_OPTIONS,

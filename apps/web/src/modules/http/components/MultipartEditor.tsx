@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 
 import { AlertTriangle, Trash2, Upload } from '../../../core/icons';
 import { pickedFiles } from '../lib/pickedFiles';
-import { formatBytes, multipartRow, type MultipartRow } from '../lib/request';
+import { formatBytes, multipartRow, type MultipartRow } from '@tiger-developer-platform/http-engine/request';
 
 interface MultipartEditorProps {
   rows: MultipartRow[];

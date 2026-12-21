@@ -3,10 +3,10 @@ import { describe, it } from 'node:test';
 import type { HttpCollection, HttpCollectionNode } from '@tiger-developer-platform/contracts';
 
 import { parseCurl } from './curl.ts';
-import { fieldSnippet, graphqlBody, graphqlFromBody, graphqlVariablesProblem, operationName, parseSchema } from './graphql.ts';
+import { fieldSnippet, graphqlBody, graphqlFromBody, graphqlVariablesProblem, operationName, parseSchema } from '@tiger-developer-platform/http-engine/graphql';
 import { parsePostman } from './postman.ts';
 import { exportPostmanCollection } from './postman-export.ts';
-import { createRequest, toCurl, toSendRequest, unresolvedVariables } from './request.ts';
+import { createRequest, toCurl, toSendRequest, unresolvedVariables } from '@tiger-developer-platform/http-engine/request';
 
 const query = 'query User($id: ID!) {\n  user(id: $id) { name }\n}';
 

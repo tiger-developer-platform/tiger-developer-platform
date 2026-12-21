@@ -11,6 +11,7 @@ const node = (partial: Partial<HttpCollectionNode> & Pick<HttpCollectionNode, 'i
   parentId: null,
   request: null,
   auth: null,
+  script: '',
   position: 0,
   updatedAt: '',
   ...partial,

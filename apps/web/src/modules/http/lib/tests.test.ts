@@ -3,8 +3,8 @@ import { describe, it } from 'node:test';
 import type { HttpSendResponse } from '@tiger-developer-platform/contracts';
 
 import { readPostmanEvents, toPostmanTestScript } from './postman-tests.ts';
-import { createRequest } from './request.ts';
-import { createTests, extractRow, extractValues, parseJsonPath, readJsonPath, runTests, setVariables, testRow } from './tests.ts';
+import { createRequest } from '@tiger-developer-platform/http-engine/request';
+import { createTests, extractRow, extractValues, parseJsonPath, readJsonPath, runTests, setVariables, testRow } from '@tiger-developer-platform/http-engine/tests';
 
 const response = (partial: Partial<HttpSendResponse> = {}): HttpSendResponse => ({
   status: 201,

@@ -4,9 +4,9 @@ import type { HttpSendRequest, HttpSendResponse } from '@tiger-developer-platfor
 import Modal, { labelClass, primaryButtonClass, secondaryButtonClass } from '../../../core/components/Modal';
 import { NumberField, Toggle } from '../../../core/components/settingsControls';
 import { AlertTriangle, Check, Loader2, Play, Square, X } from '../../../core/icons';
-import { formatDuration, type Variables } from '../lib/request';
-import { runCollection, type RunDependencies, type RunItem, type RunStep, type RunSummary } from '../lib/runner';
-import type { VariableChanges } from '../lib/script';
+import { formatDuration, type Variables } from '@tiger-developer-platform/http-engine/request';
+import { runCollection, type RunDependencies, type RunItem, type RunStep, type RunSummary } from '@tiger-developer-platform/http-engine/runner';
+import type { VariableChanges } from '@tiger-developer-platform/http-engine/script';
 import { LOG_COLORS, METHOD_COLORS, statusColor } from './methodStyle';
 import { confirmDialog } from '../../../core/lib/dialogs';
 

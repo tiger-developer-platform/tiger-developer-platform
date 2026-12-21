@@ -14,7 +14,7 @@ import type {
 
 import type { ImportedVariable } from './postman.ts';
 import { exportPostmanCollection, exportPostmanEnvironment } from './postman-export.ts';
-import { createAuth, createRequest, withoutSecrets, type HttpRequestDraft, type RequestAuth } from './request.ts';
+import { createAuth, createRequest, withoutSecrets, type HttpRequestDraft, type RequestAuth } from '@tiger-developer-platform/http-engine/request';
 
 export const HTTP_FILE_FORMAT = 'tiger-developer-platform.http';
 /** Files exported before the app was renamed (Tiger Database Studio). */

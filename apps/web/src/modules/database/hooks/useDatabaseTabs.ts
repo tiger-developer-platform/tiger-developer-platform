@@ -19,7 +19,7 @@ import {
   substituteParameters,
   type ParameterValue,
   type QueryParameter,
-} from '../lib/queryParameters';
+} from '@tiger-developer-platform/http-engine/queryParameters';
 import { ScriptProgress, type StatementMarks } from '../lib/scriptRun';
 import { errorOutput, panelAfterRun } from '../lib/serverOutput';
 import { reviewStatements, type StatementReview } from '../lib/sqlSafety';

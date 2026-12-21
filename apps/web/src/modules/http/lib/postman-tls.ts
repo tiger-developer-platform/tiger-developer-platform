@@ -1,6 +1,6 @@
 import type { HttpTlsProtocol } from '@tiger-developer-platform/contracts';
 
-import { TLS_PROTOCOLS } from './request.ts';
+import { TLS_PROTOCOLS } from '@tiger-developer-platform/http-engine/request';
 
 /** Postman's names of TLS versions (as in OpenSSL's SSL_OP_NO_ flags). */
 const POSTMAN_NAMES: Record<HttpTlsProtocol, string> = {

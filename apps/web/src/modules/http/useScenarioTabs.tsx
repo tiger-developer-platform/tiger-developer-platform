@@ -21,9 +21,9 @@ import type { ScenariosActions } from './components/ScenariosPanel';
 import { useDatabaseConnections } from './hooks/useDatabaseConnections';
 import type { Environments } from './hooks/useEnvironments';
 import type { Scenarios } from './hooks/useScenarios';
-import { createRequest, variablesOf, type Variables } from './lib/request';
-import type { RunItem } from './lib/runner';
-import { QUERY_MAX_ROWS } from './lib/scenario-query';
+import { createRequest, variablesOf, type Variables } from '@tiger-developer-platform/http-engine/request';
+import type { RunItem } from '@tiger-developer-platform/http-engine/runner';
+import { QUERY_MAX_ROWS } from '@tiger-developer-platform/http-engine/scenario-query';
 import {
   createDefinition,
   createResults,
@@ -33,9 +33,9 @@ import {
   runScenario,
   type ResolvedRequest,
   type ScenarioStepResult,
-} from './lib/scenario';
-import type { ScriptOutcome } from './lib/script';
-import type { VariableScope } from './lib/tests';
+} from '@tiger-developer-platform/http-engine/scenario';
+import type { ScriptOutcome } from '@tiger-developer-platform/http-engine/script';
+import type { VariableScope } from '@tiger-developer-platform/http-engine/tests';
 import {
   createScenarioTab,
   isScenarioDirty,

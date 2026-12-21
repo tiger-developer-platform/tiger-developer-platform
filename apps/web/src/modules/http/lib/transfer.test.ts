@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { HttpCollection, HttpCollectionNode, HttpEnvironment } from '@tiger-developer-platform/contracts';
 
-import { createRequest, keyValue, NO_AUTH } from './request.ts';
-import { extractRow, testRow } from './tests.ts';
+import { createRequest, keyValue, NO_AUTH } from '@tiger-developer-platform/http-engine/request';
+import { extractRow, testRow } from '@tiger-developer-platform/http-engine/tests';
 import {
   exportFile,
   exportNative,

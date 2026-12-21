@@ -3,9 +3,9 @@ import type { HttpScenarioRunSummary } from '@tiger-developer-platform/contracts
 
 import ContextMenu from '../../../core/components/ContextMenu';
 import { Check, ChevronDown, ChevronRight, CircleX, Database, Download, Loader2, Play, Timer, X } from '../../../core/icons';
-import { formatBytes, formatDuration } from '../lib/request';
-import { failedResult, type ScenarioStepResult, type ScenarioSummary } from '../lib/scenario';
-import type { ResultQuery } from '../lib/scenario-query';
+import { formatBytes, formatDuration } from '@tiger-developer-platform/http-engine/request';
+import { failedResult, type ScenarioStepResult, type ScenarioSummary } from '@tiger-developer-platform/http-engine/scenario';
+import type { ResultQuery } from '@tiger-developer-platform/http-engine/scenario-query';
 import { LOG_COLORS, METHOD_COLORS, methodShort, statusColor } from './methodStyle';
 
 interface ScenarioResultsProps {

@@ -1,5 +1,5 @@
 
-import { defineConfig } from 'vite';
+import { defaultClientConditions, defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { readFileSync } from 'node:fs';
@@ -12,6 +12,10 @@ const { version } = JSON.parse(
 export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(version),
+  },
+  resolve: {
+    // Workspace packages are used from their TypeScript sources.
+    conditions: ['source', ...defaultClientConditions],
   },
   plugins: [
     react(),

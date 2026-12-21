@@ -3,8 +3,8 @@ import type { HttpCollectionsTree, HttpMethod } from '@tiger-developer-platform/
 
 import Modal, { primaryButtonClass, secondaryButtonClass } from '../../../core/components/Modal';
 import { ListChecks, Search } from '../../../core/icons';
-import { createRequest } from '../lib/request';
-import { runOrder } from '../lib/runner';
+import { createRequest } from '@tiger-developer-platform/http-engine/request';
+import { runOrder } from '@tiger-developer-platform/http-engine/runner';
 import { METHOD_COLORS, methodShort } from './methodStyle';
 
 interface RequestPickerDialogProps {

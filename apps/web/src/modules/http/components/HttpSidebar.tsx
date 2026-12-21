@@ -3,7 +3,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { FolderPlus, FolderTree, History, ListChecks, LocateFixed, Network, Plus, Search, Settings, ShieldCheck, Trash2, Upload, X, Zap } from '../../../core/icons';
 import { readStorage, writeStorage } from '../../../core/lib/storage';
 import type { HistoryEntry } from '../lib/history';
-import { urlLabel } from '../lib/request';
+import { urlLabel } from '@tiger-developer-platform/http-engine/request';
 import { METHOD_COLORS, methodShort, statusColor } from './methodStyle';
 import { confirmDialog } from '../../../core/lib/dialogs';
 

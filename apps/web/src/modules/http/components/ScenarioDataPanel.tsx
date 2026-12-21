@@ -1,7 +1,9 @@
 import { useRef, useState, type DragEvent } from 'react';
 
 import { AlertTriangle, RefreshCw, Table2, Trash2, Upload } from '../../../core/icons';
-import { DATA_FILE_ACCEPT, MAX_DATA_FILE_BYTES, MAX_DATA_ROWS, parseDataFile, type ScenarioData } from '../lib/scenario-data';
+import { MAX_DATA_ROWS, type ScenarioData } from '@tiger-developer-platform/http-engine/scenario-data';
+
+import { DATA_FILE_ACCEPT, MAX_DATA_FILE_BYTES, parseDataFile } from '../lib/scenario-data';
 
 /** Rows shown in the preview. */
 const PREVIEW_ROWS = 100;

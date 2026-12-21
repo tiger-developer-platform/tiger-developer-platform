@@ -27,7 +27,7 @@ import { formatShortcut } from '../../../core/lib/menu';
 import { shortcutFromEvent } from '../../../core/lib/shortcuts';
 import type { DatabaseConnections } from '../hooks/useDatabaseConnections';
 import type { Environments } from '../hooks/useEnvironments';
-import { formatDuration, newId } from '../lib/request';
+import { formatDuration, newId } from '@tiger-developer-platform/http-engine/request';
 import {
   delayStep,
   iterationCount,
@@ -39,11 +39,11 @@ import {
   type RequestStep,
   type ScenarioDefinition,
   type ScenarioStep,
-} from '../lib/scenario';
+} from '@tiger-developer-platform/http-engine/scenario';
 import type { ScenarioSection, ScenarioTab } from '../tabs';
-import { describeCondition } from '../lib/scenario-flow';
-import { queryTitle } from '../lib/scenario-query';
-import { htmlReport, junitReport, reportFileName, type ReportRun } from '../lib/scenario-report';
+import { describeCondition } from '@tiger-developer-platform/http-engine/scenario-flow';
+import { queryTitle } from '@tiger-developer-platform/http-engine/scenario-query';
+import { htmlReport, junitReport, reportFileName, type ReportRun } from '@tiger-developer-platform/http-engine/scenario-report';
 import { downloadText } from '../lib/download';
 import KeyValueEditor from './KeyValueEditor';
 import { METHOD_COLORS, methodShort } from './methodStyle';

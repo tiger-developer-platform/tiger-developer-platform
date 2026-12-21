@@ -5,7 +5,7 @@ import ContextMenu from '../../../core/components/ContextMenu';
 import { ChevronDown, ChevronRight, Ellipsis, Folder, FolderOpen, Plus, Search, Upload, X } from '../../../core/icons';
 import type { MenuEntry } from '../../../core/lib/menu';
 import { readStorage, writeStorage } from '../../../core/lib/storage';
-import { createRequest } from '../lib/request';
+import { createRequest } from '@tiger-developer-platform/http-engine/request';
 import { METHOD_COLORS, methodShort } from './methodStyle';
 import type { SettingsTarget } from './NodeSettingsDialog';
 

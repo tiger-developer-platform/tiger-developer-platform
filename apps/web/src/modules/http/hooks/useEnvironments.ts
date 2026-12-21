@@ -4,7 +4,7 @@ import type { HttpEnvironment, SaveHttpEnvironmentPayload } from '@tiger-develop
 import { errorMessage } from '../../../core/api/client';
 import { readStorage, writeStorage } from '../../../core/lib/storage';
 import { httpApi } from '../api';
-import { variablesOf } from '../lib/request';
+import { variablesOf } from '@tiger-developer-platform/http-engine/request';
 import { alertDialog } from '../../../core/lib/dialogs';
 
 const ACTIVE_KEY = 'tiger.http.environment';

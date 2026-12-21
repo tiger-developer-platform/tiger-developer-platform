@@ -390,21 +390,18 @@ importers:
       '@codemirror/view':
         specifier: ^6.43.15
         version: 6.43.15
-      '@jitl/quickjs-singlefile-browser-release-sync':
-        specifier: 0.32.0
-        version: 0.32.0
       '@lezer/highlight':
         specifier: ^1.2.5
         version: 1.2.5
       '@tiger-developer-platform/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@tiger-developer-platform/http-engine':
+        specifier: workspace:*
+        version: link:../../packages/http-engine
       codemirror:
         specifier: ^6.0.2
         version: 6.0.2
-      quickjs-emscripten-core:
-        specifier: 0.32.0
-        version: 0.32.0
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -459,6 +456,25 @@ importers:
         version: 8.3.8(@types/node@24.19.2)(jiti@2.7.0)(terser@5.51.2)
 
   packages/contracts: {}
+
+  packages/http-engine:
+    dependencies:
+      '@jitl/quickjs-singlefile-browser-release-sync':
+        specifier: 0.32.0
+        version: 0.32.0
+      quickjs-emscripten-core:
+        specifier: 0.32.0
+        version: 0.32.0
+    devDependencies:
+      '@tiger-developer-platform/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@types/node':
+        specifier: ^24.19.2
+        version: 24.19.2
+      typescript:
+        specifier: ~6.0.3
+        version: 6.0.3
 
 packages:
 

@@ -1,6 +1,6 @@
 import type { HttpWebSocketConnect, HttpWebSocketEvent, HttpWebSocketMessage } from '@tiger-developer-platform/contracts';
 
-import { createAuth, createRequest, newId, resolveVariables, toSendRequest, type KeyValue, type RequestAuth, type Variables } from './request.ts';
+import { createAuth, createRequest, newId, resolveVariables, toSendRequest, type KeyValue, type RequestAuth, type Variables } from '@tiger-developer-platform/http-engine/request';
 
 export type MessageFormat = 'text' | 'json' | 'binary';
 

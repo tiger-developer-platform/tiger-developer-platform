@@ -1,6 +1,6 @@
 import type { DatabaseType, HttpSendResponse, QueryResult } from '@tiger-developer-platform/contracts';
 
-import { parameterLiteral } from '../../database/lib/queryParameters.ts';
+import { parameterLiteral } from './queryParameters.ts';
 import type { Variables } from './request.ts';
 
 /*

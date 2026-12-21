@@ -4,7 +4,7 @@ import type { HttpCollection, HttpCollectionNode, HttpEnvironment } from '@tiger
 
 import { parsePostman } from './postman.ts';
 import { exportPostmanCollection, exportPostmanEnvironment } from './postman-export.ts';
-import { createRequest, DEFAULT_REQUEST_OPTIONS, keyValue, multipartRow, NO_AUTH } from './request.ts';
+import { createRequest, DEFAULT_REQUEST_OPTIONS, keyValue, multipartRow, NO_AUTH } from '@tiger-developer-platform/http-engine/request';
 
 const collection: HttpCollection = {
   id: 'c1',

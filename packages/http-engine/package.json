@@ -1,0 +1,28 @@
+{
+  "name": "@tiger-developer-platform/http-engine",
+  "version": "0.0.1",
+  "private": true,
+  "description": "HTTP requests, checks, scripts and test scenarios as plain TypeScript, shared by the web UI and the local service.",
+  "type": "module",
+  "exports": {
+    "./*": {
+      "source": "./src/*.ts",
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"src/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@jitl/quickjs-singlefile-browser-release-sync": "0.32.0",
+    "quickjs-emscripten-core": "0.32.0"
+  },
+  "devDependencies": {
+    "@tiger-developer-platform/contracts": "workspace:*",
+    "@types/node": "^24.19.2",
+    "typescript": "~6.0.3"
+  }
+}

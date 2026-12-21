@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 
 import { readStorage, writeStorage } from '../../../core/lib/storage';
-import { createRequest, newId, withoutSecrets, type HttpRequestDraft } from './request';
+import { createRequest, newId, withoutSecrets, type HttpRequestDraft } from '@tiger-developer-platform/http-engine/request';
 
 /** History keeps no auth secrets (it is stored as plain text on this device). */
 const forHistory = (request: HttpRequestDraft): HttpRequestDraft => ({ ...request, auth: withoutSecrets(request.auth) });

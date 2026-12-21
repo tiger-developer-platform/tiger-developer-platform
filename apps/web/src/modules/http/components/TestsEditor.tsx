@@ -11,7 +11,7 @@ import {
   type TestOperator,
   type TestRow,
   type ValueSource,
-} from '../lib/tests';
+} from '@tiger-developer-platform/http-engine/tests';
 
 interface TestsEditorProps {
   tests: TestRow[];

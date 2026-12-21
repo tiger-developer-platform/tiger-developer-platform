@@ -26,6 +26,7 @@ const node = (id: string, name: string, request: Record<string, unknown>, collec
   parentId: null,
   request: createRequest(request) as unknown as Record<string, unknown>,
   auth: null,
+  script: '',
   position: 0,
   updatedAt: '',
 });
@@ -68,7 +69,7 @@ function setup(definition: Partial<ScenarioDefinition>, environment: Record<stri
         const found = nodes.get(id);
         return found ? ({ node: found, request: createRequest(found.request), folder: '', collectionId: found.collectionId, location: found.collectionId } satisfies ResolvedRequest) : null;
       },
-      collectionVariables: (id) => (id === 'c1' ? { base: 'http://one', userId: '1' } : { base: 'http://two' }),
+      collectionVariables: (id): Record<string, string> => (id === 'c1' ? { base: 'http://one', userId: '1' } : { base: 'http://two' }),
       environmentVariables: environment,
       prepare: (item, variables) => toSendRequest(item.request, variables),
       send: async (request) => {

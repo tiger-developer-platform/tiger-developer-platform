@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { mongoEditableFind, mongoFindCommand, reviewMongoCommands } from './mongo.ts';
-import { findParameters } from './queryParameters.ts';
+import { findParameters } from '@tiger-developer-platform/http-engine/queryParameters';
 import { reviewStatements } from './sqlSafety.ts';
 import { splitStatements } from './sqlStatements.ts';
 

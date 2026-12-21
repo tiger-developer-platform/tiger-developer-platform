@@ -2,7 +2,7 @@ import type { HttpTlsProtocol } from '@tiger-developer-platform/contracts';
 
 import { inputClass, labelClass } from '../../../core/components/Modal';
 import { hintClass, NumberField, Segmented, Toggle } from '../../../core/components/settingsControls';
-import { DEFAULT_REQUEST_OPTIONS, TLS_PROTOCOLS, type HttpVersion, type RequestOptions } from '../lib/request';
+import { DEFAULT_REQUEST_OPTIONS, TLS_PROTOCOLS, type HttpVersion, type RequestOptions } from '@tiger-developer-platform/http-engine/request';
 
 interface RequestSettingsProps {
   id: string;

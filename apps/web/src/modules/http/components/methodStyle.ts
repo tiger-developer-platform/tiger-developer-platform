@@ -1,5 +1,5 @@
 import type { HttpMethod } from '@tiger-developer-platform/contracts';
-import type { ScriptLogLevel } from '../lib/script';
+import type { ScriptLogLevel } from '@tiger-developer-platform/http-engine/script';
 
 /** Text color of each method (badges, the method picker, history). */
 export const METHOD_COLORS: Record<HttpMethod, string> = {

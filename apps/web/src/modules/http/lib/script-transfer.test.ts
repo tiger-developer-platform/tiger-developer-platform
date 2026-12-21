@@ -4,9 +4,9 @@ import type { HttpCollection, HttpCollectionNode, HttpSendResponse } from '@tige
 
 import { parsePostman } from './postman.ts';
 import { exportPostmanCollection } from './postman-export.ts';
-import { createRequest } from './request.ts';
-import { runCollection, runOrder, type RunStep } from './runner.ts';
-import { runScripts, scriptRequestOf } from './script.ts';
+import { createRequest } from '@tiger-developer-platform/http-engine/request';
+import { runCollection, runOrder, type RunStep } from '@tiger-developer-platform/http-engine/runner';
+import { runScripts, scriptRequestOf } from '@tiger-developer-platform/http-engine/script';
 import { exportNative, folderAsCollection, parseNative } from './transfer.ts';
 
 const collection: HttpCollection = {

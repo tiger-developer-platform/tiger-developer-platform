@@ -55,7 +55,7 @@ import CursorStatus from './components/CursorStatus';
 import DatabaseQuickOpen from './components/DatabaseQuickOpen';
 import { databases, isMongo, qualifiedName, quoteIdentifier, selectFirstRows } from './lib/databases';
 import { mongoFindCommand } from './lib/mongo';
-import type { ParameterValue, QueryParameter } from './lib/queryParameters';
+import type { ParameterValue, QueryParameter } from '@tiger-developer-platform/http-engine/queryParameters';
 import {
   readRecentKeys,
   rememberRecentKey,

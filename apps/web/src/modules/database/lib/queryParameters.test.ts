@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { locateError } from './errorLocation.ts';
-import { findParameters, parameterLiteral, substituteParameters } from './queryParameters.ts';
+import { findParameters, parameterLiteral, substituteParameters } from '@tiger-developer-platform/http-engine/queryParameters';
 
 const labels = (sql: string, type: Parameters<typeof findParameters>[1] = 'sqlite') =>
   findParameters(sql, type).map((parameter) => parameter.label);

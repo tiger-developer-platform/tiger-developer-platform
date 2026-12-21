@@ -18,8 +18,8 @@ import SaveRequestDialog, { type SaveTarget } from './components/SaveRequestDial
 import { useCollections } from './hooks/useCollections';
 import { useEnvironments } from './hooks/useEnvironments';
 import { useHttpHistory } from './lib/history';
-import { graphqlVariablesProblem, INTROSPECTION_QUERY, parseSchema } from './lib/graphql';
-import { runOrder, type RunItem } from './lib/runner';
+import { graphqlVariablesProblem, INTROSPECTION_QUERY, parseSchema } from '@tiger-developer-platform/http-engine/graphql';
+import { runOrder, type RunItem } from '@tiger-developer-platform/http-engine/runner';
 import {
   applyScriptRequest,
   hasChanges,
@@ -28,8 +28,8 @@ import {
   scriptVariables,
   type ScriptSource,
   type VariableChanges,
-} from './lib/script';
-import { extractValues, runTests, setVariables, type ExtractResult, type VariableScope } from './lib/tests';
+} from '@tiger-developer-platform/http-engine/script';
+import { extractValues, runTests, setVariables, type ExtractResult, type VariableScope } from '@tiger-developer-platform/http-engine/tests';
 import type { ExportTarget } from './lib/transfer.ts';
 import { variableSources, type VariableOrigin } from './lib/variable-sources';
 import { fileBase64, pickedFiles } from './lib/pickedFiles';
@@ -46,7 +46,7 @@ import {
   withInheritedAuth,
   type HttpRequestDraft,
   type Variables,
-} from './lib/request';
+} from '@tiger-developer-platform/http-engine/request';
 import NodeSettingsDialog, { type SettingsChange, type SettingsTarget } from './components/NodeSettingsDialog';
 import type { InheritedAuth } from './components/HttpRequestView';
 import { createHttpTab, inFlight, isDirty, isHttpModuleTab, isHttpTab, isScenarioTab, isWebSocketTab, requestSnapshot, type HttpModuleTab, type HttpTab, type SavedLink } from './tabs';

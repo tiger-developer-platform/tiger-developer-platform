@@ -1,6 +1,6 @@
 import type { HttpMethod, HttpTlsProtocol } from '@tiger-developer-platform/contracts';
 
-import { graphqlFromBody } from './graphql.ts';
+import { graphqlFromBody } from '@tiger-developer-platform/http-engine/graphql';
 import {
   createOptions,
   createRequest,
@@ -15,7 +15,7 @@ import {
   type KeyValue,
   type MultipartRow,
   type RequestOptions,
-} from './request.ts';
+} from '@tiger-developer-platform/http-engine/request';
 
 /** Last part of a path, for / and \\ separators. */
 const baseName = (filePath: string) => filePath.split(/[\\/]/).pop() || filePath;
