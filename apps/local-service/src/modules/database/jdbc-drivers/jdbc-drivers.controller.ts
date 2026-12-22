@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 
+import { readBody } from '../../../core/http/read-body';
 import { publicPresets } from './driver-presets';
 import {
   CreateJdbcDriverDto,
@@ -21,26 +22,6 @@ import {
   UpdateJdbcDriverDto,
 } from './dto/jdbc-driver.dto';
 import { JdbcDriversService, MAX_JAR_BYTES } from './jdbc-drivers.service';
-
-/** Reads the request body (raw bytes); stops when the limit is exceeded. */
-function readBody(request: Request, limit: number): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    let size = 0;
-
-    request.on('data', (chunk: Buffer) => {
-      size += chunk.length;
-      if (size > limit) {
-        reject(new BadRequestException('The file is larger than 200 MB.'));
-        request.destroy();
-        return;
-      }
-      chunks.push(chunk);
-    });
-    request.on('end', () => resolve(Buffer.concat(chunks)));
-    request.on('error', reject);
-  });
-}
 
 @Controller('drivers')
 export class JdbcDriversController {

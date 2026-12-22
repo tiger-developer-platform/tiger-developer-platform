@@ -11,7 +11,6 @@
     "test": "node --conditions=source --test \"src/**/*.test.ts\""
   },
   "dependencies": {
-    "@tiger-developer-platform/http-engine": "workspace:*",
     "@codemirror/autocomplete": "^6.20.4",
     "@codemirror/commands": "^6.11.1",
     "@codemirror/lang-javascript": "^6.2.5",
@@ -23,7 +22,19 @@
     "@codemirror/view": "^6.43.15",
     "@lezer/highlight": "^1.2.5",
     "@tiger-developer-platform/contracts": "workspace:*",
+    "@tiger-developer-platform/http-engine": "workspace:*",
+    "@tiptap/core": "^3.35.3",
+    "@tiptap/extension-code-block-lowlight": "^3.35.3",
+    "@tiptap/extension-highlight": "^3.35.3",
+    "@tiptap/extension-list": "^3.35.3",
+    "@tiptap/extension-table": "^3.35.3",
+    "@tiptap/extension-text-style": "^3.35.3",
+    "@tiptap/extensions": "^3.35.3",
+    "@tiptap/pm": "^3.35.3",
+    "@tiptap/react": "^3.35.3",
+    "@tiptap/starter-kit": "^3.35.3",
     "codemirror": "^6.0.2",
+    "lowlight": "^3.3.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "sql-formatter": "^15.10.0"

@@ -143,6 +143,11 @@ export async function request<T>(
   return response.json() as Promise<T>;
 }
 
+/** Endpoint returning a file (an image). */
+export async function requestBlob(endpoint: string): Promise<Blob> {
+  return (await send(endpoint, {})).blob();
+}
+
 /**
  * Endpoint returning an NDJSON stream: each line is parsed and passed to
  * `onEvent`. Error responses before the stream starts become an ApiError, as in `request`.

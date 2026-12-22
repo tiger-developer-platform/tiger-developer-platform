@@ -1,6 +1,6 @@
 # Architecture
 
-Tiger Developer Platform is built as a **core** (the shell every tool shares) plus **modules** (one per tool). There are three modules: `database`, `http` (an API client) and `load` (load tests of HTTP scenarios). New tools are added as new modules next to them, without changing the core.
+Tiger Developer Platform is built as a **core** (the shell every tool shares) plus **modules** (one per tool). There are four modules: `database`, `http` (an API client), `load` (load tests of HTTP scenarios) and `notes`. New tools are added as new modules next to them, without changing the core.
 
 ## The rule
 
@@ -34,6 +34,8 @@ modules/
     connections/ drivers/ jdbc-drivers/ queries/
   load/
     load-feature.module.ts   Load tests (/load/plans, /load/runs)
+  notes/
+    notes-feature.module.ts  Notebooks, sections, pages, versions, images and trash (/notes)
   http/
     http-feature.module.ts
     http-client.service.ts   Sends requests for the UI (POST /http/send), with undici:
@@ -91,6 +93,12 @@ modules/
     useLoadCatalog.ts The HTTP client's scenarios, collections and environments (read through the API)
     tabs.ts           The "load:plan" tab kind
     components/       Plan view, profile and threshold editors, live dashboard and charts, saved runs
+  notes/
+    index.ts          notesModule
+    useNotesWorkbench.tsx  The notes tree, and what can be done with its items
+    tabs.ts           The "notes:page" tab kind (only the page's id and title are stored)
+    lib/              Autosave, open pages and drafts, drag and drop rules, editor extensions, export
+    components/       Page editor (loaded on first use) and toolbar, tree, tasks, trash, versions
 ```
 
 The web `load` module reads the HTTP client's data through the service API, not by importing the `http` module. When it creates HTTP collections and scenarios (JMeter import), it tells the `http` module to reload them through `core/lib/dataChanges.ts`.
@@ -138,6 +146,18 @@ Give tab kinds of new modules a namespaced name, such as `http:request`. A modul
 
 A load test plan (`load_plans`, migration 17) names a scenario and holds its config: the profile (constant users for a time, or ramping stages), think time and thresholds. To run it the UI posts the plan's config with a bundle (`LoadBundle`): the scenario definition, its saved requests with what they inherit (auth and its OAuth token owner, pre-request scripts) and the collection and environment variables. The service runs it in-process with the engine's `LoadRunner` (`packages/http-engine/src/load-runner.ts`), one run at a time: each virtual user runs the scenario again and again, one iteration at a time with fresh run values and the next data row; requests go through `HttpClientService` (its agents, certificates, proxy and OAuth tokens) and database steps through `ConnectionQueryService` (without history). `LoadMetrics` keeps response times in log-scale buckets (about 2% precision, fixed memory), per step, overall and per second. A request counts as failed on an error, a failed check, or a 4xx/5xx status when the step does not check the status itself. Thresholds with "abort" stop the run as soon as they fail. `GET /load/runs/:id?after=<second>` serves a running run's state for polling; finished runs are saved with their timeline (the latest 30 per plan). `LoadSamples` (`load-samples.ts`) keeps the requests one by one within fixed limits (the first ones, then only failed ones) and masks secrets before keeping them: secret variables and auth values (sent as `secrets` in the bundle or read from its auth), sensitive headers and fields. They are saved with the run in `load_run_samples` (migration 18, compressed) and served by `GET /load/runs/:id/requests`. The status `passed` of a run without thresholds is shown as "Completed" (`runOutcome`).
 
+## Notes
+
+Notebooks hold sections, sections hold pages, and a page can have subpages (`notebooks`, `note_sections`, `note_pages`, migration 19). A page's content is the editor's document (Tiptap, ProseMirror JSON). On each save the service reads its plain text and tasks from it (`note-content.ts`) for search, task counts and the task list. Search compares text folded to lower case without accents (`foldText`; "İ", "I" and "ı" are the same letter).
+
+- **Saving.** `PageSaver` (web, `lib/pageSaver.ts`) saves a moment after the last change, one save at a time, and tries again after an error. A save of the content names the `revision` it started from; when the service has a newer one it answers 409 and the user chooses which to keep. A save without a revision overwrites, and always keeps the replaced content as a version; other saves keep one at most every ten minutes (`note_page_versions`, the latest 50).
+- **Windows.** `lib/openPages.ts` knows the pages open in the window. Unsaved changes are written to local storage when the window closes and restored when the page is next opened. Windows tell each other about changes over a `BroadcastChannel`; a page without unsaved changes loads again.
+- **Task list.** A task is named by its position among the page's tasks and its text; checking it is refused when the text there is another one by then. The UI changes a page this way through `changePage`, which saves the page's open editor first and loads it again after.
+- **New pages.** The UI chooses a page's id, so its tab opens at once while the page is created.
+- **Images** are kept in `note_assets` and named by id in the document (`noteImage`); the UI fetches them with its session token. `<img>` tags of pasted HTML are dropped, so a page never loads anything from the web.
+- **Trash.** Deleting sets `deleted_at` on the item only; what is in it is hidden with it. At start the service removes items deleted over 30 days ago, and images older than 7 days that no page or version uses.
+- **Notes file** (`.tdpnotes`, `notes-file.ts`): gzipped JSON with `format: "tiger-developer-platform.notes"` and a `version`. It holds notebooks, sections or pages (a subpage names its page by index) with the editor's documents, and their images as base64. The service writes and reads it (`notes-transfer.service.ts`), up to 400 MB of JSON. An import checks everything in the file, runs in one transaction, and gives every item and image a new id, so it cannot change existing notes or refer to their images.
+
 ## Adding a module
 
 1. Service: create `src/modules/<name>/<name>-feature.module.ts` and add it to `FEATURE_MODULES`.
@@ -150,7 +170,7 @@ These are known limits of the current split:
 
 - **Quick Open.** One module renders Quick Open. Split it into providers that each module contributes, so results from all modules appear together.
 - **Settings and shortcuts.** `AppSettings` and the shortcut list still hold database-specific fields (row limits, formatting, snippets). Give each module its own settings slice and shortcut definitions.
-- **Storage migrations.** The service has a single `user_version` migration chain, shared by both modules (the HTTP tables are migrations 9 and 10). Give each module its own migrations, tracked per module.
+- **Storage migrations.** The service has a single `user_version` migration chain, shared by all modules (the HTTP tables are migrations 9 and 10). Give each module its own migrations, tracked per module.
 - **Contracts.** `packages/contracts` is one file. Split it by module.
 - **HTTP client.** Multipart files chosen in the desktop app are stored by path and read by the service when the request is sent; in the browser there is no path, so the file is kept in memory and sent as base64 (it must be chosen again after a reload).
 

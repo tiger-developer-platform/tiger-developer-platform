@@ -5,7 +5,7 @@
 <h1 align="center">Tiger Developer Platform</h1>
 
 <p align="center">
-  A desktop toolkit for developers: a database client and an HTTP client in one fast, local-first app.
+  A desktop toolkit for developers: a database client, an HTTP client, load testing and notes in one fast, local-first app.
 </p>
 
 <p align="center">
@@ -18,6 +18,7 @@
   <a href="#download">Download</a> ·
   <a href="#databases">Databases</a> ·
   <a href="#http-client">HTTP client</a> ·
+  <a href="#notes">Notes</a> ·
   <a href="#security-and-privacy">Security</a> ·
   <a href="DEVELOPMENT.md">Development</a> ·
   <a href="ARCHITECTURE.md">Architecture</a>
@@ -32,6 +33,7 @@ Tiger Developer Platform brings the tools developers reach for every day into on
 - **Databases**: a SQL and MongoDB client for PostgreSQL, MySQL, MariaDB, SQLite, SQL Server, Oracle, IBM i (AS400), Db2 for LUW, ClickHouse and MongoDB, with an editor, a data viewer, schema tools and safe editing.
 - **HTTP client**: requests, collections, environments, OAuth 2.0, pre-request scripts, response checks, GraphQL, WebSocket, a collection runner and API test scenarios.
 - **Load testing**: HTTP test scenarios run by many virtual users at once, with live response times, throughput and errors, thresholds, run history and comparison, and JMeter test plan import.
+- **Notes**: notebooks with sections of rich-text pages, with task lists, tables, code and images.
 
 Everything runs on your machine. Connections, requests and history are stored locally, secrets are kept encrypted or in the OS credential store, and requests are sent by a local service, so browser CORS rules do not apply.
 
@@ -143,10 +145,20 @@ DDL from database generators (Oracle `DBMS_METADATA`, IBM i `GENERATE_SQL`, Clic
 - **Runs**: the latest 30 runs of each load test are kept; two of them can be compared side by side. Each run lists its requests one by one with the headers and body sent, the response and the checks, by step or only the failed ones. A run keeps its first 4,000 requests (fewer when they are large), then up to 1,000 more failed ones; the start of each body is kept, and secrets are masked. A run can be saved as a JUnit XML report (one test case per threshold) or a self-contained HTML report with its charts.
 - **JMeter import**: a JMeter test plan (`.jmx`) becomes a collection with its HTTP requests (with defaults, headers and bodies), a scenario that sends them (response assertions and duration assertions become checks, JSON extractors value saves, timers pauses, user defined variables scenario variables) and a load test from its thread group (users, ramp-up, duration and think time). Elements that cannot be converted, such as CSV data sets, regular expression extractors or scripts, are listed before anything is created.
 
+## Notes
+
+- **Notebooks**: colored notebooks and sections with pages and subpages, reordered and moved by drag and drop. Pages open in tabs, so a note can stay beside a query or a request in a split view. Pages used often can be added to the favorites.
+- **Editor**: headings, lists, task lists, tables, quotes, links, text colors and highlights, code blocks with syntax highlighting, and images (pasted, dropped or chosen, up to 15 MB each). Markdown shortcuts work while typing: `# ` for a heading, `- ` for a list, `[ ] ` for a task and three backticks for a code block.
+- **Saving**: pages save themselves. Changes that could not be saved when the app closed are brought back the next time the page is opened, and a page edited in two windows is never overwritten without asking. Earlier contents are kept every ten minutes while a page is edited (the latest 50) and can be restored.
+- **Finding**: search in titles and text, ignoring case and accents, and a list of the open tasks of every page, where tasks can be added (to a page named "Tasks") and checked off.
+- **Trash**: deleted pages, sections and notebooks can be restored for 30 days.
+- **Import and export**: everything, a notebook, a section or a page with its subpages as a `.tdpnotes` file, to back notes up or move them to another computer with nothing lost in formatting or images. An import only adds notes and never changes the ones already there. The trash and earlier versions are not in the file, and the file is not encrypted.
+- **Sharing**: a page as Markdown or a self-contained HTML file, with its images.
+
 ## Security and privacy
 
 - **Local first**: no account and no telemetry. Data is stored in a SQLite database in your user data folder ([locations](#data-locations)). The app goes online only for your own connections and requests, update checks on GitHub Releases, and driver downloads you start.
-- **Secrets**: database passwords are kept in the OS credential store (Keychain, Windows Credential Manager, Secret Service). Secret HTTP variables, tokens, passwords, API keys and client secrets are stored encrypted with a key held in the credential store. OAuth access tokens never leave the local service, and history keeps no secrets.
+- **Secrets**: database passwords are kept in the OS credential store (Keychain, Windows Credential Manager, Secret Service). Secret HTTP variables, tokens, passwords, API keys and client secrets are stored encrypted with a key held in the credential store. OAuth access tokens never leave the local service, and history keeps no secrets. Notes are stored as plain text in the app's database, so keep passwords out of them.
 - **Local service**: the UI talks to the service over `127.0.0.1` with a per-session token.
 - **Script sandbox**: pre-request scripts run in a QuickJS interpreter compiled to WebAssembly, with memory and time limits and no access to the app, its storage or the network other than `tdp.sendRequest`. Imports that contain scripts are flagged so you can review them first.
 - **Safe database work**: read-only connections are enforced by the service, and risky statements are confirmed before they run.
@@ -185,4 +197,4 @@ See [DEVELOPMENT.md](DEVELOPMENT.md) for tests, packaging, releases, environment
 
 ## Acknowledgements
 
-Icons from [Lucide](https://lucide.dev) (ISC license). The bundled Java runtime is [Eclipse Temurin](https://adoptium.net). Pre-request scripts run on [QuickJS](https://bellard.org/quickjs/) through [quickjs-emscripten](https://github.com/justjake/quickjs-emscripten).
+Icons from [Lucide](https://lucide.dev) (ISC license). The bundled Java runtime is [Eclipse Temurin](https://adoptium.net). The notes editor is built on [Tiptap](https://tiptap.dev) (MIT license). Pre-request scripts run on [QuickJS](https://bellard.org/quickjs/) through [quickjs-emscripten](https://github.com/justjake/quickjs-emscripten).

@@ -1,0 +1,169 @@
+/* Content of a note page (the editor and the preview of versions). */
+.note-content {
+  color: var(--c-d5d8df);
+  font-size: 14.5px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.note-content.ProseMirror {
+  min-height: 40vh;
+  outline: none;
+}
+.note-content > * + * {
+  margin-top: 0.6em;
+}
+.note-content h1,
+.note-content h2,
+.note-content h3 {
+  color: var(--c-f3f4f6);
+  font-weight: 600;
+  line-height: 1.3;
+}
+.note-content h1 { font-size: 1.6em; margin-top: 1.1em; }
+.note-content h2 { font-size: 1.3em; margin-top: 1em; }
+.note-content h3 { font-size: 1.1em; margin-top: 0.9em; }
+.note-content > :first-child { margin-top: 0; }
+
+.note-content ul,
+.note-content ol {
+  padding-left: 1.5em;
+}
+.note-content ul { list-style: disc; }
+.note-content ul ul { list-style: circle; }
+.note-content ol { list-style: decimal; }
+.note-content li + li { margin-top: 0.15em; }
+
+.note-content ul[data-type='taskList'] {
+  list-style: none;
+  padding-left: 0.1em;
+}
+.note-content ul[data-type='taskList'] li {
+  display: flex;
+  gap: 0.6em;
+}
+.note-content ul[data-type='taskList'] li > label {
+  flex: none;
+  user-select: none;
+}
+.note-content ul[data-type='taskList'] li > div {
+  flex: 1;
+  min-width: 0;
+}
+.note-content ul[data-type='taskList'] input {
+  accent-color: var(--color-blue-500);
+  cursor: pointer;
+  height: 14px;
+  vertical-align: -2px;
+  width: 14px;
+}
+.note-content li[data-checked='true'] > div > p {
+  color: var(--c-737d8d);
+  text-decoration: line-through;
+}
+
+.note-content a {
+  color: var(--color-blue-400);
+  cursor: text;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.note-content mark {
+  border-radius: 2px;
+  color: inherit;
+  padding: 0 1px;
+}
+.note-content blockquote {
+  border-left: 3px solid var(--c-4b5563);
+  color: var(--c-aab1bd);
+  padding-left: 1em;
+}
+.note-content hr {
+  border: 0;
+  border-top: 1px solid var(--c-343a46);
+  margin: 1.4em 0;
+}
+.note-content hr.ProseMirror-selectednode {
+  border-top-color: var(--color-blue-500);
+}
+
+.note-content code {
+  background: var(--c-202530);
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  padding: 0.15em 0.35em;
+}
+.note-content pre {
+  background: var(--c-171a21);
+  border: 1px solid var(--c-292d36);
+  border-radius: 8px;
+  line-height: 1.55;
+  overflow-x: auto;
+  padding: 0.8em 1em;
+}
+.note-content pre code {
+  background: none;
+  overflow-wrap: normal;
+  padding: 0;
+  white-space: pre;
+}
+.note-content :is(.hljs-comment, .hljs-quote, .hljs-meta) { color: var(--tree-muted); }
+.note-content :is(.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-type) { color: var(--tree-bool); }
+.note-content :is(.hljs-string, .hljs-regexp, .hljs-addition) { color: var(--tree-string); }
+.note-content :is(.hljs-number, .hljs-symbol, .hljs-bullet) { color: var(--tree-number); }
+.note-content :is(.hljs-title, .hljs-section, .hljs-name, .hljs-attr, .hljs-attribute, .hljs-property) { color: var(--tree-key); }
+.note-content :is(.hljs-built_in, .hljs-variable, .hljs-template-variable, .hljs-params) { color: var(--tree-special); }
+.note-content .hljs-deletion { color: var(--color-red-400); }
+
+.note-content .tableWrapper {
+  overflow-x: auto;
+}
+.note-content table {
+  border-collapse: collapse;
+  width: 100%;
+  table-layout: fixed;
+}
+.note-content :is(td, th) {
+  border: 1px solid var(--c-343a46);
+  min-width: 80px;
+  padding: 0.35em 0.6em;
+  position: relative;
+  text-align: left;
+  vertical-align: top;
+}
+.note-content th {
+  background: var(--c-1a1e27);
+  font-weight: 600;
+}
+.note-content .selectedCell::after {
+  background: var(--selection, rgba(59, 130, 246, 0.25));
+  content: '';
+  inset: 0;
+  opacity: 0.6;
+  pointer-events: none;
+  position: absolute;
+}
+.note-content .column-resize-handle {
+  background: var(--color-blue-500);
+  bottom: 0;
+  pointer-events: none;
+  position: absolute;
+  right: -1px;
+  top: 0;
+  width: 2px;
+}
+.note-content.resize-cursor {
+  cursor: col-resize;
+}
+
+.note-content .note-image img {
+  border-radius: 4px;
+  max-width: 100%;
+}
+.note-content p.is-editor-empty:first-child::before {
+  color: var(--c-596273);
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+}

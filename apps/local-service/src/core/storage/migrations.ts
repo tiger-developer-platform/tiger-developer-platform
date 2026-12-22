@@ -463,4 +463,67 @@ export const migrations: Migration[] = [
       );
     `,
   },
+  {
+    version: 19,
+    description: 'Notes: notebooks, sections, pages, page versions and images',
+    up: `
+      CREATE TABLE IF NOT EXISTS notebooks (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        color TEXT NOT NULL,
+        position INTEGER NOT NULL DEFAULT 0,
+        deleted_at TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS note_sections (
+        id TEXT PRIMARY KEY,
+        notebook_id TEXT NOT NULL REFERENCES notebooks(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        color TEXT NOT NULL,
+        position INTEGER NOT NULL DEFAULT 0,
+        deleted_at TEXT
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_note_sections_notebook ON note_sections(notebook_id);
+
+      CREATE TABLE IF NOT EXISTS note_pages (
+        id TEXT PRIMARY KEY,
+        section_id TEXT NOT NULL REFERENCES note_sections(id) ON DELETE CASCADE,
+        parent_id TEXT REFERENCES note_pages(id) ON DELETE CASCADE,
+        title TEXT NOT NULL DEFAULT '',
+        content_json TEXT NOT NULL,
+        body_text TEXT NOT NULL DEFAULT '',
+        search_text TEXT NOT NULL DEFAULT '',
+        favorite INTEGER NOT NULL DEFAULT 0,
+        open_tasks INTEGER NOT NULL DEFAULT 0,
+        done_tasks INTEGER NOT NULL DEFAULT 0,
+        position INTEGER NOT NULL DEFAULT 0,
+        revision INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        deleted_at TEXT
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_note_pages_section ON note_pages(section_id);
+      CREATE INDEX IF NOT EXISTS idx_note_pages_parent ON note_pages(parent_id);
+
+      CREATE TABLE IF NOT EXISTS note_page_versions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        page_id TEXT NOT NULL REFERENCES note_pages(id) ON DELETE CASCADE,
+        title TEXT NOT NULL,
+        content_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        saved_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_note_page_versions_page ON note_page_versions(page_id, id);
+
+      CREATE TABLE IF NOT EXISTS note_assets (
+        id TEXT PRIMARY KEY,
+        mime TEXT NOT NULL,
+        data BLOB NOT NULL,
+        created_at TEXT NOT NULL
+      );
+    `,
+  },
 ];

@@ -1551,3 +1551,126 @@ export interface StartLoadRunPayload {
   environmentName: string | null;
   bundle: LoadBundle;
 }
+
+// ---------------------------------------------------------------------------
+// Notes
+// ---------------------------------------------------------------------------
+
+export type NoteColor = 'blue' | 'teal' | 'green' | 'yellow' | 'orange' | 'red' | 'pink' | 'purple' | 'gray';
+
+export interface Notebook {
+  id: string;
+  name: string;
+  color: NoteColor;
+  position: number;
+}
+
+export interface NoteSection {
+  id: string;
+  notebookId: string;
+  name: string;
+  color: NoteColor;
+  position: number;
+}
+
+/** A page without its content. */
+export interface NotePage {
+  id: string;
+  sectionId: string;
+  /** The page it is a subpage of (null: at the top of the section). */
+  parentId: string | null;
+  title: string;
+  favorite: boolean;
+  openTasks: number;
+  doneTasks: number;
+  position: number;
+  /** Counts the changes of the content; a save names the one it started from. */
+  revision: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface NotePageDetail extends NotePage {
+  /** The editor's document (ProseMirror JSON). */
+  content: Record<string, unknown>;
+}
+
+export interface NotesTree {
+  notebooks: Notebook[];
+  sections: NoteSection[];
+  pages: NotePage[];
+}
+
+export interface SaveNotePagePayload {
+  title?: string;
+  favorite?: boolean;
+  content?: Record<string, unknown>;
+  /** Revision the content was edited from; a newer one in the service is a conflict (409). Left out: overwrite. */
+  revision?: number;
+}
+
+export interface CreateNotePagePayload {
+  /** Chosen by the UI, so a tab can name its page before it is saved. */
+  id?: string;
+  sectionId: string;
+  parentId?: string | null;
+  title?: string;
+}
+
+/** An earlier content of a page. */
+export interface NoteVersion {
+  id: number;
+  title: string;
+  createdAt: string;
+}
+
+export interface NoteVersionDetail extends NoteVersion {
+  content: Record<string, unknown>;
+}
+
+export interface NoteSearchResult {
+  pageId: string;
+  title: string;
+  /** Text around the first match ('' when only the title matches). */
+  snippet: string;
+  updatedAt: string;
+}
+
+/** An unchecked task of a page. */
+export interface NoteTask {
+  pageId: string;
+  pageTitle: string;
+  /** Position among all tasks of the page. */
+  index: number;
+  text: string;
+}
+
+export type NoteItemKind = 'notebook' | 'section' | 'page';
+
+export interface NoteTrashItem {
+  kind: NoteItemKind;
+  id: string;
+  name: string;
+  /** "Notebook / Section" it was in. */
+  location: string;
+  deletedAt: string;
+}
+
+/** Where an imported section or page goes; whole notebooks are added next to the others. */
+export interface NotesImportTarget {
+  notebookId?: string;
+  sectionId?: string;
+}
+
+export interface NotesImportResult {
+  notebooks: number;
+  sections: number;
+  pages: number;
+  /** Images the pages name that the file does not have. */
+  missingImages: number;
+  firstPageId: string | null;
+}
+
+export interface NoteAsset {
+  id: string;
+}
