@@ -1,6 +1,6 @@
 import type { LoadRunDetail } from '@tiger-developer-platform/contracts';
 import { metricUnit, peakUsers, profileSeconds } from '@tiger-developer-platform/http-engine/load';
-import { failedRate, loadHtmlReport, loadJunitReport, loadReportFileName, STATUS_LABELS } from '@tiger-developer-platform/http-engine/load-report';
+import { failedRate, loadHtmlReport, loadJunitReport, loadReportFileName, runOutcome } from '@tiger-developer-platform/http-engine/load-report';
 import { useMemo, useState } from 'react';
 
 import { AlertTriangle, CheckCircle2, CircleX, Download, Loader2, Square } from '../../../core/icons';
@@ -11,21 +11,23 @@ import MetricLabel from './MetricLabel';
 
 function StatusBanner({ run }: { run: LoadRunDetail }) {
   const running = run.status === 'running';
-  const good = run.status === 'passed';
+  const outcome = runOutcome(run);
   const elapsed = running ? (run.points[run.points.length - 1]?.second ?? 0) : run.durationMs / 1000;
   const total = profileSeconds(run.config.profile);
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs">
       {running ? (
         <Loader2 size={14} className="animate-spin text-blue-400" />
-      ) : good ? (
+      ) : outcome.tone === 'good' ? (
         <CheckCircle2 size={14} className="text-emerald-400" />
       ) : run.status === 'stopped' ? (
         <Square size={13} className="text-amber-300" />
+      ) : outcome.tone === 'warn' ? (
+        <AlertTriangle size={14} className="text-amber-300" />
       ) : (
         <CircleX size={14} className="text-red-400" />
       )}
-      <span className="font-semibold text-(--c-e5e7eb)">{STATUS_LABELS[run.status]}</span>
+      <span className="font-semibold text-(--c-e5e7eb)">{outcome.label}</span>
       <span className="text-(--c-737d8d)">
         {run.scenarioName}
         {run.environmentName ? ` · ${run.environmentName}` : ''} · {new Date(run.startedAt).toLocaleString()}
@@ -103,9 +105,9 @@ export default function RunDashboard({ run }: { run: LoadRunDetail }) {
         <div className="flex flex-wrap gap-2">
           <Tile label="Requests" value={totals.count.toLocaleString()} hint={`${run.iterations.toLocaleString()} iterations`} />
           <Tile label="Throughput" value={`${(recentRps ?? run.rps).toFixed(1)}/s`} hint={running ? 'last second' : 'over the run'} />
-          <Tile label="Failed" value={`${failedPercent.toFixed(failedPercent && failedPercent < 1 ? 2 : 1)}%`} hint={`${totals.failed.toLocaleString()} requests`} tone={totals.failed ? 'bad' : undefined} />
+          <Tile label="Failed" value={`${failedPercent.toFixed(failedPercent && failedPercent < 1 ? 2 : 1)}%`} hint={`${(totals.count - totals.failed).toLocaleString()} of ${totals.count.toLocaleString()} succeeded`} tone={totals.failed ? 'bad' : undefined} />
           <Tile label="Average" value={ms(totals.avg)} hint={`min ${ms(totals.min)}`} />
-          <Tile label="95% under" value={ms(totals.p95)} hint={`99% under ${ms(totals.p99)}`} totals={totals} />
+          <Tile label="p95 time" value={ms(totals.p95)} hint={`99% under ${ms(totals.p99)}`} totals={totals} />
           <Tile label="Slowest" value={ms(totals.max)} />
           <Tile label="Users" value={String(running ? (run.points[run.points.length - 1]?.users ?? 0) : run.peakUsers)} hint={`peak ${run.peakUsers} of ${peakUsers(run.config.profile)}`} />
         </div>

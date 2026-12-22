@@ -1,5 +1,5 @@
-import { Body, ConflictException, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
-import type { LoadPlan, LoadRunDetail, LoadRunSummary, StartLoadRunPayload } from '@tiger-developer-platform/contracts';
+import { Body, ConflictException, Controller, Delete, Get, HttpCode, Param, ParseIntPipe, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
+import type { LoadPlan, LoadRunDetail, LoadRunSummary, LoadSampleDetail, LoadSamplesPage, StartLoadRunPayload } from '@tiger-developer-platform/contracts';
 
 import { SaveLoadPlanDto, StartLoadRunDto } from './dto/load.dto';
 import { LoadPlansService } from './load-plans.service';
@@ -66,6 +66,23 @@ export class LoadController {
   @Get('runs/:id')
   run(@Param('id', ParseUUIDPipe) id: string, @Query('after') after?: string): LoadRunDetail {
     return this.runs.get(id, Number(after) || 0);
+  }
+
+  /** The requests kept with a saved run, a page at a time. */
+  @Get('runs/:id/requests')
+  requests(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('step') stepId?: string,
+    @Query('failed') failed?: string,
+    @Query('offset') offset?: string,
+    @Query('limit') limit?: string,
+  ): LoadSamplesPage {
+    return this.plans.samples(id, { stepId, failed: failed === 'true', offset: Number(offset) || 0, limit: Number(limit) || undefined });
+  }
+
+  @Get('runs/:id/requests/:number')
+  request(@Param('id', ParseUUIDPipe) id: string, @Param('number', ParseIntPipe) number: number): LoadSampleDetail {
+    return this.plans.sample(id, number);
   }
 
   @Post('runs/:id/stop')

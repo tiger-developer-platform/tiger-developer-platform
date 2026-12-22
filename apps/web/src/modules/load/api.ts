@@ -7,6 +7,8 @@ import type {
   LoadPlan,
   LoadRunDetail,
   LoadRunSummary,
+  LoadSampleDetail,
+  LoadSamplesPage,
   SaveHttpScenarioPayload,
   SaveLoadPlanPayload,
   StartLoadRunPayload,
@@ -26,6 +28,14 @@ export const loadApi = {
   active: () => request<LoadRunSummary[]>('/load/runs/active'),
   /** A run; `after` leaves out the seconds already received. */
   run: (id: string, after = 0) => request<LoadRunDetail>(`/load/runs/${id}${after ? `?after=${after}` : ''}`),
+  /** Requests kept with a saved run, a page at a time. */
+  runRequests: (id: string, filter: { stepId: string | null; failed: boolean; offset: number; limit: number }) => {
+    const query = new URLSearchParams({ offset: String(filter.offset), limit: String(filter.limit) });
+    if (filter.stepId) query.set('step', filter.stepId);
+    if (filter.failed) query.set('failed', 'true');
+    return request<LoadSamplesPage>(`/load/runs/${id}/requests?${query}`);
+  },
+  runRequest: (id: string, number: number) => request<LoadSampleDetail>(`/load/runs/${id}/requests/${number}`),
   stop: (id: string) => request<void>(`/load/runs/${id}/stop`, { method: 'POST' }),
 
   // What a load test is made of: the HTTP client's scenarios, saved requests and environments.

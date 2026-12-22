@@ -149,6 +149,18 @@ describe('Load tests', () => {
       expect(run.steps[1].statuses).toEqual({ 500: run.steps[1].count });
       expect(run.thresholds[0].passed).toBe(false);
       expect(hits).toBe(run.totals.count);
+
+      // Each request is kept with what was sent and received.
+      const page = plans.samples(run.id, { limit: 2 });
+      expect(page.items).toHaveLength(2);
+      expect(page.kept).toBe(run.totals.count);
+      const failed = plans.samples(run.id, { failed: true, stepId: 'b' });
+      expect(failed.matched).toBe(run.steps[1].count);
+      expect(failed.items.every((item) => item.status === 500 && item.failed)).toBe(true);
+      const sample = plans.sample(run.id, failed.items[0].number);
+      expect(sample.result).toMatchObject({ url: `${base}/fail`, request: { body: null }, response: { status: 500, body: '{"ok":true}' } });
+      plans.deleteRun(plan.id, run.id);
+      expect(storage.getDatabase().prepare('SELECT COUNT(*) AS count FROM load_run_samples').get()).toEqual({ count: 0 });
     } finally {
       server.closeAllConnections();
       server.close();

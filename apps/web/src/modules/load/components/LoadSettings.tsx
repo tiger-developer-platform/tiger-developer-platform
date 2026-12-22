@@ -311,7 +311,7 @@ export function ThresholdsEditor({
           );
         })}
       </ul>
-      {thresholds.length === 0 && <p className="text-xs text-(--c-626b7a)">No thresholds: the run passes unless it is stopped.</p>}
+      {thresholds.length === 0 && <p className="text-xs text-(--c-626b7a)">No thresholds: the run is shown as completed, neither passed nor failed.</p>}
       <div className="mt-3 flex flex-wrap gap-1">
         {(
           [

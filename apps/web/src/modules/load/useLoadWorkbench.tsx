@@ -2,7 +2,7 @@ import type { LoadPlan, LoadRunDetail } from '@tiger-developer-platform/contract
 import { DEFAULT_LOAD_CONFIG } from '@tiger-developer-platform/http-engine/load';
 import { jmeterScenario, type JMeterImport } from '@tiger-developer-platform/http-engine/jmeter';
 import { createLoadBundle, loadBundleProblem } from '@tiger-developer-platform/http-engine/load-bundle';
-import { variablesOf } from '@tiger-developer-platform/http-engine/request';
+import { runOutcome } from '@tiger-developer-platform/http-engine/load-report';
 import { createDefinition, definitionJson } from '@tiger-developer-platform/http-engine/scenario';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -16,7 +16,7 @@ import { loadApi } from './api';
 import JMeterImportDialog from './components/JMeterImportDialog';
 import LoadPlansPanel, { type LoadPlansActions } from './components/LoadPlansPanel';
 import LoadPlanView from './components/LoadPlanView';
-import { createLoadTab, isLoadDirty, isLoadTab, isRunning, loadSnapshot, type LoadPlanTab } from './tabs';
+import { createLoadTab, isLoadDirty, isLoadTab, isRunning, loadSnapshot, type LoadPlanTab, type LoadSection } from './tabs';
 import { useLoadCatalog } from './useLoadCatalog';
 
 const POLL_MS = 1000;
@@ -187,7 +187,7 @@ export function useLoadWorkbench(shell: ShellApi<LoadPlanTab>): ModuleWorkbench<
       const environmentId = latest.config.environment;
       const environment = environmentId === 'none' ? null : (environments.find((item) => item.id === environmentId) ?? null);
       if (environmentId !== 'none' && !environment) return fail('The environment of this load test was deleted: choose another one.');
-      const bundle = createLoadBundle(definition, tree, variablesOf(environment));
+      const bundle = createLoadBundle(definition, tree, environment);
       const problem = loadBundleProblem(bundle);
       if (problem) return fail(problem);
       const detail = await loadApi.start({
@@ -213,10 +213,10 @@ export function useLoadWorkbench(shell: ShellApi<LoadPlanTab>): ModuleWorkbench<
     }
   };
 
-  const showRun = async (id: string, runId: string) => {
+  const showRun = async (id: string, runId: string, section: LoadSection) => {
     try {
       const detail = await loadApi.run(runId);
-      update(id, { run: detail, runError: null, section: 'results' });
+      update(id, { run: detail, runError: null, section });
     } catch (failure) {
       void alertDialog(errorMessage(failure, 'The run could not be loaded.'));
     }
@@ -330,12 +330,12 @@ export function useLoadWorkbench(shell: ShellApi<LoadPlanTab>): ModuleWorkbench<
     owns: isLoadTab,
     presentTab: (tab) => {
       const dirty = isLoadDirty(tab);
-      const finished = tab.run && tab.run.status !== 'running' ? tab.run.status : null;
+      const finished = tab.run && tab.run.status !== 'running' ? runOutcome(tab.run).tone : null;
       return {
         label: tab.name || 'Load Test',
         title: `Load test ${tab.name}`,
         tooltip: `Load test${tab.run?.status === 'running' ? ' · running' : ''}`,
-        icon: <Gauge size={13} className={finished === 'passed' ? 'text-emerald-400' : finished ? 'text-red-400' : 'text-orange-300'} />,
+        icon: <Gauge size={13} className={finished === 'good' ? 'text-emerald-400' : finished === 'bad' ? 'text-red-400' : finished === 'warn' ? 'text-amber-300' : 'text-orange-300'} />,
         renamable: true,
         markers:
           isRunning(tab) || dirty ? (
@@ -355,7 +355,7 @@ export function useLoadWorkbench(shell: ShellApi<LoadPlanTab>): ModuleWorkbench<
         onSave={() => void save(tab.id)}
         onRun={() => void start(tab.id)}
         onStop={() => void stop(tab.id)}
-        onShowRun={(runId) => void showRun(tab.id, runId)}
+        onShowRun={(runId, section) => void showRun(tab.id, runId, section)}
       />
     ),
     tabMenu: (tab) => [

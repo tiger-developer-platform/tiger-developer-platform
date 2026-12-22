@@ -2,6 +2,7 @@ import type { LoadPlanConfig, LoadPoint, LoadThresholdResult } from '@tiger-deve
 
 import { profileSeconds, usersAt } from './load.ts';
 import { LoadMetrics } from './load-metrics.ts';
+import { LoadSamples } from './load-samples.ts';
 import { runScenario, type ScenarioDefinition, type ScenarioDependencies } from './scenario.ts';
 
 /*
@@ -17,7 +18,9 @@ export type LoadOutcome = 'completed' | 'stopped' | 'aborted';
 export interface LoadRunOptions {
   config: LoadPlanConfig;
   definition: ScenarioDefinition;
-  dependencies: Omit<ScenarioDependencies, 'onResult' | 'stepDelayMs'>;
+  dependencies: Omit<ScenarioDependencies, 'onResult' | 'stepDelayMs' | 'keepRequests'>;
+  /** Values masked in the requests kept. */
+  secrets?: string[];
   /** Called with each second as it closes. */
   onPoint?: (point: LoadPoint) => void;
   /** How long users may take to finish their iteration at the end (ms). */
@@ -72,17 +75,20 @@ function statusCheckedSteps(definition: ScenarioDefinition, dependencies: LoadRu
 
 export class LoadRunner {
   readonly metrics: LoadMetrics;
+  readonly samples: LoadSamples;
   private readonly users: User[] = [];
   private readonly cancel = new AbortController();
   private stopRequested = false;
   private startedAt = 0;
   private rowCursor = 0;
+  private startedUsers = 0;
   peakUsers = 0;
   private readonly options: LoadRunOptions;
 
   constructor(options: LoadRunOptions) {
     this.options = options;
     this.metrics = new LoadMetrics(statusCheckedSteps(options.definition, options.dependencies));
+    this.samples = new LoadSamples(options.secrets);
   }
 
   /** Users running now (those finishing their last iteration included). */
@@ -110,17 +116,24 @@ export class LoadRunner {
     const rows = definition.data?.rows ?? [];
     const user: User = { stopping: false, done: Promise.resolve() };
     const signal = this.cancel.signal;
+    const number = ++this.startedUsers;
+    let iterations = 0;
     user.done = (async () => {
       while (!user.stopping && !signal.aborted) {
         const row = rows.length ? rows[this.rowCursor++ % rows.length] : null;
         const iteration: ScenarioDefinition = { ...definition, iterations: 1, data: row && definition.data ? { ...definition.data, rows: [row] } : null };
         const started = Date.now();
+        iterations += 1;
+        const current = iterations;
         try {
           await runScenario(iteration, signal, {
             ...dependencies,
             onResult: (result) => {
-              if (!signal.aborted) this.metrics.record(result);
+              if (signal.aborted) return;
+              const failed = this.metrics.record(result);
+              if (failed !== null) this.samples.add(result, { user: number, iteration: current, failed });
             },
+            keepRequests: true,
             stepDelayMs: () => this.thinkMs(),
           });
           if (!signal.aborted) this.metrics.iterations += 1;

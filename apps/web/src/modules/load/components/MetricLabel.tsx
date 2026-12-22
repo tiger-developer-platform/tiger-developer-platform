@@ -55,6 +55,9 @@ const HELP: Record<string, MetricHelp> = {
   },
 };
 
+// The tile names the metric: on its own, "95% under" reads as a pass rate.
+HELP['p95 time'] = HELP['95% under'];
+
 /** A metric's name, with its explanation on hover when it has one. */
 export default function MetricLabel({ label, totals }: { label: string; totals?: Totals }) {
   const help = HELP[label];

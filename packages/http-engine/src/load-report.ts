@@ -1,4 +1,4 @@
-import type { LoadRunDetail, LoadStats } from '@tiger-developer-platform/contracts';
+import type { LoadRunDetail, LoadRunSummary, LoadStats } from '@tiger-developer-platform/contracts';
 
 import { peakUsers, profileSeconds } from './load.ts';
 
@@ -20,7 +20,7 @@ const xml = (text: string) =>
 
 const html = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-export const STATUS_LABELS: Record<LoadRunDetail['status'], string> = {
+const STATUS_LABELS: Record<LoadRunDetail['status'], string> = {
   running: 'Running',
   passed: 'Passed',
   failed: 'Failed',
@@ -31,6 +31,17 @@ export const STATUS_LABELS: Record<LoadRunDetail['status'], string> = {
 
 /** Share of failed requests, in %. */
 export const failedRate = (stats: Pick<LoadStats, 'count' | 'failed'>) => (stats.count ? (stats.failed / stats.count) * 100 : 0);
+
+/**
+ * How a run ended, as shown. A run without thresholds has nothing to pass: it
+ * is "Completed", with a warning when some of its requests failed.
+ */
+export function runOutcome(run: Pick<LoadRunSummary, 'status' | 'thresholds' | 'totals'>): { label: string; tone: 'good' | 'warn' | 'bad' } {
+  if (run.status === 'passed' && !run.thresholds.length) return { label: 'Completed', tone: run.totals.failed ? 'warn' : 'good' };
+  const label = STATUS_LABELS[run.status];
+  if (run.status === 'passed' || run.status === 'running') return { label, tone: 'good' };
+  return { label, tone: run.status === 'stopped' ? 'warn' : 'bad' };
+}
 
 const ms = (value: number) => `${value >= 100 ? Math.round(value) : value.toFixed(1)} ms`;
 
@@ -133,7 +144,8 @@ footer{color:#9ca3af;font-size:12px;margin-top:28px}
 
 /** A self-contained HTML page (no scripts, no outside resources). */
 export function loadHtmlReport(run: LoadRunDetail): string {
-  const outcome = run.status === 'passed' ? 'pass' : run.status === 'stopped' ? 'stop' : 'fail';
+  const outcome = runOutcome(run);
+  const badge = { good: 'pass', warn: 'stop', bad: 'fail' }[outcome.tone];
   const totals = run.totals;
   const total = (value: string, label: string) => `<div class="total"><b>${html(value)}</b><span>${html(label)}</span></div>`;
   const x = run.points.map((point) => point.second);
@@ -177,7 +189,7 @@ export function loadHtmlReport(run: LoadRunDetail): string {
 </head>
 <body>
 <main>
-<h1>${html(run.scenarioName)} load test<span class="badge ${outcome}">${STATUS_LABELS[run.status]}</span></h1>
+<h1>${html(run.scenarioName)} load test<span class="badge ${badge}">${outcome.label}</span></h1>
 <p class="meta">${html(new Date(run.startedAt).toLocaleString())}${run.environmentName ? ` · environment ${html(run.environmentName)}` : ''} · ${(run.durationMs / 1000).toFixed(1)} s · up to ${peakUsers(profile)} users over ${profileSeconds(profile)} s${
     run.error ? ` · <span class="bad">${html(run.error)}</span>` : ''
   }</p>

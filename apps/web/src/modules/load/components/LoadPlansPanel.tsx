@@ -1,6 +1,6 @@
 import { useEffect, useState, type MouseEvent } from 'react';
 import type { LoadPlan } from '@tiger-developer-platform/contracts';
-import { STATUS_LABELS } from '@tiger-developer-platform/http-engine/load-report';
+import { failedRate, runOutcome } from '@tiger-developer-platform/http-engine/load-report';
 
 import ContextMenu from '../../../core/components/ContextMenu';
 import { ChevronDown, ChevronRight, Ellipsis, Gauge, Loader2, Plus, Search, Upload, X } from '../../../core/icons';
@@ -41,7 +41,9 @@ function lastRunText(plan: LoadPlan): string {
   const run = plan.lastRun;
   if (!run) return 'Not run yet';
   const when = new Date(run.startedAt).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-  return `${STATUS_LABELS[run.status]} · 95% under ${Math.round(run.totals.p95)} ms · ${when}`;
+  // Failures come before the time: "95% under" next to the outcome read as a pass rate.
+  const failed = failedRate(run.totals);
+  return `${runOutcome(run).label} · ${failed ? `${failed < 0.1 ? '<0.1' : failed.toFixed(1)}% failed` : 'no failures'} · p95 ${Math.round(run.totals.p95)} ms · ${when}`;
 }
 
 /** Saved load tests, with their last result. */
@@ -164,7 +166,7 @@ export default function LoadPlansPanel({ plans, catalog, error, activeId, runnin
           {shown.map((plan) => {
             const active = plan.id === activeId;
             const run = plan.lastRun;
-            const status = runningIds.has(plan.id) ? 'running' : !run ? 'none' : run.status === 'passed' ? 'passed' : 'failed';
+            const status = runningIds.has(plan.id) ? 'running' : !run ? 'none' : runOutcome(run).tone;
             return (
               <li key={plan.id}>
                 <div
@@ -201,7 +203,7 @@ export default function LoadPlansPanel({ plans, catalog, error, activeId, runnin
                     {status !== 'none' && (
                       <span
                         className={`absolute -bottom-0.5 -right-0.5 h-1.5 w-1.5 rounded-full ring-2 ring-(--c-171a21) ${
-                          status === 'running' ? 'bg-blue-400' : status === 'failed' ? 'bg-red-400' : 'bg-emerald-400'
+                          status === 'running' ? 'bg-blue-400' : status === 'bad' ? 'bg-red-400' : status === 'warn' ? 'bg-amber-400' : 'bg-emerald-400'
                         }`}
                       />
                     )}
@@ -234,7 +236,7 @@ export default function LoadPlansPanel({ plans, catalog, error, activeId, runnin
                     )}
                     <span
                       className={`block truncate text-[10.5px] ${
-                        status === 'failed' ? 'text-red-300/80' : status === 'passed' ? 'text-(--c-737d8d)' : 'text-(--c-626b7a)'
+                        status === 'bad' ? 'text-red-300/80' : status === 'warn' ? 'text-amber-300/80' : status === 'good' ? 'text-(--c-737d8d)' : 'text-(--c-626b7a)'
                       }`}
                     >
                       {status === 'running' ? 'Running…' : lastRunText(plan)}

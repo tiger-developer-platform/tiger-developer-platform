@@ -5,7 +5,9 @@ import type { HttpCollection, HttpCollectionNode, HttpSendRequest, HttpSendRespo
 import { createLoadConfig, describeThreshold, peakUsers, profileSeconds, usersAt } from './load.ts';
 import { bundleDependencies, createLoadBundle, loadBundleProblem } from './load-bundle.ts';
 import { Histogram, LoadMetrics } from './load-metrics.ts';
+import { runOutcome } from './load-report.ts';
 import { LoadRunner } from './load-runner.ts';
+import { LoadSamples, MASK, MAX_FAILED_SAMPLES, MAX_SAMPLES, SAMPLE_BODY_LIMIT, type SampleResult } from './load-samples.ts';
 import { createRequest } from './request.ts';
 import { createDefinition, requestStep, type ScenarioStepResult } from './scenario.ts';
 import { testRow } from './tests.ts';
@@ -68,7 +70,7 @@ const definition = (data: string[] | null = null) =>
 
 function runner(options: { status?: number; profile?: unknown; thresholds?: unknown[]; data?: string[] } = {}) {
   const sent: HttpSendRequest[] = [];
-  const bundle = createLoadBundle(definition(options.data ?? null), tree, {});
+  const bundle = createLoadBundle(definition(options.data ?? null), tree, null);
   const load = new LoadRunner({
     config: createLoadConfig({
       profile: options.profile ?? { kind: 'constant', users: 3, seconds: 4 },
@@ -181,9 +183,69 @@ describe('load metrics', () => {
   });
 });
 
+describe('load samples', () => {
+  const result = (partial: Partial<ScenarioStepResult> = {}): ScenarioStepResult => ({
+    key: 'k', stepId: 's1', position: 1, iteration: 1, kind: 'request', name: 'Log in', location: 'Shop', method: 'POST', url: 'http://shop/login',
+    status: 200, totalMs: 10, error: null, tests: [], extracts: [], logs: [], response: null, ...partial,
+  });
+  const context = { user: 1, iteration: 1, failed: false };
+
+  it('keeps what was sent and received with secrets masked', () => {
+    const samples = new LoadSamples(['s3cr3t&value']);
+    samples.add(
+      result({
+        sent: {
+          method: 'POST',
+          url: 'http://shop/login?key=s3cr3t%26value&access_token=abc&page=2',
+          headers: [{ name: 'Authorization', value: 'Bearer abc.def' }, { name: 'X-Trace', value: '7' }],
+          body: '{"user":"ada","password":"p\\"w","note":"s3cr3t&value"}',
+        },
+        response: { status: 200, statusText: 'OK', headers: [{ name: 'set-cookie', value: 'sid=1' }], contentType: 'text/plain', body: 'x'.repeat(SAMPLE_BODY_LIMIT + 1), binary: false, size: 1, cut: false },
+      }),
+      context,
+    );
+    const detail = JSON.parse(samples.kept[0].detail) as SampleResult;
+    assert.equal(detail.url, `http://shop/login?key=${MASK}&access_token=${MASK}&page=2`);
+    assert.equal(samples.kept[0].summary.url, detail.url);
+    assert.deepEqual(detail.request?.headers, [{ name: 'Authorization', value: `Bearer ${MASK}` }, { name: 'X-Trace', value: '7' }]);
+    assert.equal(detail.request?.body, `{"user":"ada","password":"${MASK}","note":"${MASK}"}`);
+    assert.deepEqual(detail.response?.headers, [{ name: 'set-cookie', value: MASK }]);
+    assert.equal(detail.response?.body.length, SAMPLE_BODY_LIMIT);
+    assert.equal(detail.response?.cut, true);
+    assert.equal('sent' in detail, false);
+  });
+
+  it('masks secrets in a body echoed inside JSON', () => {
+    const samples = new LoadSamples();
+    const echo = (password: string) => JSON.stringify({ echo: JSON.stringify({ password, user: 'ada' }) });
+    samples.add(result({ response: { status: 200, statusText: '', headers: [], contentType: 'application/json', body: echo('hunt"er\\22'), binary: false, size: 1, cut: false } }), context);
+    assert.equal((JSON.parse(samples.kept[0].detail) as SampleResult).response?.body, echo(MASK));
+  });
+
+  it('keeps the first requests, then only failed ones', () => {
+    const samples = new LoadSamples();
+    for (let index = 0; index < MAX_SAMPLES + 10; index += 1) samples.add(result(), context);
+    assert.equal(samples.kept.length, MAX_SAMPLES);
+    for (let index = 0; index < MAX_FAILED_SAMPLES + 10; index += 1) samples.add(result({ error: 'refused' }), { ...context, failed: true });
+    assert.equal(samples.kept.length, MAX_SAMPLES + MAX_FAILED_SAMPLES);
+    assert.equal(samples.kept[MAX_SAMPLES].summary.number, MAX_SAMPLES + 11);
+  });
+});
+
+describe('run outcome', () => {
+  it('does not call a run without thresholds passed', () => {
+    const totals = { count: 4, failed: 1, avg: 0, min: 0, max: 0, p50: 0, p90: 0, p95: 0, p99: 0 };
+    const threshold = { id: 't', label: '', actual: 1, passed: true };
+    assert.deepEqual(runOutcome({ status: 'passed', thresholds: [], totals }), { label: 'Completed', tone: 'warn' });
+    assert.deepEqual(runOutcome({ status: 'passed', thresholds: [], totals: { ...totals, failed: 0 } }), { label: 'Completed', tone: 'good' });
+    assert.deepEqual(runOutcome({ status: 'passed', thresholds: [threshold], totals }), { label: 'Passed', tone: 'good' });
+    assert.deepEqual(runOutcome({ status: 'failed', thresholds: [threshold], totals }), { label: 'Failed', tone: 'bad' });
+  });
+});
+
 describe('load bundle', () => {
   it('carries the inherited auth, its token owner and the scripts', () => {
-    const bundle = createLoadBundle(definition(), tree, { env: '1' });
+    const bundle = createLoadBundle(definition(), tree, { variables: [{ id: 'v1', name: 'env', value: 'env-secret', enabled: true, secret: true }] });
     assert.equal(bundle.requests.length, 1);
     const [request] = bundle.requests;
     assert.equal(request.location, 'Shop / API');
@@ -192,6 +254,7 @@ describe('load bundle', () => {
     assert.deepEqual(request.scripts.map((script) => script.source), ['Collection "Shop"']);
     assert.deepEqual(bundle.collectionVariables, { c1: { base: 'http://shop' } });
     assert.equal(loadBundleProblem(bundle), null);
+    assert.deepEqual(bundle.secrets, ['env-secret']);
 
     const deps = bundleDependencies(bundle, null, { send: async () => answer(200) });
     const item = deps.resolve('users')!;
@@ -213,6 +276,12 @@ describe('load runner', () => {
     assert.ok(totals.count >= 6, `sent ${totals.count}`);
     assert.equal(totals.failed, 0);
     assert.ok(load.metrics.iterations >= 6);
+    // Every request is kept with what was sent, by user and iteration.
+    assert.equal(load.samples.kept.length, totals.count);
+    assert.deepEqual(new Set(load.samples.kept.map((sample) => sample.summary.user)), new Set([1, 2, 3]));
+    const detail = JSON.parse(load.samples.kept[0].detail) as SampleResult;
+    assert.ok(detail.request?.headers.some((header) => header.value === `Basic ${MASK}`));
+    assert.equal(detail.response?.body, '{}');
     // Data rows go round between the users' iterations.
     assert.deepEqual(new Set(sent.map((request) => request.url)), new Set(['http://shop/users/1', 'http://shop/users/2']));
   });

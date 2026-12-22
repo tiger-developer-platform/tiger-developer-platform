@@ -6,8 +6,8 @@ import type { BaseTab, TabKindDefinition } from '../../core/workbench/types';
 
 export const LOAD_PLAN_KIND = 'load:plan';
 
-export type LoadSection = 'load' | 'thresholds' | 'results' | 'runs';
-const SECTIONS: LoadSection[] = ['load', 'thresholds', 'results', 'runs'];
+export type LoadSection = 'load' | 'thresholds' | 'results' | 'requests' | 'runs';
+const SECTIONS: LoadSection[] = ['load', 'thresholds', 'results', 'requests', 'runs'];
 
 export interface LoadPlanTab extends BaseTab {
   kind: typeof LOAD_PLAN_KIND;

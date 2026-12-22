@@ -1,5 +1,5 @@
 import type { LoadRunSummary } from '@tiger-developer-platform/contracts';
-import { failedRate, STATUS_LABELS } from '@tiger-developer-platform/http-engine/load-report';
+import { failedRate, runOutcome } from '@tiger-developer-platform/http-engine/load-report';
 import { useCallback, useEffect, useState } from 'react';
 
 import { errorMessage } from '../../../core/api/client';
@@ -13,7 +13,7 @@ interface SavedLoadRunsProps {
   planId: string | null;
   /** The run shown in Results. */
   viewedId: string | null;
-  onShow: (runId: string) => void;
+  onShow: (runId: string, section: 'results' | 'requests') => void;
 }
 
 const ms = (value: number) => `${Math.round(value)} ms`;
@@ -117,7 +117,7 @@ export default function SavedLoadRuns({ planId, viewedId, onShow }: SavedLoadRun
 
   return (
     <div className="h-full overflow-auto p-4">
-      <p className="mb-2 text-[11px] text-(--c-626b7a)">Tick two runs to compare them.</p>
+      <p className="mb-2 text-[11px] text-(--c-626b7a)">Click a run to see its results, or Requests to see each request and response. Tick two runs to compare them.</p>
       <table className="w-full max-w-[1100px] text-xs" style={{ fontVariantNumeric: 'tabular-nums' }}>
         <thead className="text-[11px] text-(--c-858d9b)">
           <tr>
@@ -130,11 +130,12 @@ export default function SavedLoadRuns({ planId, viewedId, onShow }: SavedLoadRun
         </thead>
         <tbody>
           {runs.map((run) => {
+            const outcome = runOutcome(run);
             const checked = selected.includes(run.id);
             return (
               <tr
                 key={run.id}
-                onClick={() => onShow(run.id)}
+                onClick={() => onShow(run.id, 'results')}
                 className={`cursor-pointer border-t border-(--c-1c2029) text-(--c-d1d5db) hover:bg-(--c-1a1e27) ${run.id === viewedId ? 'bg-blue-500/10' : ''}`}
               >
                 <td className="px-2 py-1.5" onClick={(event) => event.stopPropagation()}>
@@ -147,8 +148,8 @@ export default function SavedLoadRuns({ planId, viewedId, onShow }: SavedLoadRun
                   />
                 </td>
                 <td className="px-2 py-1.5">{new Date(run.startedAt).toLocaleString()}</td>
-                <td className={`px-2 py-1.5 ${run.status === 'passed' ? 'text-emerald-300' : run.status === 'stopped' ? 'text-amber-300' : 'text-red-300'}`}>
-                  {STATUS_LABELS[run.status]}
+                <td className={`px-2 py-1.5 ${outcome.tone === 'good' ? 'text-emerald-300' : outcome.tone === 'warn' ? 'text-amber-300' : 'text-red-300'}`}>
+                  {outcome.label}
                 </td>
                 <td className="px-2 py-1.5 text-right">{formatSeconds(run.durationMs / 1000)}</td>
                 <td className="px-2 py-1.5 text-right">{run.peakUsers}</td>
@@ -156,7 +157,10 @@ export default function SavedLoadRuns({ planId, viewedId, onShow }: SavedLoadRun
                 <td className="px-2 py-1.5 text-right">{run.rps.toFixed(1)}/s</td>
                 <td className="px-2 py-1.5 text-right">{failedRate(run.totals).toFixed(2)}%</td>
                 <td className="px-2 py-1.5 text-right">{ms(run.totals.p95)}</td>
-                <td className="px-2 py-1.5 text-right" onClick={(event) => event.stopPropagation()}>
+                <td className="whitespace-nowrap px-2 py-1.5 text-right" onClick={(event) => event.stopPropagation()}>
+                  <button type="button" onClick={() => onShow(run.id, 'requests')} className="mr-2 rounded px-1.5 py-0.5 text-[11px] text-blue-400 hover:bg-(--c-2b303b)">
+                    Requests
+                  </button>
                   <button
                     type="button"
                     title="Delete the run"

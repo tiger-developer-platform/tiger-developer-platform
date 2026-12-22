@@ -121,9 +121,12 @@ export class LoadMetrics {
   checks = 0;
   failedChecks = 0;
 
-  /** Counts a finished request or database step (delays and skipped steps are left out). */
-  record(result: ScenarioStepResult): void {
-    if (result.kind === 'delay' || typeof result.skipped === 'string') return;
+  /**
+   * Counts a finished request or database step and tells whether it failed
+   * (null: delays and skipped steps are not counted).
+   */
+  record(result: ScenarioStepResult): boolean | null {
+    if (result.kind === 'delay' || typeof result.skipped === 'string') return null;
     let step = this.steps.get(result.stepId);
     if (!step) {
       step = {
@@ -151,6 +154,7 @@ export class LoadMetrics {
     }
     if (result.error) this.issue(step.name, result.error);
     for (const test of failedChecks) this.issue(step.name, `${test.label} — ${test.message ?? `got ${test.actual ?? 'nothing'}`}`);
+    return failed;
   }
 
   private issue(stepName: string, message: string): void {

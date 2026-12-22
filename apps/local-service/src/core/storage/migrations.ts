@@ -448,4 +448,19 @@ export const migrations: Migration[] = [
         ON load_runs(plan_id, started_at);
     `,
   },
+  {
+    version: 18,
+    description: 'Requests and responses of load test runs',
+    up: `
+      CREATE TABLE IF NOT EXISTS load_run_samples (
+        run_id TEXT NOT NULL REFERENCES load_runs(id) ON DELETE CASCADE,
+        number INTEGER NOT NULL,
+        step_id TEXT NOT NULL,
+        failed INTEGER NOT NULL DEFAULT 0,
+        summary_json TEXT NOT NULL,
+        detail BLOB NOT NULL,
+        PRIMARY KEY (run_id, number)
+      );
+    `,
+  },
 ];

@@ -1485,6 +1485,39 @@ export interface LoadRunDetail extends LoadRunSummary {
   issues: LoadIssue[];
 }
 
+/** One request or database step of a run (secrets masked). */
+export interface LoadSample {
+  /** Its place among the run's requests, by when they finished (from 1; gaps where some were not kept). */
+  number: number;
+  startedAt: string;
+  /** Virtual user, from 1. */
+  user: number;
+  /** Iteration of the user, from 1. */
+  iteration: number;
+  stepId: string;
+  name: string;
+  kind: 'request' | 'query';
+  method: HttpMethod | null;
+  url: string | null;
+  /** Response status, or the rows of a database step; null without an answer. */
+  status: number | null;
+  totalMs: number | null;
+  failed: boolean;
+}
+
+export interface LoadSampleDetail extends LoadSample {
+  /** The step's result with the request sent (the engine's SampleResult). */
+  result: Record<string, unknown>;
+}
+
+export interface LoadSamplesPage {
+  /** Requests kept of the run, whatever the filter. */
+  kept: number;
+  /** Requests that match the filter. */
+  matched: number;
+  items: LoadSample[];
+}
+
 /** A saved request of the scenario, with what it inherits from its collection and folders. */
 export interface LoadBundleRequest {
   node: HttpCollectionNode;
@@ -1507,6 +1540,8 @@ export interface LoadBundle {
   requests: LoadBundleRequest[];
   collectionVariables: Record<string, Record<string, string>>;
   environmentVariables: Record<string, string>;
+  /** Values of secret variables, masked in the requests kept with the run. */
+  secrets?: string[];
 }
 
 export interface StartLoadRunPayload {

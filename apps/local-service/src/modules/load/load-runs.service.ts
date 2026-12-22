@@ -29,8 +29,9 @@ const engine = () =>
     import('@tiger-developer-platform/http-engine/load'),
     import('@tiger-developer-platform/http-engine/load-bundle'),
     import('@tiger-developer-platform/http-engine/load-runner'),
+    import('@tiger-developer-platform/http-engine/load-samples'),
     import('@tiger-developer-platform/http-engine/scenario'),
-  ]).then(([load, bundle, runner, scenario]) => ({ ...load, ...bundle, ...runner, ...scenario }));
+  ]).then(([load, bundle, runner, samples, scenario]) => ({ ...load, ...bundle, ...runner, ...samples, ...scenario }));
 
 /**
  * Load runs: one at a time, in this process, with the HTTP client's agents
@@ -66,7 +67,7 @@ export class LoadRunsService implements OnModuleDestroy {
   async start(payload: StartLoadRunPayload): Promise<LoadRunDetail> {
     this.plans.get(payload.planId);
     if (this.active.size) throw new ConflictException('A load test is already running. Stop it before starting another.');
-    const { createLoadConfig, readLoadBundle, loadBundleProblem, bundleDependencies, LoadRunner, createDefinition } = await engine();
+    const { createLoadConfig, readLoadBundle, loadBundleProblem, bundleDependencies, bundleSecrets, LoadRunner, createDefinition } = await engine();
     const config = createLoadConfig(payload.config);
     const bundle = readLoadBundle(payload.bundle);
     const definition = createDefinition(bundle.definition);
@@ -105,7 +106,7 @@ export class LoadRunsService implements OnModuleDestroy {
       config,
       scenarioName: payload.scenarioName,
       environmentName: payload.environmentName ?? null,
-      runner: new LoadRunner({ config, definition, dependencies }),
+      runner: new LoadRunner({ config, definition, dependencies, secrets: bundleSecrets(bundle) }),
     };
     this.active.set(run.id, run);
     this.logger.log(`Load test started: ${run.scenarioName} (${run.id})`);
@@ -141,7 +142,7 @@ export class LoadRunsService implements OnModuleDestroy {
             : 'passed';
     const detail = this.detail(run, status, result, error);
     try {
-      this.plans.saveRun(detail);
+      this.plans.saveRun(detail, run.runner.samples.kept);
     } catch (failure) {
       this.logger.error(`The load test run could not be saved: ${failure instanceof Error ? failure.message : String(failure)}`);
     }

@@ -6,6 +6,7 @@ import { isLoadDirty, isRunning, type LoadPlanTab, type LoadSection } from '../t
 import type { LoadCatalog } from '../useLoadCatalog';
 import { LoadProfileEditor, ThresholdsEditor } from './LoadSettings';
 import RunDashboard from './RunDashboard';
+import RunRequests from './RunRequests';
 import SavedLoadRuns from './SavedLoadRuns';
 
 interface LoadPlanViewProps {
@@ -16,7 +17,7 @@ interface LoadPlanViewProps {
   onSave: () => void;
   onRun: () => void;
   onStop: () => void;
-  onShowRun: (runId: string) => void;
+  onShowRun: (runId: string, section: LoadSection) => void;
 }
 
 const selectClass = 'h-7 shrink-0 cursor-pointer rounded border border-(--c-303541) bg-(--c-171b24) px-1.5 text-xs outline-none focus:border-blue-500';
@@ -133,6 +134,7 @@ export default function LoadPlanView({ tab, catalog, saveShortcut, onChange, onS
           { id: 'load', label: 'Load' },
           { id: 'thresholds', label: 'Thresholds', badge: tab.config.thresholds.filter((item) => item.enabled).length || null },
           { id: 'results', label: 'Results', badge: tab.run?.status === 'running' ? 'live' : null },
+          { id: 'requests', label: 'Requests' },
           { id: 'runs', label: 'Saved runs' },
         ]}
       />
@@ -150,6 +152,12 @@ export default function LoadPlanView({ tab, catalog, saveShortcut, onChange, onS
             <p className="p-6 text-center text-xs text-(--c-626b7a)">
               {tab.starting ? 'Starting the run…' : 'Run the load test to see its results here, live.'}
             </p>
+          ))}
+        {tab.section === 'requests' &&
+          (tab.run ? (
+            <RunRequests key={`${tab.run.id}-${tab.run.status}`} run={tab.run} />
+          ) : (
+            <p className="p-6 text-center text-xs text-(--c-626b7a)">Run the load test, or choose one of its saved runs, to see each request here.</p>
           ))}
         {tab.section === 'runs' && (
           <SavedLoadRuns key={`${tab.planId}-${tab.run?.id ?? ''}-${tab.run?.status ?? ''}`} planId={tab.planId} viewedId={tab.run?.id ?? null} onShow={onShowRun} />

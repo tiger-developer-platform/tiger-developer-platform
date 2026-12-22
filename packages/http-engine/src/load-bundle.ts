@@ -1,5 +1,6 @@
 import type {
   HttpCollectionsTree,
+  HttpEnvironmentVariable,
   HttpSendRequest,
   HttpSendResponse,
   LoadBundle,
@@ -9,7 +10,7 @@ import type {
 
 import { inheritedAuthOf, preRequestScripts } from './collection-tree.ts';
 import { graphqlVariablesProblem } from './graphql.ts';
-import { createAuth, createRequest, filesInMemory, toSendRequest, variablesOf, withInheritedAuth, type RequestAuth, type Variables } from './request.ts';
+import { createAuth, createRequest, filesInMemory, toSendRequest, variablesOf, withInheritedAuth, type RequestAuth } from './request.ts';
 import { definitionJson, locationOf, type ResolvedRequest, type ScenarioDefinition, type ScenarioDependencies } from './scenario.ts';
 import { runScripts, scriptRequestOf } from './script.ts';
 
@@ -23,10 +24,14 @@ const requestNodeIds = (definition: ScenarioDefinition) => [
   ...new Set(definition.steps.flatMap((step) => (step.enabled && step.kind === 'request' ? [step.nodeId] : []))),
 ];
 
+/** Values of the variables marked secret. */
+const secretsOf = (owner: { variables: HttpEnvironmentVariable[] } | null) => (owner?.variables ?? []).filter((variable) => variable.secret && variable.value).map((variable) => variable.value);
+
 /** Gathers the scenario's requests with their inherited auth and scripts, and the variables they use. */
-export function createLoadBundle(definition: ScenarioDefinition, tree: HttpCollectionsTree, environmentVariables: Variables): LoadBundle {
+export function createLoadBundle(definition: ScenarioDefinition, tree: HttpCollectionsTree, environment: { variables: HttpEnvironmentVariable[] } | null): LoadBundle {
   const nodesById = new Map(tree.nodes.map((node) => [node.id, node]));
-  const bundle: LoadBundle = { definition: definitionJson(definition), requests: [], collectionVariables: {}, environmentVariables: { ...environmentVariables } };
+  const bundle: LoadBundle = { definition: definitionJson(definition), requests: [], collectionVariables: {}, environmentVariables: variablesOf(environment) };
+  const secrets = new Set(secretsOf(environment));
   for (const nodeId of requestNodeIds(definition)) {
     const node = nodesById.get(nodeId);
     const collection = node ? tree.collections.find((item) => item.id === node.collectionId) : undefined;
@@ -44,8 +49,9 @@ export function createLoadBundle(definition: ScenarioDefinition, tree: HttpColle
       scripts: preRequestScripts(node, collection, nodesById, createRequest(node.request)),
     });
     bundle.collectionVariables[collection.id] ??= variablesOf(collection);
+    for (const secret of secretsOf(collection)) secrets.add(secret);
   }
-  return bundle;
+  return { ...bundle, secrets: [...secrets] };
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -82,6 +88,7 @@ export function readLoadBundle(value: unknown): LoadBundle {
     requests,
     collectionVariables: Object.fromEntries(Object.entries(isObject(bundle.collectionVariables) ? bundle.collectionVariables : {}).map(([id, variables]) => [id, textMap(variables)])),
     environmentVariables: textMap(bundle.environmentVariables),
+    secrets: (Array.isArray(bundle.secrets) ? bundle.secrets : []).filter((secret): secret is string => typeof secret === 'string'),
   };
 }
 
@@ -115,7 +122,7 @@ export function bundleDependencies(
   bundle: LoadBundle,
   environmentName: string | null,
   host: LoadHost,
-): Omit<ScenarioDependencies, 'onResult' | 'stepDelayMs'> {
+): Omit<ScenarioDependencies, 'onResult' | 'stepDelayMs' | 'keepRequests'> {
   const requests = new Map<string, BundledRequest>(
     bundle.requests.map((item) => [
       item.node.id,

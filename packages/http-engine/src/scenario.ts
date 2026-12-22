@@ -217,6 +217,8 @@ export interface ScenarioStepResult {
   extracts: ExtractResult[];
   logs: ScriptLog[];
   response: ResultResponse | null;
+  /** The request as sent, secrets included (only with `keepRequests`; never stored as it is). */
+  sent?: HttpSendRequest | null;
   /** The query of a database step and its result. */
   query?: ResultQuery | null;
   /** The step did not run: its condition, as "{{userId}} is set". */
@@ -267,6 +269,8 @@ export interface ScenarioDependencies {
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
   /** Pause before each request after the first, instead of the scenario's delay (load tests' think time). */
   stepDelayMs?: () => number;
+  /** Adds the request sent to each result. */
+  keepRequests?: boolean;
 }
 
 /** Characters of a response body kept in a result. */
@@ -397,7 +401,10 @@ export async function runScenario(definition: ScenarioDefinition, signal: AbortS
     if (!request.url.trim()) throw new Error('The request has no URL.');
     const variables = { ...collection, ...environment, ...scenario, ...saved, ...data, ...locals };
     result.url = resolveVariables(request.url, variables);
-    const response = await deps.send(await deps.prepare({ ...resolved, request }, variables), signal);
+    const prepared = await deps.prepare({ ...resolved, request }, variables);
+    // Set before sending: a request without an answer has it too.
+    if (deps.keepRequests) result.sent = prepared;
+    const response = await deps.send(prepared, signal);
     result.status = response.status;
     result.totalMs = response.totalMs;
     result.response = keptResponse(response);
@@ -409,7 +416,7 @@ export async function runScenario(definition: ScenarioDefinition, signal: AbortS
 
   /** Clears what a try wrote, before the next one. */
   const resetTry = (result: ScenarioStepResult) => {
-    Object.assign(result, { url: null, status: null, totalMs: null, error: null, tests: [], extracts: [], logs: [], response: null, query: null });
+    Object.assign(result, { url: null, status: null, totalMs: null, error: null, tests: [], extracts: [], logs: [], response: null, sent: null, query: null });
   };
 
   const steps = definition.steps.map((step, index) => ({ step, position: index + 1 })).filter(({ step }) => step.enabled);
