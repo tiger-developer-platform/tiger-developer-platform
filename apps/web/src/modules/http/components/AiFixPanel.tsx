@@ -183,7 +183,8 @@ function Result({ state, request, inheritedAuth, variables, onRestart, onApply }
         )}
         {!proposed.length && <p className="text-(--c-858d9b)">No change to the request is proposed.</p>}
         <p className="text-[11px] text-(--c-626b7a)">
-          {result.model}, {(result.inputTokens + result.outputTokens).toLocaleString('en-US')} tokens. AI answers can be wrong; check them.
+          {state.target && `${state.target.label}${state.target.editableUrl ? ` at ${state.target.baseUrl}` : ''} · `}
+          {result.model} · {(result.inputTokens + result.outputTokens).toLocaleString('en-US')} tokens. AI answers can be wrong; check them.
         </p>
       </div>
       {(changed || applyError) && (
