@@ -526,4 +526,32 @@ export const migrations: Migration[] = [
       );
     `,
   },
+  {
+    version: 20,
+    description: 'AI assistance settings (one row; the API key is in the OS credential store)',
+    up: `
+      CREATE TABLE IF NOT EXISTS ai_settings (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        enabled INTEGER NOT NULL DEFAULT 0,
+        model TEXT NOT NULL,
+        send_bodies INTEGER NOT NULL DEFAULT 1,
+        confirm_send INTEGER NOT NULL DEFAULT 1,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+    `,
+  },
+  {
+    version: 21,
+    description: 'AI providers: the one in use, and the model and address chosen for each',
+    up: `
+      CREATE TABLE IF NOT EXISTS ai_providers (
+        provider TEXT PRIMARY KEY,
+        model TEXT NOT NULL,
+        base_url TEXT
+      );
+      INSERT INTO ai_providers (provider, model) SELECT 'anthropic', model FROM ai_settings;
+      ALTER TABLE ai_settings ADD COLUMN provider TEXT NOT NULL DEFAULT 'anthropic';
+      ALTER TABLE ai_settings DROP COLUMN model;
+    `,
+  },
 ];

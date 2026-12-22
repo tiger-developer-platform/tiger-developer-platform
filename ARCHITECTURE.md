@@ -34,6 +34,7 @@ modules/
     connections/ drivers/ jdbc-drivers/ queries/
   load/
     load-feature.module.ts   Load tests (/load/plans, /load/runs)
+  ai/                 AI assistance: settings, API keys and calls to the providers
   notes/
     notes-feature.module.ts  Notebooks, sections, pages, versions, images and trash (/notes)
   http/
@@ -157,6 +158,18 @@ Notebooks hold sections, sections hold pages, and a page can have subpages (`not
 - **Images** are kept in `note_assets` and named by id in the document (`noteImage`); the UI fetches them with its session token. `<img>` tags of pasted HTML are dropped, so a page never loads anything from the web.
 - **Trash.** Deleting sets `deleted_at` on the item only; what is in it is hidden with it. At start the service removes items deleted over 30 days ago, and images older than 7 days that no page or version uses.
 - **Notes file** (`.tdpnotes`, `notes-file.ts`): gzipped JSON with `format: "tiger-developer-platform.notes"` and a `version`. It holds notebooks, sections or pages (a subpage names its page by index) with the editor's documents, and their images as base64. The service writes and reads it (`notes-transfer.service.ts`), up to 400 MB of JSON. An import checks everything in the file, runs in one transaction, and gives every item and image a new id, so it cannot change existing notes or refer to their images.
+
+## AI assistance
+
+"Fix with AI" explains a failed HTTP request and proposes changes. It is off until the user chooses a provider and turns it on.
+
+- **Report** (web, `modules/http/lib/ai-report.ts`): the request, what was sent, the response or error, and the checks as plain text. `SecretHider` replaces secrets with numbered placeholders (`[[secret:1]]`): known values (auth fields, secret variables) wherever they appear, then fields, headers and patterns that look secret (`packages/http-engine/src/secrets.ts`, shared with the load test samples). The values stay in the web app. The text shown in the preview is exactly what is sent.
+- **Call** (service, `modules/ai/`): `POST /ai/fix-request` adds the system prompt and the answer's JSON schema and asks the chosen provider, through the HTTP client's proxy and trusted CAs (the module imports `HttpFeatureModule` for that). The UI sends the provider and model it showed to the user, and the call is refused when the settings changed since. `TIGER_AI_BASE_URL` points the calls at another server for tests.
+- **Providers** (`ai-providers.ts`): Anthropic is called with its SDK (`anthropic-client.ts`), all others through the OpenAI-compatible chat completions API (`openai-client.ts`); both implement `AiClient`. To add a provider with such an API, add an entry to `AI_PROVIDERS` and its id to `AiProviderId`. Models of these providers are read from the provider, not listed in the code. When a model refuses the JSON schema, it is asked again with plain JSON, then with the prompt alone.
+- **Settings**: `ai_settings` holds the switches and the provider in use, `ai_providers` the model and address of each (migrations 20 and 21). Keys are in the OS credential store (`ai-<provider>-key`). A key saved for a server address is not used for another one. Credentials in the environment are not used.
+- **Changes** (web, `modules/http/lib/ai-changes.ts`): the answer is a list of typed changes, not a new request. Each is checked against the request, and placeholders are filled in again when it is applied. The response is untrusted text that reaches the model, so nothing is applied without the user: a change that sends the request to another host is flagged and not selected, changes to checks are kept apart and not selected, and TLS settings cannot be changed at all.
+
+The settings page is in `core/ai`, since other modules can use the same settings.
 
 ## Adding a module
 

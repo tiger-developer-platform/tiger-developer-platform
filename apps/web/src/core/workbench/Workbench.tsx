@@ -83,6 +83,8 @@ export default function Workbench({ modules, useModules }: WorkbenchProps) {
   /** Quick Open palette (Ctrl+P), with the text it opens with (">" = commands). */
   const [quickOpen, setQuickOpen] = useState<QuickOpenState | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  /** Page the Settings window opens on (null: the first one). */
+  const [settingsPage, setSettingsPage] = useState<string | null>(null);
   const [aboutOpen, setAboutOpen] = useState(false);
   const appUpdates = useAppUpdates();
   const layout = useLayoutSizes();
@@ -131,7 +133,10 @@ export default function Workbench({ modules, useModules }: WorkbenchProps) {
     sidebarOpen,
     setSidebarOpen,
     revealSidebar,
-    openSettings: () => setSettingsOpen(true),
+    openSettings: (section) => {
+      setSettingsPage(section ?? null);
+      setSettingsOpen(true);
+    },
     quickOpen,
     setQuickOpen,
   };
@@ -300,7 +305,7 @@ export default function Workbench({ modules, useModules }: WorkbenchProps) {
         label: 'Settings…',
         shortcut: key('settings'),
         global: true,
-        onSelect: () => setSettingsOpen(true),
+        onSelect: () => shell.openSettings(),
       },
       { separator: true },
       { label: 'Exit', shortcut: 'Alt+F4', onSelect: () => windowCommand('quit') },
@@ -558,7 +563,7 @@ export default function Workbench({ modules, useModules }: WorkbenchProps) {
 
               <button
                 type="button"
-                onClick={() => setSettingsOpen(true)}
+                onClick={() => shell.openSettings()}
                 title="Settings"
                 className="p-1.5 rounded-md hover:bg-(--c-292e39) text-gray-400"
               >
@@ -801,6 +806,7 @@ export default function Workbench({ modules, useModules }: WorkbenchProps) {
 
           {settingsOpen && (
             <SettingsDialog
+              initialSection={settingsPage ?? undefined}
               settings={settings}
               module={settingsModule}
               onClose={() => setSettingsOpen(false)}

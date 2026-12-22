@@ -1,8 +1,9 @@
-import type { HttpScenario, HttpScenarioRunSummary, HttpSendResponse } from '@tiger-developer-platform/contracts';
+import type { AiProvider, AiRequestFix, HttpScenario, HttpScenarioRunSummary, HttpSendResponse } from '@tiger-developer-platform/contracts';
 
 import type { BaseTab, TabKindDefinition } from '../../core/workbench/types';
 import { createRequest, newId, type HttpRequestDraft } from '@tiger-developer-platform/http-engine/request';
 import type { GraphqlSchema } from '@tiger-developer-platform/http-engine/graphql';
+import type { AiReport } from './lib/ai-report';
 import { createWebSocketDraft, type WebSocketDraft, type WebSocketEntry } from './lib/websocket';
 import type { ExtractResult, TestResult } from '@tiger-developer-platform/http-engine/tests';
 import type { ScriptLog } from '@tiger-developer-platform/http-engine/script';
@@ -26,8 +27,26 @@ export interface HttpTab extends BaseTab {
   scriptLogs: ScriptLog[] | null;
   error: string | null;
   sending: boolean;
+  /** The AI panel (memory only); null: closed. */
+  aiFix: AiFixState | null;
+  /** The request before AI changes and after them (JSON), to undo them until it is edited (memory only). */
+  aiUndo: { before: HttpRequestDraft; after: string } | null;
   /** The saved request the tab edits (null: not saved in a collection). */
   saved: SavedLink | null;
+}
+
+/** The AI analysis of a tab's last result. */
+export interface AiFixState {
+  id: string;
+  /** setup: AI is turned off; preview: the report waits for the user to send it. */
+  status: 'setup' | 'preview' | 'running' | 'done' | 'failed';
+  report: AiReport | null;
+  /** Who the report goes to, as shown to the user. */
+  target: AiProvider | null;
+  /** The request that was analyzed (JSON): the changes are meant for it. */
+  snapshot: string;
+  result: AiRequestFix | null;
+  error: string | null;
 }
 
 export interface SavedLink {
@@ -81,11 +100,16 @@ export function createHttpTab(
     scriptLogs: null,
     error: null,
     sending: false,
+    aiFix: null,
+    aiUndo: null,
   };
 }
 
 /** Requests on their way, by tab id (cancelled when the tab closes). */
 export const inFlight = new Map<string, AbortController>();
+
+/** AI analyses going on, by tab id (cancelled when the tab closes). */
+export const aiInFlight = new Map<string, AbortController>();
 
 export const httpTabKinds: Array<TabKindDefinition<HttpTab>> = [
   {
@@ -107,11 +131,14 @@ export const httpTabKinds: Array<TabKindDefinition<HttpTab>> = [
       id: typeof stored.id === 'string' ? stored.id : newId(),
       pinned: stored.pinned === true,
     }),
-    detachBlocker: (tab) => (tab.sending ? 'Wait for the request to finish before moving it to another window.' : null),
+    detachBlocker: (tab) =>
+      tab.sending || tab.aiFix?.status === 'running' ? 'Wait for the request to finish before moving it to another window.' : null,
     isBlank: (tab) => !tab.saved && !tab.request.url.trim() && !tab.request.body && !tab.request.graphql.query.trim(),
     dispose: (tab) => {
       inFlight.get(tab.id)?.abort();
       inFlight.delete(tab.id);
+      aiInFlight.get(tab.id)?.abort();
+      aiInFlight.delete(tab.id);
     },
   },
 ];

@@ -70,7 +70,8 @@ export interface ShellApi<T extends BaseTab = BaseTab> {
   setSidebarOpen(open: boolean): void;
   /** Opens the sidebar on the given module's panel (e.g. to reveal an item in it). */
   revealSidebar(moduleId: string): void;
-  openSettings(): void;
+  /** Opens the Settings window, on the page with this id if given. */
+  openSettings(section?: string): void;
   /** Quick Open palette: null when closed; `scope` limits it to one resource. */
   quickOpen: QuickOpenState | null;
   setQuickOpen(state: QuickOpenState | null): void;

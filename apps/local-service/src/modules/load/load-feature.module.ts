@@ -9,7 +9,7 @@ import { LoadRunsService } from './load-runs.service';
 /**
  * Load testing: plans and runs of HTTP scenarios with many virtual users.
  * It builds on the HTTP client (sending) and the database feature (query
- * steps), the one module that depends on others.
+ * steps).
  */
 @Module({
   imports: [HttpFeatureModule, DatabaseFeatureModule],

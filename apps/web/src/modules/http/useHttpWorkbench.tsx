@@ -6,7 +6,9 @@ import { errorMessage } from '../../core/api/client';
 import { Globe, Loader2 } from '../../core/icons';
 import { useDataChanged } from '../../core/lib/dataChanges';
 import type { ModuleWorkbench, ShellApi, TabPresentation } from '../../core/workbench/types';
+import { aiApi } from '../../core/ai/api';
 import { httpApi } from './api';
+import { buildReport } from './lib/ai-report';
 import CollectionsPanel, { type CollectionsActions, type CollectionsControls } from './components/CollectionsPanel';
 import CertificatesDialog from './components/CertificatesDialog';
 import EnvironmentsDialog from './components/EnvironmentsDialog';
@@ -50,7 +52,7 @@ import {
 } from '@tiger-developer-platform/http-engine/request';
 import NodeSettingsDialog, { type SettingsChange, type SettingsTarget } from './components/NodeSettingsDialog';
 import type { InheritedAuth } from './components/HttpRequestView';
-import { createHttpTab, inFlight, isDirty, isHttpModuleTab, isHttpTab, isScenarioTab, isWebSocketTab, requestSnapshot, type HttpModuleTab, type HttpTab, type SavedLink } from './tabs';
+import { aiInFlight, createHttpTab, inFlight, isDirty, isHttpModuleTab, isHttpTab, isScenarioTab, isWebSocketTab, requestSnapshot, type AiFixState, type HttpModuleTab, type HttpTab, type SavedLink } from './tabs';
 import { presentWebSocketTab, useWebSockets } from './useWebSockets';
 import ScenariosPanel from './components/ScenariosPanel';
 import { useScenarios } from './hooks/useScenarios';
@@ -309,9 +311,11 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
     );
   };
 
-  const send = async (id: string) => {
-    const tab = tabById(id);
-    if (!tab || tab.sending) return;
+  /** `changed`: the request as just changed, which the tab does not have until the next render. */
+  const send = async (id: string, changed?: HttpRequestDraft) => {
+    const current = tabById(id);
+    if (!current || current.sending) return;
+    const tab = changed ? { ...current, request: changed } : current;
     if (!tab.request.url.trim()) {
       update(id, { error: 'Enter the address to send the request to.', response: null });
       return;
@@ -323,6 +327,8 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
     }
     const controller = new AbortController();
     inFlight.set(id, controller);
+    // An analysis is about the previous result.
+    closeAiFix(id);
     update(id, { sending: true, error: null });
     const request = standalone(tab);
     const node = tab.saved ? nodesById.get(tab.saved.nodeId) : undefined;
@@ -387,6 +393,69 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
     } finally {
       if (inFlight.get(id) === controller) inFlight.delete(id);
     }
+  };
+
+  // ---------------------------------------------------------------------------
+  // Fix with AI
+  // ---------------------------------------------------------------------------
+
+  const closeAiFix = (id: string) => {
+    aiInFlight.get(id)?.abort();
+    aiInFlight.delete(id);
+    update(id, { aiFix: null });
+  };
+
+  /** Sends the prepared report and shows the answer. */
+  const analyze = async (id: string, state: AiFixState | null | undefined) => {
+    if (!state?.report || !state.target || aiInFlight.has(id)) return;
+    const controller = new AbortController();
+    aiInFlight.set(id, controller);
+    update(id, { aiFix: { ...state, status: 'running', result: null, error: null } });
+    try {
+      const result = await aiApi.fixRequest({ context: state.report.text, provider: state.target.id, model: state.target.model }, controller.signal);
+      if (!controller.signal.aborted) update(id, { aiFix: { ...state, status: 'done', result, error: null } });
+    } catch (error) {
+      if (!controller.signal.aborted) update(id, { aiFix: { ...state, status: 'failed', error: errorMessage(error, 'The analysis failed.') } });
+    } finally {
+      if (aiInFlight.get(id) === controller) aiInFlight.delete(id);
+    }
+  };
+
+  /** Prepares the report of the tab's last result; sends it at once unless the user wants to see it first. */
+  const startAiFix = async (id: string) => {
+    const base = { id: newId(), report: null, target: null, snapshot: '', result: null, error: null };
+    try {
+      const settings = await aiApi.settings();
+      const tab = tabById(id);
+      if (!tab || tab.sending) return;
+      const target = settings.providers.find((provider) => provider.id === settings.provider) ?? null;
+      if (!settings.ready || !target) {
+        update(id, { aiFix: { ...base, status: 'setup' } });
+        return;
+      }
+      const report = buildReport({
+        request: tab.request,
+        inheritedAuth: inheritedFor(tab)?.auth ?? null,
+        variables: variableSources(collectionOf(tab)?.variables, environments.active?.variables),
+        response: tab.response,
+        error: tab.error,
+        testResults: tab.testResults,
+        scriptLogs: tab.scriptLogs,
+        sendBodies: settings.sendBodies,
+      });
+      const state: AiFixState = { ...base, status: 'preview', report, target, snapshot: requestSnapshot(tab.request) };
+      update(id, { aiFix: state });
+      if (!settings.confirmSend) await analyze(id, state);
+    } catch (error) {
+      update(id, { aiFix: { ...base, status: 'failed', error: errorMessage(error, 'The AI settings could not be read.') } });
+    }
+  };
+
+  const applyAiFix = (id: string, request: HttpRequestDraft, sendAfter: boolean) => {
+    const tab = tabById(id);
+    if (!tab) return;
+    update(id, { request, aiFix: null, aiUndo: { before: tab.request, after: requestSnapshot(request) } });
+    if (sendAfter) void send(id, request);
   };
 
   /** Reads a GraphQL schema with an introspection query to the tab's address (its headers and auth). */
@@ -662,6 +731,14 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
         onSend={() => void send(tab.id)}
         onFetchSchema={() => fetchSchema(tab.id)}
         onCancel={() => cancel(tab.id)}
+        ai={{
+          start: () => void startAiFix(tab.id),
+          analyze: () => void analyze(tab.id, tab.aiFix),
+          close: () => closeAiFix(tab.id),
+          openSettings: () => shell.openSettings('ai'),
+          apply: (request, sendAfter) => applyAiFix(tab.id, request, sendAfter),
+          undo: () => tab.aiUndo && update(tab.id, { request: tab.aiUndo.before, aiUndo: null }),
+        }}
         onSave={() => void save(tab.id)}
         onManageEnvironments={() => setEnvironmentsOpen(true)}
         onManageCertificates={() => setCertificatesOpen(true)}

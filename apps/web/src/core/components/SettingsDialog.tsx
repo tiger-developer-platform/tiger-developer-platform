@@ -7,6 +7,7 @@ import {
   Search,
   Settings,
   Settings2,
+  Sparkles,
   Trash2,
   Upload,
 } from '../icons';
@@ -33,6 +34,7 @@ import {
   type FontRole,
 } from '../lib/settings';
 import type { SettingsSection } from '../workbench/types';
+import AiSettingsPage from '../ai/AiSettingsPage';
 import ShortcutsSettings from './ShortcutsSettings';
 import { hintClass, NumberField, Segmented, sectionTitleClass, Toggle } from './settingsControls';
 import FontCombobox from './FontCombobox';
@@ -49,6 +51,8 @@ interface SettingsDialogProps {
   settings: AppSettings;
   /** The pages of the module whose sidebar panel is selected, listed under its name. */
   module?: { label: string; sections: SettingsSection[] };
+  /** Id of the page shown first. */
+  initialSection?: string;
   onClose: () => void;
   onSave: (settings: AppSettings) => void;
 }
@@ -59,6 +63,9 @@ const GENERAL_SECTIONS: Array<{ id: string; label: string; icon: ReactNode }> = 
   { id: 'fonts', label: 'Fonts', icon: <Pencil size={15} /> },
   { id: 'shortcuts', label: 'Shortcuts', icon: <Key size={15} /> },
 ];
+
+/** Shared pages that save on their own. */
+const SHARED_PAGES: SettingsSection[] = [{ id: 'ai', label: 'AI assistance', icon: <Sparkles size={15} />, fill: true, Component: AiSettingsPage }];
 
 const SAMPLES: Record<'sans' | 'mono', string> = {
   sans: 'Customer orders — The quick brown fox 0123456789',
@@ -275,14 +282,14 @@ function FontLibrary({
 // Window
 // ---------------------------------------------------------------------------
 
-export default function SettingsDialog({ settings, module, onClose, onSave }: SettingsDialogProps) {
+export default function SettingsDialog({ settings, module, initialSection = 'appearance', onClose, onSave }: SettingsDialogProps) {
   const [draft, setDraft] = useState<AppSettings>(settings);
-  const [section, setSection] = useState('appearance');
+  const [section, setSection] = useState(initialSection);
   const groups = [
-    { label: 'General', sections: GENERAL_SECTIONS },
+    { label: 'General', sections: [...GENERAL_SECTIONS, ...SHARED_PAGES] },
     ...(module?.sections.length ? [module] : []),
   ];
-  const moduleSection = module?.sections.find((item) => item.id === section);
+  const moduleSection = [...SHARED_PAGES, ...(module?.sections ?? [])].find((item) => item.id === section);
   /** Unsaved changes of a page that saves on its own (see `SettingsSection.fill`). */
   const unsaved = useRef<string | null>(null);
   const [embedding] = useState<SettingsEmbedding>(() => ({

@@ -6,7 +6,7 @@ import type { VariableOrigin, VariableSource } from '../lib/variable-sources';
 import CodeEditor from '../../../core/components/CodeEditor';
 import ResizeHandle from '../../../core/components/ResizeHandle';
 import { Segmented } from '../../../core/components/settingsControls';
-import { AlertTriangle, Info, Loader2, Save, Send, Settings2, X } from '../../../core/icons';
+import { AlertTriangle, Info, Loader2, Save, Send, Settings2, Sparkles, X } from '../../../core/icons';
 import { formatShortcut } from '../../../core/lib/menu';
 import { shortcutFromEvent } from '../../../core/lib/shortcuts';
 import type { Environments } from '../hooks/useEnvironments';
@@ -26,7 +26,9 @@ import {
   type RequestAuth,
   type Variables,
 } from '@tiger-developer-platform/http-engine/request';
-import type { HttpTab } from '../tabs';
+import { requestSnapshot, type HttpTab } from '../tabs';
+import { isFailure } from '../lib/ai-report';
+import AiFixPanel from './AiFixPanel';
 import AuthEditor from './AuthEditor';
 import CertificateHint from './CertificateHint';
 import GraphqlEditor from './GraphqlEditor';
@@ -47,6 +49,16 @@ export interface InheritedAuth {
   /** Owner of the auth's OAuth token: "node-<folder id>" or "col-<collection id>". */
   owner: string;
   onEdit: () => void;
+}
+
+/** Actions of "Fix with AI". */
+export interface AiFixActions {
+  start: () => void;
+  analyze: () => void;
+  close: () => void;
+  openSettings: () => void;
+  apply: (request: HttpRequestDraft, send: boolean) => void;
+  undo: () => void;
 }
 
 interface HttpRequestViewProps {
@@ -72,6 +84,7 @@ interface HttpRequestViewProps {
   /** Reads the GraphQL schema from the request's address into the tab. */
   onFetchSchema: () => Promise<void>;
   onCancel: () => void;
+  ai: AiFixActions;
   onSave: () => void;
   onManageEnvironments: () => void;
   /** Opens the client certificates. */
@@ -101,6 +114,7 @@ export default function HttpRequestView({
   onSend,
   onFetchSchema,
   onCancel,
+  ai,
   onSave,
   onManageEnvironments,
   onManageCertificates,
@@ -114,6 +128,8 @@ export default function HttpRequestView({
   const [split, setSplit] = useState(DEFAULT_SPLIT);
   const areaRef = useRef<HTMLDivElement>(null);
   const update = (patch: Partial<HttpRequestDraft>) => onChange({ ...request, ...patch });
+  const failed = isFailure(tab.response, tab.error, tab.testResults);
+  const canUndoAi = tab.aiUndo !== null && tab.aiUndo.after === requestSnapshot(request);
   const canHaveBody = bodyAllowed(request.method);
 
   return (
@@ -258,6 +274,15 @@ export default function HttpRequestView({
           </span>
           <button type="button" aria-label="Dismiss" onClick={() => setPasteNotice(null)} className="shrink-0 hover:text-white">
             <X size={12} />
+          </button>
+        </p>
+      )}
+      {canUndoAi && (
+        <p role="status" className="flex shrink-0 items-center gap-1.5 border-b border-(--c-252a33) bg-violet-500/10 px-3 py-1 text-[11px] text-violet-300">
+          <Sparkles size={12} className="shrink-0" />
+          <span className="min-w-0 flex-1 truncate">The AI's changes are in the request{tab.saved ? ', not saved yet' : ''}.</span>
+          <button type="button" disabled={tab.sending} onClick={ai.undo} className="shrink-0 font-medium hover:underline disabled:opacity-50">
+            Undo
           </button>
         </p>
       )}
@@ -450,7 +475,8 @@ export default function HttpRequestView({
         />
 
         {/* Response */}
-        <div className="relative min-h-0 flex-1 border-t border-(--c-252a33)">
+        <div className="@container relative flex min-h-0 flex-1 border-t border-(--c-252a33)">
+          <div className={`min-w-0 flex-1 ${tab.aiFix ? 'hidden @3xl:block' : ''}`}>
           <ResponsePanel
             response={tab.response}
             testResults={tab.testResults}
@@ -459,7 +485,25 @@ export default function HttpRequestView({
             error={tab.error}
             sending={tab.sending}
             onCancel={onCancel}
+            onFixWithAi={failed && !tab.sending && !tab.aiFix ? ai.start : undefined}
           />
+          </div>
+          {tab.aiFix && (
+            <div className="w-full min-w-0 shrink-0 border-(--c-252a33) @3xl:w-[45%] @3xl:border-l">
+              <AiFixPanel
+                state={tab.aiFix}
+                request={request}
+                inheritedAuth={inheritedAuth?.auth ?? null}
+                variables={variables}
+                onAnalyze={ai.analyze}
+                onRestart={ai.start}
+                onCancel={ai.close}
+                onClose={ai.close}
+                onOpenSettings={ai.openSettings}
+                onApply={ai.apply}
+              />
+            </div>
+          )}
         </div>
       </div>
     </div>

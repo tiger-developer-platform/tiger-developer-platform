@@ -2,6 +2,9 @@ import type { HttpHeader, HttpSendRequest, LoadBundle, LoadSample } from '@tiger
 
 import { AUTH_SECRET_FIELDS, createAuth, createRequest, resolveVariables } from './request.ts';
 import type { ScenarioStepResult } from './scenario.ts';
+import { MASK, MIN_SECRET, replaceSecretFields, SECRET_NAME as SECRET_HEADER, secretReplacer } from './secrets.ts';
+
+export { MASK };
 
 /*
  * The requests of a load run kept one by one, with what was sent and
@@ -21,17 +24,6 @@ const MAX_FAILED_CHARS = 4_000_000;
 export const SAMPLE_BODY_LIMIT = 16_000;
 /** Rows of a database step kept. */
 const SAMPLE_ROW_LIMIT = 20;
-
-export const MASK = '••••••';
-/** Shorter secrets are not searched for in texts: they would match everywhere. */
-const MIN_SECRET = 4;
-
-const SECRET_HEADER = /authorization|cookie|token|secret|password|api[-_]?key/i;
-const SECRET_KEYS = 'password|passwd|pwd|token|access_?token|refresh_?token|id_?token|client_?secret|secret|api[-_]?key';
-const JSON_SECRET = new RegExp(`("(?:${SECRET_KEYS})"\\s*:\\s*")(?:[^"\\\\]|\\\\.)*`, 'gi');
-/** The same in JSON kept as a string of another JSON (servers that echo the body). */
-const NESTED_JSON_SECRET = new RegExp(String.raw`(\\"(?:${SECRET_KEYS})\\"\s*:\s*\\")(?:\\\\\\"|\\[^"]|[^\\"])*`, 'gi');
-const FORM_SECRET = new RegExp(`((?:^|[?&])(?:${SECRET_KEYS})=)[^&#\\s]*`, 'gi');
 
 /** The request as sent, as kept in a sample. */
 export interface SampleRequest {
@@ -64,14 +56,6 @@ export function bundleSecrets(bundle: LoadBundle): string[] {
   return [...secrets].filter((secret) => secret.length >= MIN_SECRET && !secret.includes('{{'));
 }
 
-/** Replaces the secrets in a text, also where they are escaped for a URL or JSON. */
-function secretMasker(secrets: string[]): (text: string) => string {
-  const forms = new Set(secrets.flatMap((secret) => [secret, encodeURIComponent(secret), JSON.stringify(secret).slice(1, -1)]));
-  // Longest first, so a secret that contains another is masked whole.
-  const known = [...forms].sort((a, b) => b.length - a.length);
-  return (text) => known.reduce((masked, secret) => (masked.includes(secret) ? masked.replaceAll(secret, MASK) : masked), text);
-}
-
 /** "Bearer ••••••": the scheme says how the request signed in, the rest is hidden. */
 const maskHeader = (header: HttpHeader): HttpHeader => {
   if (!SECRET_HEADER.test(header.name)) return header;
@@ -79,7 +63,7 @@ const maskHeader = (header: HttpHeader): HttpHeader => {
   return { ...header, value: scheme ? `${scheme} ${MASK}` : MASK };
 };
 
-const maskFields = (text: string) => text.replace(JSON_SECRET, `$1${MASK}`).replace(NESTED_JSON_SECRET, `$1${MASK}`).replace(FORM_SECRET, `$1${MASK}`);
+const maskFields = (text: string) => replaceSecretFields(text, () => MASK);
 
 export class LoadSamples {
   private readonly mask: (text: string) => string;
@@ -91,7 +75,7 @@ export class LoadSamples {
   readonly kept: KeptSample[] = [];
 
   constructor(secrets: string[] = []) {
-    const mask = secretMasker(secrets);
+    const mask = secretReplacer(secrets, () => MASK);
     this.mask = (text) => maskFields(mask(text));
   }
 

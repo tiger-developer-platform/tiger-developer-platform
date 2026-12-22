@@ -23,7 +23,7 @@ import { HttpWebSocketService } from './websocket/http-websocket.service';
   imports: [CredentialModule],
   controllers: [HttpController, HttpCollectionsController, HttpEnvironmentsController, OAuthController, HttpCertificatesController, HttpProxyController, HttpWebSocketController, HttpScenariosController],
   providers: [HttpClientService, HttpCollectionsService, HttpEnvironmentsService, OAuthService, HttpCertificatesService, HttpProxyService, HttpWebSocketService, HttpScenariosService],
-  // The load test module sends through the same client.
-  exports: [HttpClientService],
+  // The load test module sends through the same client; AI calls use the same proxy.
+  exports: [HttpClientService, HttpProxyService],
 })
 export class HttpFeatureModule {}

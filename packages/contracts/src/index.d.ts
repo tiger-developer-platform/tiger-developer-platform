@@ -1674,3 +1674,109 @@ export interface NotesImportResult {
 export interface NoteAsset {
   id: string;
 }
+
+// ---------------------------------------------------------------------------
+// AI assistance
+// ---------------------------------------------------------------------------
+
+export interface AiModel {
+  id: string;
+  label: string;
+  hint: string;
+}
+
+/** "custom" is any server with an OpenAI-compatible API. */
+export type AiProviderId = 'anthropic' | 'openai' | 'gemini' | 'mistral' | 'xai' | 'deepseek' | 'groq' | 'openrouter' | 'ollama' | 'custom';
+
+/** A provider with what is saved for it. The API key stays in the service; the UI only learns whether one is saved. */
+export interface AiProvider {
+  id: AiProviderId;
+  label: string;
+  /** Where the user creates a key (null: the server decides). */
+  keyUrl: string | null;
+  needsKey: boolean;
+  hasKey: boolean;
+  /** API address; the user can change it when `editableUrl`. */
+  baseUrl: string;
+  editableUrl: boolean;
+  /** Chosen model ("" when none is chosen yet). */
+  model: string;
+  /** The models to choose from; empty when they are read from the provider (POST /ai/models). */
+  models: AiModel[];
+}
+
+export interface AiSettings {
+  /** Off until the user turns it on: nothing is sent to the provider before that. */
+  enabled: boolean;
+  /** The provider in use. */
+  provider: AiProviderId;
+  providers: AiProvider[];
+  /** Turned on, and the provider in use has all it needs. */
+  ready: boolean;
+  /** Send request and response bodies along (off: only their size and type). */
+  sendBodies: boolean;
+  /** Show what will be sent and wait for the user before each analysis. */
+  confirmSend: boolean;
+}
+
+export interface SaveAiSettingsPayload {
+  enabled: boolean;
+  /** `model`, `baseUrl` and `apiKey` are saved for this provider; the others keep theirs. */
+  provider: AiProviderId;
+  model: string;
+  /** Only for providers with an address the user can change. */
+  baseUrl?: string;
+  sendBodies: boolean;
+  confirmSend: boolean;
+  /** New API key; leave out to keep the saved one, "" to remove it. */
+  apiKey?: string;
+}
+
+/** The provider and model are those the user was shown; the call is refused when the settings changed since. */
+export interface AiFixRequestPayload {
+  context: string;
+  provider: AiProviderId;
+  model: string;
+}
+
+export type AiRequestChangeKind =
+  | 'method'
+  | 'url'
+  | 'header'
+  | 'param'
+  | 'form'
+  | 'bodyMode'
+  | 'body'
+  | 'graphqlQuery'
+  | 'graphqlVariables'
+  | 'auth'
+  | 'option'
+  | 'checkExpected'
+  | 'checkPath'
+  | 'checkOperator';
+
+/** One change the model proposes to a request or its checks. */
+export interface AiRequestChange {
+  kind: AiRequestChangeKind;
+  action: 'set' | 'remove';
+  /** Header, parameter, field or setting name, or the check's id; empty when the kind needs none. */
+  name: string;
+  value: string;
+  reason: string;
+}
+
+/** Where the model sees the problem. */
+export type AiFaultLocation = 'request' | 'checks' | 'variables' | 'server' | 'unknown';
+
+export interface AiRequestFix {
+  fault: AiFaultLocation;
+  summary: string;
+  explanation: string;
+  changes: AiRequestChange[];
+  /** What the user has to do outside the request (empty: nothing). */
+  nextSteps: string;
+  /** Model that answered. */
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+}

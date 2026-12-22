@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import type { HttpSendResponse } from '@tiger-developer-platform/contracts';
 
 import CodeEditor from '../../../core/components/CodeEditor';
-import { AlertTriangle, Check, Copy, Download, Loader2, Send, X } from '../../../core/icons';
+import { AlertTriangle, Check, Copy, Download, Loader2, Send, Sparkles, X } from '../../../core/icons';
 import { formatShortcut } from '../../../core/lib/menu';
 import { formatBytes, formatDuration, prettyBody } from '@tiger-developer-platform/http-engine/request';
 import type { ScriptLog } from '@tiger-developer-platform/http-engine/script';
@@ -21,6 +21,8 @@ interface ResponsePanelProps {
   error: string | null;
   sending: boolean;
   onCancel: () => void;
+  /** Set when the last send failed: starts the AI analysis. */
+  onFixWithAi?: () => void;
 }
 
 type View = 'body' | 'headers' | 'tests' | 'console';
@@ -50,11 +52,18 @@ function saveBody(response: HttpSendResponse) {
 }
 
 /** Response of the last send: status line, body (pretty or raw) and headers. */
-export default function ResponsePanel({ response, testResults, extractResults, scriptLogs, error, sending, onCancel }: ResponsePanelProps) {
+export default function ResponsePanel({ response, testResults, extractResults, scriptLogs, error, sending, onCancel, onFixWithAi }: ResponsePanelProps) {
   const [view, setView] = useState<View>('body');
   const [raw, setRaw] = useState(false);
   const [copied, setCopied] = useState(false);
   const pretty = useMemo(() => (response ? prettyBody(response) : null), [response]);
+
+  const fixButton = onFixWithAi && (
+    <button type="button" onClick={onFixWithAi} className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-violet-500/40 bg-violet-500/10 px-2 py-0.5 text-[11px] font-medium text-violet-300 hover:bg-violet-500/20">
+      <Sparkles size={12} />
+      Fix with AI
+    </button>
+  );
 
   if (sending) {
     return (
@@ -76,6 +85,7 @@ export default function ResponsePanel({ response, testResults, extractResults, s
           <AlertTriangle size={20} className="text-red-400" />
           <p className="text-sm font-medium text-(--c-e5e7eb)">Could not send the request</p>
           <p className="max-w-[520px] whitespace-pre-wrap break-words font-mono text-xs text-red-300">{error}</p>
+          {fixButton}
         </div>
         {logs.length > 0 && (
           <div className="min-h-0 flex-1 overflow-auto border-t border-(--c-252a33)">
@@ -121,6 +131,7 @@ export default function ResponsePanel({ response, testResults, extractResults, s
         ]}
         actions={
           <div className="flex items-center gap-3 text-[11px]">
+            {fixButton}
             {tests.length > 0 && (
               <button
                 type="button"

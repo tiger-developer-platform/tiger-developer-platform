@@ -1,0 +1,50 @@
+import { BadGatewayException, BadRequestException } from '@nestjs/common';
+import type { AiModel } from '@tiger-developer-platform/contracts';
+import type { Dispatcher } from 'undici';
+
+import type { AiConnection } from './ai-settings.service';
+
+export interface AiAnswer {
+  /** The model's text, meant to be JSON. */
+  text: string;
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+}
+
+export interface AiQuestion {
+  system: string;
+  user: string;
+  /** JSON schema of the answer. */
+  schema: object;
+}
+
+/** One provider API. All errors are HTTP exceptions with a message the user can act on. */
+export interface AiClient {
+  /** Checks the key and the model with calls that cost nothing. */
+  test(): Promise<void>;
+  models(): Promise<AiModel[]>;
+  ask(question: AiQuestion, signal: AbortSignal): Promise<AiAnswer>;
+}
+
+export interface AiClientOptions extends AiConnection {
+  /** The HTTP client's proxy and CAs (undefined: a direct connection). */
+  dispatcher: Dispatcher | undefined;
+}
+
+// Messages both kinds of API share; `name` is the provider's.
+export const failures = {
+  key: (name: string) => new BadRequestException(`${name} did not accept the API key. Check the key.`),
+  forbidden: (name: string, detail: string) => new BadRequestException(`${name} does not allow this: ${detail}`),
+  model: (name: string, detail = '') => new BadRequestException(`${name} does not offer the chosen model for this key.${detail && ` ${detail}`}`),
+  limit: (name: string, detail = '') =>
+    new BadGatewayException(`The rate or spend limit at ${name} is reached. Check your plan, or try again later.${detail && ` (${detail})`}`),
+  cancelled: () => new BadRequestException('Cancelled.'),
+  timeout: (name: string) => new BadGatewayException(`${name} did not answer in time. Try again.`),
+  unreachable: (name: string, cause: string) =>
+    new BadGatewayException(`${name} could not be reached${cause && ` (${cause})`}. Check the address, the connection and the proxy settings.`),
+  declined: (name: string) => new BadGatewayException(`${name} declined to analyze this request.`),
+  unfinished: (name: string) => new BadGatewayException(`${name} did not finish its answer. Try again, or choose another model.`),
+  other: (name: string, status: number | undefined, detail: string) =>
+    new BadGatewayException(`${name} returned an error${status ? ` (${status})` : ''}: ${detail || 'no details'}`),
+};
