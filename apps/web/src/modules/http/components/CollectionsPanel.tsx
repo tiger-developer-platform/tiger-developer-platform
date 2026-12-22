@@ -6,7 +6,7 @@ import { ChevronDown, ChevronRight, Ellipsis, Folder, FolderOpen, Plus, Search, 
 import type { MenuEntry } from '../../../core/lib/menu';
 import { readStorage, writeStorage } from '../../../core/lib/storage';
 import { createRequest } from '@tiger-developer-platform/http-engine/request';
-import { METHOD_COLORS, methodShort } from './methodStyle';
+import { METHOD_COLORS, methodShort } from '../../../core/lib/methodStyle';
 import type { SettingsTarget } from './NodeSettingsDialog';
 
 const NODE_DRAG_TYPE = 'application/x-tiger-http-node';

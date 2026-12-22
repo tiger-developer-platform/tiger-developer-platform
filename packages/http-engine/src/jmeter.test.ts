@@ -5,7 +5,7 @@ import type { LoadRunDetail } from '@tiger-developer-platform/contracts';
 import { convertJMeter, jmeterScenario, parseXml } from './jmeter.ts';
 import { createLoadConfig } from './load.ts';
 import { failedRate, loadHtmlReport, loadJunitReport, loadReportFileName } from './load-report.ts';
-import { createRequest } from './request.ts';
+import { carriedFields, createRequest, resolveVariables } from './request.ts';
 
 const PLAN = `<?xml version="1.0" encoding="UTF-8"?>
 <jmeterTestPlan version="1.2" properties="5.0" jmeter="5.6.3">
@@ -169,7 +169,8 @@ describe('JMeter import', () => {
       ['Accept: application/json', 'Content-Type: application/json'],
     );
     const search = createRequest(imported.requests[1].request);
-    assert.equal(search.url, 'https://{{host}}/api/products');
+    // The parameters are part of the URL: that is what is sent.
+    assert.match(search.url, /^https:\/\/\{\{host\}\}\/api\/products\?q=./);
     assert.deepEqual(
       search.params.map((row) => [row.name, row.value]),
       [['q', '${__RandomString(5,abc)}']],
@@ -242,6 +243,71 @@ describe('JMeter import', () => {
     assert.match(converted.notices.join('\n'), /runs 5 loops/);
     assert.throws(() => convertJMeter('<html></html>'), /not a JMeter test plan/);
     assert.throws(() => convertJMeter(PLAN.replace(/<HTTPSamplerProxy[\s\S]*?<\/HTTPSamplerProxy>/g, '')), /no enabled HTTP request/);
+  });
+});
+
+describe('JMeter request bodies', () => {
+  const argument = (name: string, value: string, encode = false) =>
+    `<elementProp name="${name}" elementType="HTTPArgument"><boolProp name="HTTPArgument.always_encode">${encode}</boolProp><stringProp name="Argument.name">${name}</stringProp><stringProp name="Argument.value">${value}</stringProp></elementProp>`;
+  const plan = (args: string, props = '', contentType = '') => `<jmeterTestPlan><hashTree><TestPlan testname="P"/><hashTree>
+    <ThreadGroup testname="G"/><hashTree>
+      <HTTPSamplerProxy testname="Send">
+        <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments">${args}</collectionProp></elementProp>
+        <stringProp name="HTTPSampler.domain">x.test</stringProp><stringProp name="HTTPSampler.method">POST</stringProp>${props}
+      </HTTPSamplerProxy>
+      <hashTree>${
+        contentType
+          ? `<HeaderManager><collectionProp name="HeaderManager.headers"><elementProp name="" elementType="Header"><stringProp name="Header.name">Content-Type</stringProp><stringProp name="Header.value">${contentType}</stringProp></elementProp></collectionProp></HeaderManager><hashTree/>`
+          : ''
+      }</hashTree>
+    </hashTree></hashTree></hashTree></jmeterTestPlan>`;
+  const MULTIPART = '<boolProp name="HTTPSampler.DO_MULTIPART_POST">true</boolProp>';
+  const convert = (source: string) => {
+    const imported = convertJMeter(source);
+    return { request: createRequest(imported.requests[0].request), notices: imported.notices.join('\n') };
+  };
+
+  it('sends fields as a urlencoded form unless the plan says multipart', () => {
+    assert.equal(convert(plan(argument('user', 'ada'))).request.bodyMode, 'form');
+    const multipart = convert(plan(argument('user', 'a%40b'), MULTIPART));
+    assert.equal(multipart.request.bodyMode, 'multipart');
+    assert.equal(multipart.request.multipart[0].value, 'a%40b');
+    assert.match(multipart.notices, /sent as multipart/);
+  });
+
+  it('follows a urlencoded Content-Type header over the multipart box', () => {
+    const { request, notices } = convert(plan(argument('user', 'ada'), MULTIPART, 'application/x-www-form-urlencoded; charset=UTF-8'));
+    assert.equal(request.bodyMode, 'form');
+    assert.deepEqual(request.form.map((row) => [row.name, row.value]), [['user', 'ada']]);
+    assert.match(notices, /urlencoded form/);
+  });
+
+  it('does not encode values twice', () => {
+    const { request } = convert(plan(argument('mail', 'a%40b.c') + argument('raw', 'a%40b', true) + argument('odd', '100%') + argument('v', '\${user}')));
+    assert.deepEqual(request.form.map((row) => row.value), ['a@b.c', 'a%40b', '100%', '{{user}}']);
+  });
+
+  it('keeps query parameters with {{variables}} in the URL', () => {
+    const source = plan(argument('id', '\${id}') + argument('q', 'a b', true), '<stringProp name="HTTPSampler.path">/find?x=1</stringProp>').replace('>POST<', '>GET<');
+    const { request } = convert(source);
+    assert.equal(resolveVariables(request.url, { id: '7' }), 'http://x.test/find?x=1&id=7&q=a%20b');
+    assert.deepEqual(request.params.map((row) => row.name), ['x', 'id', 'q']);
+  });
+
+  it('carries fields between form and multipart', () => {
+    const { request } = convert(plan(argument('user', 'ada'), MULTIPART));
+    assert.deepEqual(carriedFields(request, 'form').form?.map((row) => [row.name, row.value]), [['user', 'ada']]);
+    assert.deepEqual(carriedFields(request, 'json'), {});
+  });
+
+  it('sends unnamed values as the raw body and keeps files', () => {
+    const raw = convert(plan(argument('', '{"a":1}'))).request;
+    assert.deepEqual([raw.bodyMode, raw.body], ['json', '{"a":1}']);
+    const files =
+      '<elementProp name="HTTPsampler.Files" elementType="HTTPFileArgs"><collectionProp name="HTTPFileArgs.files"><elementProp name="f" elementType="HTTPFileArg"><stringProp name="File.path">C:\\data\\a.png</stringProp><stringProp name="File.paramname">photo</stringProp><stringProp name="File.mimetype">image/png</stringProp></elementProp></collectionProp></elementProp>';
+    const upload = convert(plan(argument('title', 'x'), files)).request;
+    assert.equal(upload.bodyMode, 'multipart');
+    assert.deepEqual(upload.multipart.map((row) => [row.name, row.kind, row.file?.fileName ?? null]), [['title', 'text', null], ['photo', 'file', 'a.png']]);
   });
 });
 

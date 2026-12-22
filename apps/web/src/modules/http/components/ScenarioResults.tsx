@@ -6,7 +6,7 @@ import { Check, ChevronDown, ChevronRight, CircleX, Database, Download, Loader2,
 import { formatBytes, formatDuration } from '@tiger-developer-platform/http-engine/request';
 import { failedResult, type ScenarioStepResult, type ScenarioSummary } from '@tiger-developer-platform/http-engine/scenario';
 import type { ResultQuery } from '@tiger-developer-platform/http-engine/scenario-query';
-import { LOG_COLORS, METHOD_COLORS, methodShort, statusColor } from './methodStyle';
+import { LOG_COLORS, METHOD_COLORS, methodShort, statusColor } from '../../../core/lib/methodStyle';
 
 interface ScenarioResultsProps {
   results: ScenarioStepResult[];

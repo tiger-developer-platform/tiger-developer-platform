@@ -46,7 +46,7 @@ import { queryTitle } from '@tiger-developer-platform/http-engine/scenario-query
 import { htmlReport, junitReport, reportFileName, type ReportRun } from '@tiger-developer-platform/http-engine/scenario-report';
 import { downloadText } from '../../../core/lib/download';
 import KeyValueEditor from './KeyValueEditor';
-import { METHOD_COLORS, methodShort } from './methodStyle';
+import { METHOD_COLORS, methodShort } from '../../../core/lib/methodStyle';
 import RequestPickerDialog from './RequestPickerDialog';
 import ScenarioDataPanel from './ScenarioDataPanel';
 import StepFlowEditor from './StepFlowEditor';

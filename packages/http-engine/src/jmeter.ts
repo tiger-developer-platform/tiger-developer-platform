@@ -1,7 +1,7 @@
 import type { HttpImportItem, LoadPlanConfig, LoadProfile } from '@tiger-developer-platform/contracts';
 
 import { DEFAULT_LOAD_CONFIG, MAX_SECONDS, MAX_THINK_MS, MAX_USERS } from './load.ts';
-import { HTTP_METHODS, newId, type KeyValue } from './request.ts';
+import { HTTP_METHODS, newId, paramsFromUrl, urlWithParams, type KeyValue } from './request.ts';
 import { delayStep, requestStep, type ScenarioDefinition, type ScenarioStep } from './scenario.ts';
 import type { ExtractRow, TestOperator, TestRow, ValueSource } from './tests.ts';
 
@@ -311,28 +311,65 @@ class Converter {
 
     const headers = mergeHeaders(scope.headers, node.children.filter(enabled).flatMap((child) => (child.element.name === 'HeaderManager' ? this.headersOf(child.element) : [])));
     const argumentsList = collectionProp(elementProp(element, 'HTTPsampler.Arguments'), 'Arguments.arguments');
-    const request: Record<string, unknown> = { method, url, headers, params: [], form: [], bodyMode: 'none', body: '' };
-    if (prop(element, 'HTTPSampler.postBodyRaw') === 'true') {
+    const request: Record<string, unknown> = { method, url, headers, params: paramsFromUrl(url, []), form: [], bodyMode: 'none', body: '' };
+    const files = collectionProp(elementProp(element, 'HTTPsampler.Files'), 'HTTPFileArgs.files').flatMap((file) => {
+      const path = this.text(prop(file, 'File.path')).trim();
+      return path ? [{ path, name: this.text(prop(file, 'File.paramname')).trim(), contentType: this.text(prop(file, 'File.mimetype')).trim() }] : [];
+    });
+    const takesBody = method === 'POST' || method === 'PUT' || method === 'PATCH';
+    // JMeter also sends the values as they are when none of them has a name.
+    const raw = prop(element, 'HTTPSampler.postBodyRaw') === 'true' || (takesBody && argumentsList.length > 0 && argumentsList.every((argument) => !prop(argument, 'Argument.name')));
+    if (raw) {
       const body = this.text(argumentsList.map((argument) => prop(argument, 'Argument.value')).join(''));
       request.body = body;
       request.bodyMode = /^\s*[[{]/.test(body) ? 'json' : 'text';
     } else {
+      const contentType = headers.find((header) => header.name.toLowerCase() === 'content-type')?.value.toLowerCase() ?? '';
+      const marked = prop(element, 'HTTPSampler.DO_MULTIPART_POST') === 'true';
+      const namedFiles = files.filter((file) => file.name);
+      // A header that says urlencoded wins over the multipart box: a body that contradicts its Content-Type is rejected.
+      const multipart = takesBody && (namedFiles.length > 0 || (marked && !contentType.startsWith('application/x-www-form-urlencoded')));
       const rows = argumentsList.flatMap((argument) => {
         const name = this.text(prop(argument, 'Argument.name'));
-        return name ? [{ id: newId(), name, value: this.text(prop(argument, 'Argument.value')), enabled: true }] : [];
+        if (!name) return [];
+        const value = prop(argument, 'Argument.value');
+        // Without "URL Encode?" the value is already encoded (multipart values never are).
+        const encoded = !multipart && prop(argument, 'HTTPArgument.always_encode') !== 'true';
+        return [{ id: newId(), name, value: this.text(encoded ? decodeFormValue(value) : value), enabled: true }];
       });
-      if (method === 'GET' || method === 'DELETE' || method === 'HEAD' || method === 'OPTIONS' || !rows.length) {
-        request.params = rows;
-      } else if (prop(element, 'HTTPSampler.DO_MULTIPART_POST') === 'true') {
+      if (multipart) {
         request.bodyMode = 'multipart';
-        request.multipart = rows.map((row) => ({ ...row, kind: 'text', file: null }));
-      } else {
+        request.multipart = [
+          ...rows.map((row) => ({ ...row, kind: 'text', file: null })),
+          ...namedFiles.map((file) => ({
+            id: newId(),
+            name: file.name,
+            value: '',
+            enabled: true,
+            kind: 'file',
+            file: { fileName: file.path.split(/[\\/]/).pop() ?? file.path, size: 0, contentType: file.contentType, path: file.path },
+          })),
+        ];
+        if (!namedFiles.length) {
+          notices.add(`"${nameOf(node)}" is sent as multipart, as the test plan says. If the server answers 400 or 415, change its body to Form (urlencoded).`);
+        }
+      } else if (takesBody && rows.length) {
         request.bodyMode = 'form';
         request.form = rows;
+        if (marked) notices.add(`"${nameOf(node)}" was imported as a urlencoded form: its Content-Type header says so, although the plan also marks it as multipart.`);
+      } else {
+        // The URL holds the parameters that are sent; the table mirrors it.
+        const params = [...paramsFromUrl(url, []), ...rows];
+        request.url = urlWithParams(url, params);
+        request.params = params;
       }
     }
-    if (collectionProp(elementProp(element, 'HTTPsampler.Files'), 'HTTPFileArgs.files').length) {
-      notices.add(`"${nameOf(node)}" uploads files: choose them again in the request's body.`);
+    if (files.length) {
+      notices.add(
+        !raw && takesBody && files.every((file) => file.name)
+          ? `"${nameOf(node)}" uploads files: check that their paths exist on this computer.`
+          : `"${nameOf(node)}" uploads files: choose them again in the request's body.`,
+      );
     }
     const connectTimeout = number(pick('connect_timeout'), 0);
     const responseTimeout = number(pick('response_timeout'), 0);
@@ -411,6 +448,15 @@ class Converter {
     return names.flatMap((name, index) =>
       name.trim() && paths[index]?.trim() ? [{ id: newId(), enabled: true, variable: name.trim(), source: 'json' as const, path: jsonPath(paths[index]), scope: 'environment' as const }] : [],
     );
+  }
+}
+
+/** The text of a form value that is already URL encoded (kept as it is when it is not valid). */
+function decodeFormValue(value: string): string {
+  try {
+    return decodeURIComponent(value.replace(/\+/g, ' '));
+  } catch {
+    return value;
   }
 }
 

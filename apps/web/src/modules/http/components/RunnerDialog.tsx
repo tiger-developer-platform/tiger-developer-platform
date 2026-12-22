@@ -7,7 +7,7 @@ import { AlertTriangle, Check, Loader2, Play, Square, X } from '../../../core/ic
 import { formatDuration, type Variables } from '@tiger-developer-platform/http-engine/request';
 import { runCollection, type RunDependencies, type RunItem, type RunStep, type RunSummary } from '@tiger-developer-platform/http-engine/runner';
 import type { VariableChanges } from '@tiger-developer-platform/http-engine/script';
-import { LOG_COLORS, METHOD_COLORS, statusColor } from './methodStyle';
+import { LOG_COLORS, METHOD_COLORS, statusColor } from '../../../core/lib/methodStyle';
 import { confirmDialog } from '../../../core/lib/dialogs';
 
 interface RunnerDialogProps {

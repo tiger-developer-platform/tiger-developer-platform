@@ -208,6 +208,17 @@ export const multipartRow = (name = '', value = '', file: FileRef | null = null)
   file,
 });
 
+/** Fields taken along when the body changes between form and multipart and the other table is empty (files stay behind). */
+export function carriedFields(draft: HttpRequestDraft, bodyMode: BodyMode): Partial<Pick<HttpRequestDraft, 'form' | 'multipart'>> {
+  if (draft.bodyMode === 'multipart' && bodyMode === 'form' && !draft.form.length) {
+    return { form: draft.multipart.filter((row) => row.kind === 'text').map(({ name, value, enabled }) => ({ ...keyValue(name, value), enabled })) };
+  }
+  if (draft.bodyMode === 'form' && bodyMode === 'multipart' && !draft.multipart.length) {
+    return { multipart: draft.form.map(({ name, value, enabled }) => ({ ...multipartRow(name, value), enabled })) };
+  }
+  return {};
+}
+
 function multipartRows(value: unknown): MultipartRow[] {
   if (!Array.isArray(value)) return [];
   return value.filter(isObject).map((row) => {

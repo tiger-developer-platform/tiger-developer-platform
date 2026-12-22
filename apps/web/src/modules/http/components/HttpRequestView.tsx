@@ -14,6 +14,7 @@ import { isCurlCommand, parseCurl } from '../lib/curl';
 import {
   bodyAllowed,
   HTTP_METHODS,
+  carriedFields,
   paramsFromUrl,
   resolveVariables,
   unresolvedVariables,
@@ -31,7 +32,7 @@ import CertificateHint from './CertificateHint';
 import GraphqlEditor from './GraphqlEditor';
 import KeyValueEditor from './KeyValueEditor';
 import MultipartEditor from './MultipartEditor';
-import { METHOD_COLORS } from './methodStyle';
+import { METHOD_COLORS } from '../../../core/lib/methodStyle';
 import ResponsePanel from './ResponsePanel';
 import RequestSettings from './RequestSettings';
 import ScriptEditor from './ScriptEditor';
@@ -324,7 +325,9 @@ export default function HttpRequestView({
                       compact
                       value={request.bodyMode}
                       // GraphQL goes over POST; a GET request switches when GraphQL is chosen.
-                      onChange={(bodyMode) => update(bodyMode === 'graphql' && request.method === 'GET' ? { bodyMode, method: 'POST' } : { bodyMode })}
+                      onChange={(bodyMode) =>
+                        update({ bodyMode, ...(bodyMode === 'graphql' && request.method === 'GET' ? { method: 'POST' } : {}), ...carriedFields(request, bodyMode) })
+                      }
                       options={[
                         ['none', 'None'],
                         ['json', 'JSON'],

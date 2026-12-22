@@ -5,7 +5,7 @@ import Modal, { primaryButtonClass, secondaryButtonClass } from '../../../core/c
 import { ListChecks, Search } from '../../../core/icons';
 import { createRequest } from '@tiger-developer-platform/http-engine/request';
 import { runOrder } from '@tiger-developer-platform/http-engine/runner';
-import { METHOD_COLORS, methodShort } from './methodStyle';
+import { METHOD_COLORS, methodShort } from '../../../core/lib/methodStyle';
 
 interface RequestPickerDialogProps {
   tree: HttpCollectionsTree;

@@ -14,7 +14,7 @@ import ExportDialog from './components/ExportDialog';
 import HttpRequestView from './components/HttpRequestView';
 import HttpSidebar from './components/HttpSidebar';
 import ImportDialog, { type ParsedImport } from './components/ImportDialog';
-import { METHOD_COLORS, methodShort } from './components/methodStyle';
+import { METHOD_COLORS, methodShort } from '../../core/lib/methodStyle';
 import RunnerDialog from './components/RunnerDialog';
 import SaveRequestDialog, { type SaveTarget } from './components/SaveRequestDialog';
 import { useCollections } from './hooks/useCollections';

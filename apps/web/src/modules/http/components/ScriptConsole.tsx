@@ -1,5 +1,5 @@
 import type { ScriptLog } from '@tiger-developer-platform/http-engine/script';
-import { LOG_COLORS } from './methodStyle';
+import { LOG_COLORS } from '../../../core/lib/methodStyle';
 
 /** What the pre-request scripts wrote with console.log and friends. */
 export default function ScriptConsole({ logs }: { logs: ScriptLog[] }) {

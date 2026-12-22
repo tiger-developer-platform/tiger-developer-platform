@@ -4,7 +4,7 @@ import { FolderPlus, FolderTree, History, ListChecks, LocateFixed, Network, Plus
 import { readStorage, writeStorage } from '../../../core/lib/storage';
 import type { HistoryEntry } from '../lib/history';
 import { urlLabel } from '@tiger-developer-platform/http-engine/request';
-import { METHOD_COLORS, methodShort, statusColor } from './methodStyle';
+import { METHOD_COLORS, methodShort, statusColor } from '../../../core/lib/methodStyle';
 import { confirmDialog } from '../../../core/lib/dialogs';
 
 type View = 'collections' | 'history' | 'scenarios';

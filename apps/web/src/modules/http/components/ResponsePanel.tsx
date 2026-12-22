@@ -7,7 +7,7 @@ import { formatShortcut } from '../../../core/lib/menu';
 import { formatBytes, formatDuration, prettyBody } from '@tiger-developer-platform/http-engine/request';
 import type { ScriptLog } from '@tiger-developer-platform/http-engine/script';
 import type { ExtractResult, TestResult } from '@tiger-developer-platform/http-engine/tests';
-import { statusColor } from './methodStyle';
+import { statusColor } from '../../../core/lib/methodStyle';
 import ScriptConsole from './ScriptConsole';
 import SubTabs from '../../../core/components/SubTabs';
 
