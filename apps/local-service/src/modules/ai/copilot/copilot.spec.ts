@@ -10,7 +10,7 @@ import type { CredentialService } from '../../../core/credentials/credential.ser
 import { StorageService } from '../../../core/storage/storage.service';
 import { HttpProxyService } from '../../http/proxy/http-proxy.service';
 import { CopilotRuntimeService, RUNTIME_PACKAGES, RUNTIME_VERSION } from './copilot-runtime.service';
-import { CopilotService, runtimeEnvironment } from './copilot.service';
+import { CopilotService, plainMessage, runtimeEnvironment } from './copilot.service';
 
 const platform = `${process.platform}-${process.arch}`;
 const published = RUNTIME_PACKAGES[platform];
@@ -46,6 +46,7 @@ function fakeSdk() {
       state.session = config;
       return {
         sessionId: 's1',
+        rpc: { options: { update: async (patch: unknown) => void calls.push(`update ${JSON.stringify(patch)}`) } },
         on: (_name: string, listener: (event: unknown) => void) => listener({ data: { model: 'a-1', inputTokens: 7, outputTokens: 3 } }),
         abort: async () => void calls.push('abort'),
         sendAndWait: (options: Record<string, unknown>) => state.send(options),
@@ -245,8 +246,10 @@ describe('GitHub Copilot', () => {
 
     it('gives the runtime no tools and deletes the conversation', async () => {
       expect(await ask()).toEqual({ text: '{"ok":true}', model: 'a-1', inputTokens: 7, outputTokens: 3 });
-      expect(fake.options).toMatchObject({ mode: 'empty' });
-      expect(fake.session).toMatchObject({ model: 'a', tools: { availableTools: [] } });
+      // "empty" cuts the runtime off from the credential store, so no sign-in could be saved.
+      expect(fake.options).toMatchObject({ mode: 'coding-agent' });
+      expect(fake.session).toMatchObject({ model: 'a', tools: { availableTools: [] }, mcp: { disabledServers: ['github-mcp-server'] }, skills: { enabled: false }, state: { memory: { enabled: false } } });
+      expect(fake.calls).toContain('update {"plugins":{"installed":[]}}');
       expect(fake.session!.permissions.onRequest()).toEqual({ kind: 'reject' });
       expect(fake.calls).toContain('delete s1');
     });
@@ -293,6 +296,14 @@ describe('GitHub Copilot', () => {
     await copilot.client('a').models();
     expect(fake.calls).toEqual(['start', 'stop', 'start']);
     expect(fs.readFileSync(fake.options!.runtime.env.NODE_EXTRA_CA_CERTS as string, 'utf8')).toContain('PEM-A');
+  });
+
+  it("shows the server's own words from a failed call", () => {
+    const failed = (details: unknown) => plainMessage(`Request models.list failed with message: GenericFailure, ${JSON.stringify(details)}`);
+    expect(failed({ kind: 'http', status: 403, statusText: 'Forbidden', body: '{"message":"Copilot CLI is off"}', headers: [] })).toBe('403 Copilot CLI is off');
+    expect(failed({ kind: 'http', status: 502, statusText: 'Bad Gateway', body: '' })).toBe('502 Bad Gateway');
+    expect(failed({ kind: 'parse', message: 'missing field', body: '{"policy":1}' })).toBe('missing field');
+    expect(plainMessage('Timeout after 5 s')).toBe('Timeout after 5 s');
   });
 
   it('keeps secrets and settings of other tools from the runtime', () => {

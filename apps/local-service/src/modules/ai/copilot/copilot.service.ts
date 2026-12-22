@@ -17,6 +17,25 @@ const IDLE_MS = 5 * 60_000;
 type Sdk = Pick<typeof import('@microsoft/copilot-sdk'), 'CopilotClient' | 'RuntimeConnection'>;
 
 /**
+ * Everything the SDK's "empty" mode turns off. That mode itself cannot be used:
+ * it also cuts the runtime off from the OS credential store, so a sign-in could
+ * only be saved in a plain file.
+ */
+const ISOLATED = {
+  tools: { availableTools: [], manageScheduleEnabled: false },
+  permissions: { onRequest: () => ({ kind: 'reject' }) },
+  github: { telemetryEnabled: false },
+  mcp: { oauthTokenStorage: 'in-memory', disabledServers: ['github-mcp-server'] },
+  state: { skipEmbeddingRetrieval: true, embeddingCacheStorage: 'in-memory', enableCrossSessionStore: false, memory: { enabled: false } },
+  instructions: { onDemandDiscovery: false, skipCustomInstructions: true },
+  hooks: { enableRepositoryHooks: false },
+  git: { enableHostGitOperations: false, coauthorEnabled: false },
+  skills: { enabled: false, includedBuiltinSkills: [] },
+  agents: { localDiscoveryOnly: true },
+  experiments: { enableExperimentalMode: false },
+} satisfies Partial<Parameters<CopilotClient['createSession']>[0]>;
+
+/**
  * GitHub Copilot through its official SDK, with the user's own GitHub account.
  * The runtime is an agent that can use files and a shell; here it only answers:
  * it gets no tools, and every permission it asks for is refused.
@@ -148,16 +167,15 @@ export class CopilotService implements OnModuleDestroy {
     try {
       return await this.use(async (client) => {
         const session = await client.createSession({
+          ...ISOLATED,
           model,
           systemMessage: {
             mode: 'replace',
             content: `${question.system}\n\nAnswer with one JSON object and nothing else. It must match this JSON schema:\n${JSON.stringify(question.schema)}`,
           },
-          tools: { availableTools: [] },
-          permissions: { onRequest: () => ({ kind: 'reject' }) },
-          github: { telemetryEnabled: false },
         });
         try {
+          await session.rpc.options.update({ plugins: { installed: [] } });
           return await this.answer(session, model, question, signal);
         } finally {
           // The runtime keeps conversations on disk otherwise.
@@ -238,8 +256,9 @@ export class CopilotService implements OnModuleDestroy {
     const data = path.join(this.runtime.folder, 'data');
     fs.mkdirSync(data, { recursive: true });
     const client = new CopilotClient({
-      // None of the CLI's tools, skills, plugins or shared sessions.
-      mode: 'empty',
+      // Each session turns off what this mode allows (see ISOLATED).
+      mode: 'coding-agent',
+      observability: { logLevel: 'none' },
       runtime: RuntimeConnection.forSpawnedStdio({ path: program, baseDirectory: data, workingDirectory: data, env: this.environment(data) }),
       github: { useLoggedInUser: true },
       network: {
@@ -295,9 +314,28 @@ export function runtimeEnvironment(source: NodeJS.ProcessEnv): Record<string, st
   return { ...env, COPILOT_TELEMETRY_DISABLED: 'true' };
 }
 
+/** The runtime puts a failed HTTP call into its message as JSON; only the status and the server's own text are of use. */
+export function plainMessage(message: string): string {
+  const start = message.indexOf('{"kind"');
+  if (start < 0) return message;
+  try {
+    const { status, statusText, body, message: text } = JSON.parse(message.slice(start)) as Record<string, unknown>;
+    let answer: unknown = body;
+    try {
+      const parsed = JSON.parse(String(body)) as { message?: unknown; error?: { message?: unknown } };
+      answer = parsed.message ?? parsed.error?.message;
+    } catch {
+      // Not JSON: shown as it is.
+    }
+    return status ? [status, answer || statusText].filter(Boolean).join(' ') : typeof text === 'string' ? text : 'unexpected answer';
+  } catch {
+    return message.slice(0, start).trim();
+  }
+}
+
 function readable(error: unknown): HttpException {
   if (error instanceof HttpException) return error;
-  const message = (error instanceof Error ? error.message : String(error)).slice(0, 400);
+  const message = plainMessage(error instanceof Error ? error.message : String(error)).slice(0, 400);
   if (/not (signed in|authenticated)|authenticate first/i.test(message)) return new BadRequestException('Sign in to GitHub in the AI settings first.');
   if (/timeout|timed out/i.test(message)) return failures.timeout(NAME);
   if (/quota|rate.?limit|\b429\b|\b402\b|credits/i.test(message)) return failures.limit(NAME, message);
