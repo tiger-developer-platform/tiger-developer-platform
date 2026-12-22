@@ -142,6 +142,9 @@ async function bundleService() {
     input: path.join(serviceDir, 'dist/main.js'),
     platform: 'node',
     external,
+    // The Copilot SDK imports koffi only to host its runtime in-process, which the
+    // app does not do. As an external it would be required at startup and fail.
+    resolve: { alias: { koffi: false } },
     logLevel: 'warn',
     output: {
       file: path.join(stagingDir, 'service/main.cjs'),

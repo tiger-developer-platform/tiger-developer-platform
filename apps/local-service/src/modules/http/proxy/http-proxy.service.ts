@@ -172,6 +172,18 @@ export class HttpProxyService implements OnModuleDestroy {
     return this.get();
   }
 
+  /** User name and password for the proxy, for a process that connects through it itself. */
+  credentials(): { username: string; password: string } | null {
+    const row = this.row();
+    if (!row?.username && !row?.password) return null;
+    return { username: row.username, password: row.password ? this.vault.decrypt(row.password) : '' };
+  }
+
+  /** The CAs the user added (PEM), for the same purpose. */
+  addedRoots(): string[] {
+    return this.certificates?.addedRoots() ?? [];
+  }
+
   /** The proxy a request to `url` goes through, or null when it goes directly. */
   proxyFor(url: string): string | null {
     const settings = this.get();

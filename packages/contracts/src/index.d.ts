@@ -1686,7 +1686,7 @@ export interface AiModel {
 }
 
 /** "custom" is any server with an OpenAI-compatible API. */
-export type AiProviderId = 'anthropic' | 'openai' | 'gemini' | 'mistral' | 'xai' | 'deepseek' | 'groq' | 'openrouter' | 'ollama' | 'custom';
+export type AiProviderId = 'anthropic' | 'openai' | 'gemini' | 'mistral' | 'xai' | 'deepseek' | 'groq' | 'openrouter' | 'copilot' | 'ollama' | 'custom';
 
 /** A provider with what is saved for it. The API key stays in the service; the UI only learns whether one is saved. */
 export interface AiProvider {
@@ -1695,6 +1695,8 @@ export interface AiProvider {
   /** Where the user creates a key (null: the server decides). */
   keyUrl: string | null;
   needsKey: boolean;
+  /** Used with an account instead of a key (GitHub Copilot; see CopilotStatus). */
+  needsSignIn: boolean;
   hasKey: boolean;
   /** API address; the user can change it when `editableUrl`. */
   baseUrl: string;
@@ -1737,6 +1739,36 @@ export interface AiFixRequestPayload {
   context: string;
   provider: AiProviderId;
   model: string;
+}
+
+/** What GitHub Copilot needs before it can be used: a component to download, and a GitHub account. */
+export interface CopilotStatus {
+  runtime: {
+    state: 'unsupported' | 'missing' | 'downloading' | 'unpacking' | 'ready';
+    /** While `missing`: an earlier version is there, but this version of the app needs a newer one. */
+    outdated: boolean;
+    /** Bytes received and expected while downloading. */
+    received: number;
+    total: number;
+    /** Why the last download failed. */
+    error: string | null;
+  };
+  /** The GitHub account in use. */
+  account: { login: string; host: string } | null;
+  /** A sign-in that waits for the user to enter the code on GitHub. */
+  signIn: { userCode: string; verificationUri: string } | null;
+  /** Why the last sign-in failed, or why the account could not be read. */
+  error: string | null;
+}
+
+export interface CopilotDownloadPayload {
+  /** npm registry to download from, such as a company mirror (default: registry.npmjs.org). */
+  registry?: string;
+}
+
+export interface CopilotSignInPayload {
+  /** Address of a GitHub Enterprise Cloud with data residency (company.ghe.com); leave out for github.com. */
+  host?: string;
 }
 
 export type AiRequestChangeKind =

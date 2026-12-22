@@ -8,6 +8,7 @@ import type { CredentialService } from '../../core/credentials/credential.servic
 import { StorageService } from '../../core/storage/storage.service';
 import { HttpProxyService } from '../http/proxy/http-proxy.service';
 import { AiService } from './ai.service';
+import type { CopilotService } from './copilot/copilot.service';
 import { AiSettingsService } from './ai-settings.service';
 import type { SaveAiSettingsPayload } from '@tiger-developer-platform/contracts';
 import { parseFix } from './request-fix';
@@ -80,7 +81,7 @@ describe('AiService', () => {
     storage.onModuleInit();
     settings = new AiSettingsService(storage, credentials);
     proxy = new HttpProxyService(storage, credentials);
-    ai = new AiService(settings, proxy);
+    ai = new AiService(settings, proxy, { client: (model: string) => ({ ask: () => Promise.resolve({ text: JSON.stringify(FIX), model, inputTokens: 1, outputTokens: 1 }) }) } as unknown as CopilotService);
   });
 
   afterEach(() => {
@@ -100,6 +101,13 @@ describe('AiService', () => {
     return ai.fixRequest({ context: 'GET /x answered 406', provider, model: providers.find((item) => item.id === provider)!.model }, signal);
   };
   const provider = (id: string) => settings.get().providers.find((item) => item.id === id)!;
+
+  it('needs neither a key nor an address for GitHub Copilot', async () => {
+    expect(provider('copilot')).toMatchObject({ needsKey: false, needsSignIn: true, editableUrl: false });
+    settings.save({ ...saved, provider: 'copilot', model: 'some-model' });
+    expect(settings.get()).toMatchObject({ provider: 'copilot', ready: true });
+    expect(await fix()).toMatchObject({ model: 'some-model', summary: FIX.summary });
+  });
 
   it('is off by default and sends nothing until it is turned on', async () => {
     expect(settings.get()).toMatchObject({ enabled: false, provider: 'anthropic', ready: false, confirmSend: true });

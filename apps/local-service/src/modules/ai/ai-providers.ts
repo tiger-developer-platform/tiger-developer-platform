@@ -7,6 +7,7 @@ export interface ProviderDefinition {
   baseUrl: string;
   editableUrl: boolean;
   needsKey: boolean;
+  needsSignIn?: boolean;
   keyUrl: string | null;
   /** Fixed choice of models; empty: read from the provider. The first one is the default. */
   models: AiModel[];
@@ -19,7 +20,7 @@ export interface ProviderDefinition {
 const cloud = { editableUrl: false, needsKey: true, models: [] as AiModel[], output: 'schema' as const };
 
 /**
- * Anthropic has its own API; all others are called through the
+ * Anthropic has its own API, GitHub Copilot its SDK; all others are called through the
  * OpenAI-compatible one they offer. Models are not listed here for them: the
  * lists change often, so they are read with the user's key.
  */
@@ -63,6 +64,7 @@ export const AI_PROVIDERS: ProviderDefinition[] = [
     keyUrl: 'https://openrouter.ai',
     keyCheckPath: '/key',
   },
+  { ...cloud, id: 'copilot', label: 'GitHub Copilot', baseUrl: '', needsKey: false, needsSignIn: true, keyUrl: null },
   { ...cloud, id: 'ollama', label: 'Ollama (local)', baseUrl: 'http://localhost:11434/v1', editableUrl: true, needsKey: false, keyUrl: null },
   { ...cloud, id: 'custom', label: 'Other (OpenAI-compatible)', baseUrl: '', editableUrl: true, needsKey: false, keyUrl: null },
 ];

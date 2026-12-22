@@ -11,12 +11,14 @@ interface ModelFieldProps {
   models: AiModel[] | null;
   loading: boolean;
   canLoad: boolean;
+  /** What to do first when the models cannot be read yet. */
+  hint: string;
   onLoad: () => void;
   onChange: (model: string) => void;
 }
 
 /** Picks a model: from a short fixed list, or by typing or choosing from the provider's own list. */
-export default function ModelField({ value, choices, models, loading, canLoad, onLoad, onChange }: ModelFieldProps) {
+export default function ModelField({ value, choices, models, loading, canLoad, hint, onLoad, onChange }: ModelFieldProps) {
   const [open, setOpen] = useState(false);
   if (choices.length) {
     return (
@@ -89,7 +91,7 @@ export default function ModelField({ value, choices, models, loading, canLoad, o
           {!shown.length && <li className="px-3 py-1 text-(--c-737d8d)">{models.length ? 'No model has this in its name.' : 'The provider lists no models.'}</li>}
         </ul>
       )}
-      <p className={hintClass}>{canLoad ? 'Newer and larger models find the cause more often.' : 'Enter the key first to see the models.'}</p>
+      <p className={hintClass}>{canLoad ? 'Newer and larger models find the cause more often.' : hint}</p>
     </div>
   );
 }

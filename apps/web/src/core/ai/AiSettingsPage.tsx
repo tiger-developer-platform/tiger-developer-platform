@@ -8,6 +8,7 @@ import { hintClass, Toggle } from '../components/settingsControls';
 import { useUnsavedQuestion } from '../components/settingsEmbedding';
 import { Sparkles } from '../icons';
 import { aiApi } from './api';
+import CopilotSetup from './CopilotSetup';
 import ModelField from './ModelField';
 
 interface Draft {
@@ -112,12 +113,13 @@ export default function AiSettingsPage() {
     }
   };
 
+  const [copilotReady, setCopilotReady] = useState(false);
   const provider = settings?.providers.find((item) => item.id === draft?.provider);
   const url = originOf(draft?.baseUrl ?? '');
   // The service forgets a key when the address moves to another server.
   const keySaved = Boolean(provider?.hasKey) && url?.origin === originOf(provider?.baseUrl ?? '')?.origin;
   const hasKey = Boolean(draft?.apiKey.trim()) || (keySaved && !draft?.clearKey);
-  const canCall = busy === null && Boolean(url) && (hasKey || !provider?.needsKey);
+  const canCall = busy === null && (provider?.needsSignIn ? copilotReady : Boolean(url) && (hasKey || !provider?.needsKey));
 
   return (
     <DialogFrame
@@ -195,33 +197,36 @@ export default function AiSettingsPage() {
                 )}
               </div>
             )}
-            <div>
-              <label className={labelClass} htmlFor="ai-key">
-                API key{provider.needsKey ? '' : ' (if the server needs one)'}
-              </label>
-              <input
-                id="ai-key"
-                type="password"
-                value={draft.apiKey}
-                onChange={(event) => update({ apiKey: event.target.value, clearKey: false })}
-                placeholder={keySaved && !draft.clearKey ? 'Saved; type to replace' : ''}
-                autoComplete="off"
-                className={`${inputClass} font-mono`}
-              />
-              {keySaved && !draft.apiKey && (
-                <button
-                  type="button"
-                  onClick={() => update(draft.clearKey ? { clearKey: false } : { clearKey: true, ...(provider.needsKey ? { enabled: false } : {}) })}
-                  className="mt-1 text-[11px] text-blue-400 hover:underline"
-                >
-                  {draft.clearKey ? 'Keep the saved key' : 'Remove the saved key'}
-                </button>
-              )}
-              <p className={hintClass}>
-                {provider.keyUrl && `Create a key at ${new URL(provider.keyUrl).host}. The provider bills its use to your account there; set a spend limit if it has one. `}
-                Keys are kept in the OS credential store, one for each provider.
-              </p>
-            </div>
+            {!provider.needsSignIn && (
+              <div>
+                <label className={labelClass} htmlFor="ai-key">
+                  API key{provider.needsKey ? '' : ' (if the server needs one)'}
+                </label>
+                <input
+                  id="ai-key"
+                  type="password"
+                  value={draft.apiKey}
+                  onChange={(event) => update({ apiKey: event.target.value, clearKey: false })}
+                  placeholder={keySaved && !draft.clearKey ? 'Saved; type to replace' : ''}
+                  autoComplete="off"
+                  className={`${inputClass} font-mono`}
+                />
+                {keySaved && !draft.apiKey && (
+                  <button
+                    type="button"
+                    onClick={() => update(draft.clearKey ? { clearKey: false } : { clearKey: true, ...(provider.needsKey ? { enabled: false } : {}) })}
+                    className="mt-1 text-[11px] text-blue-400 hover:underline"
+                  >
+                    {draft.clearKey ? 'Keep the saved key' : 'Remove the saved key'}
+                  </button>
+                )}
+                <p className={hintClass}>
+                  {provider.keyUrl && `Create a key at ${new URL(provider.keyUrl).host}. The provider bills its use to your account there; set a spend limit if it has one. `}
+                  Keys are kept in the OS credential store, one for each provider.
+                </p>
+              </div>
+            )}
+            {provider.needsSignIn && <CopilotSetup onReady={setCopilotReady} />}
             <ModelField
               key={draft.provider}
               value={draft.model}
@@ -229,6 +234,7 @@ export default function AiSettingsPage() {
               models={models}
               loading={busy === 'models'}
               canLoad={canCall}
+              hint={provider.needsSignIn ? 'Sign in first to see the models of your plan.' : 'Enter the key first to see the models.'}
               onLoad={() => void run('models')}
               onChange={(model) => update({ model })}
             />

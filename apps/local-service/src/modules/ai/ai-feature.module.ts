@@ -4,6 +4,9 @@ import { CredentialModule } from '../../core/credentials/credential.module';
 import { HttpFeatureModule } from '../http/http-feature.module';
 import { AiController } from './ai.controller';
 import { AiService } from './ai.service';
+import { CopilotController } from './copilot/copilot.controller';
+import { CopilotRuntimeService } from './copilot/copilot-runtime.service';
+import { CopilotService } from './copilot/copilot.service';
 import { AiSettingsService } from './ai-settings.service';
 
 /**
@@ -12,7 +15,7 @@ import { AiSettingsService } from './ai-settings.service';
  */
 @Module({
   imports: [CredentialModule, HttpFeatureModule],
-  controllers: [AiController],
-  providers: [AiSettingsService, AiService],
+  controllers: [AiController, CopilotController],
+  providers: [AiSettingsService, AiService, CopilotRuntimeService, CopilotService],
 })
 export class AiFeatureModule {}

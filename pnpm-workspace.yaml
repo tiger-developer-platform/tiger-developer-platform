@@ -27,3 +27,14 @@ overrides:
   '@napi-rs/keyring-win32-ia32-msvc': '-'
   '@napi-rs/keyring-linux-arm-gnueabihf': '-'
   '@napi-rs/keyring-linux-riscv64-gnu': '-'
+  # The Copilot runtime (240 MB) is downloaded by the user, only if they want it.
+  # koffi is for hosting it in-process, which the app does not do.
+  '@microsoft/copilot-sdk-darwin-arm64': '-'
+  '@microsoft/copilot-sdk-darwin-x64': '-'
+  '@microsoft/copilot-sdk-linux-arm64': '-'
+  '@microsoft/copilot-sdk-linux-x64': '-'
+  '@microsoft/copilot-sdk-linuxmusl-arm64': '-'
+  '@microsoft/copilot-sdk-linuxmusl-x64': '-'
+  '@microsoft/copilot-sdk-win32-arm64': '-'
+  '@microsoft/copilot-sdk-win32-x64': '-'
+  '@microsoft/copilot-sdk>koffi': '-'

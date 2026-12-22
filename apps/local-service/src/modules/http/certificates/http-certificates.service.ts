@@ -345,11 +345,16 @@ export class HttpCertificatesService implements OnModuleDestroy {
     this.reset();
   }
 
+  /** The CAs the user added and turned on, one PEM block each. */
+  addedRoots(): string[] {
+    const rows = this.db.prepare('SELECT pem FROM http_ca_certificates WHERE enabled = 1').all() as Array<{ pem: string }>;
+    return rows.flatMap((row) => row.pem.match(PEM_BLOCK) ?? []);
+  }
+
   /** The roots to trust, or [] when no CA is added (Node's defaults then apply). */
   private trustedRoots(): string[] {
     if (this.trusted) return this.trusted;
-    const rows = this.db.prepare('SELECT pem FROM http_ca_certificates WHERE enabled = 1').all() as Array<{ pem: string }>;
-    const added = rows.flatMap((row) => row.pem.match(PEM_BLOCK) ?? []);
+    const added = this.addedRoots();
     this.trusted = added.length ? [...defaultRoots(), ...added] : [];
     return this.trusted;
   }

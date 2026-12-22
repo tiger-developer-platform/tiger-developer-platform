@@ -195,6 +195,15 @@ overrides:
   '@napi-rs/keyring-win32-ia32-msvc': '-'
   '@napi-rs/keyring-linux-arm-gnueabihf': '-'
   '@napi-rs/keyring-linux-riscv64-gnu': '-'
+  '@microsoft/copilot-sdk-darwin-arm64': '-'
+  '@microsoft/copilot-sdk-darwin-x64': '-'
+  '@microsoft/copilot-sdk-linux-arm64': '-'
+  '@microsoft/copilot-sdk-linux-x64': '-'
+  '@microsoft/copilot-sdk-linuxmusl-arm64': '-'
+  '@microsoft/copilot-sdk-linuxmusl-x64': '-'
+  '@microsoft/copilot-sdk-win32-arm64': '-'
+  '@microsoft/copilot-sdk-win32-x64': '-'
+  '@microsoft/copilot-sdk>koffi': '-'
 
 importers:
 
@@ -239,6 +248,9 @@ importers:
       '@clickhouse/client':
         specifier: ^1.25.0
         version: 1.25.0
+      '@microsoft/copilot-sdk':
+        specifier: 2.0.16
+        version: 2.0.16
       '@napi-rs/keyring':
         specifier: file:../../vendor/npm/napi-rs-keyring-2.1.2.tgz
         version: file:vendor/npm/napi-rs-keyring-2.1.2.tgz
@@ -1292,6 +1304,10 @@ packages:
 
   '@marijn/find-cluster-break@1.0.4':
     resolution: {integrity: sha512-Wy0V7+SGUjnF9/TkiM1hKVDPj7jKXduPNboMVtHTA8dySMURWqfg/JZ9E2Sq8JgSJmkl7k7Qe9FLeMSrSraWmQ==}
+
+  '@microsoft/copilot-sdk@2.0.16':
+    resolution: {integrity: sha512-VykrSWFI4f9QJ+u8zR5MD5s4KRxMSz9VQvV9Hs6kBZu1GP+wFXbWEOC5h3qgp8pK6NGFlPHMGUYzeA7oTonxeQ==}
+    engines: {node: ^20.19.0 || >=22.12.0}
 
   '@mongodb-js/saslprep@1.6.5':
     resolution: {integrity: sha512-MTNAZgvIvwTvtlrO2kvvdbI2NsGwBsEvBgTOSu8QelLlqbILl5xu7HyketKDgbvfsKFVkCTbAbZrWZKEuJlJsw==}
@@ -4226,6 +4242,9 @@ packages:
   long@5.3.2:
     resolution: {integrity: sha512-mNAgZ1GmyNhD7AuqnTG3/VQ26o760+ZYBPKjPvugO8+nLbYfX6TVpJPseBvopbdY+qpZ/lKUnmEc1LeZYS3QAA==}
 
+  lossless-json@4.3.3:
+    resolution: {integrity: sha512-FGFrGArHsv7BRiYOf37ZRieT9HlKw+Kpu9HvtpYjcoOEo8lqNkjny8A2YAfWNWWQC+9pcLIrLZ+IviKJhaHwGQ==}
+
   lowercase-keys@2.0.0:
     resolution: {integrity: sha512-tqNXrS78oMOE73NMxK4EMLQsQowWf8jKooH9g7xPavRT706R6bkQJ6DY2Te7QukaZsulxa30wQ7bk0pm4XiHmA==}
     engines: {node: '>=8'}
@@ -5625,6 +5644,10 @@ packages:
       yaml:
         optional: true
 
+  vscode-jsonrpc@10.0.0:
+    resolution: {integrity: sha512-USSfxg0vDIpTQqlQBGxF3mBARyoS8cU7LHLpbYNh6dOJt32dlskxPWB0Irrh5TllTmyf7oNLAvqDqzklbwwnpA==}
+    engines: {node: '>=14.17.0'}
+
   w3c-keyname@2.2.8:
     resolution: {integrity: sha512-dpojBhNsCNN7T82Tm7k26A6G9ML3NkhDsnw9n/eoxSRlVBB4CEtIQ/KTCLI2Fwf3ataSXRhYFkQi3SlnFwPvPQ==}
 
@@ -6854,6 +6877,12 @@ snapshots:
       - supports-color
 
   '@marijn/find-cluster-break@1.0.4': {}
+
+  '@microsoft/copilot-sdk@2.0.16':
+    dependencies:
+      lossless-json: 4.3.3
+      vscode-jsonrpc: 10.0.0
+      zod: 4.6.7
 
   '@mongodb-js/saslprep@1.6.5':
     dependencies:
@@ -9954,6 +9983,8 @@ snapshots:
 
   long@5.3.2: {}
 
+  lossless-json@4.3.3: {}
+
   lowercase-keys@2.0.0: {}
 
   lowlight@3.3.0:
@@ -11313,6 +11344,8 @@ snapshots:
       fsevents: 2.3.3
       jiti: 2.7.0
       terser: 5.51.2
+
+  vscode-jsonrpc@10.0.0: {}
 
   w3c-keyname@2.2.8: {}
 

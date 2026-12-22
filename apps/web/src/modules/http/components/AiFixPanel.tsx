@@ -81,7 +81,7 @@ function Setup({ onOpenSettings, onRestart }: AiFixPanelProps) {
   return (
     <div className="space-y-3 overflow-auto p-4 text-xs leading-relaxed text-(--c-aab1bd)">
       <p>An AI model can look at the failed request, explain the cause and propose changes, which you review before they are applied.</p>
-      <p>It is not set up yet. Choose a provider in the settings (OpenAI, Gemini, Claude and others with your own API key, or a model on your computer) and turn it on.</p>
+      <p>It is not set up yet. Choose a provider in the settings (OpenAI, Gemini, Claude and others with your own API key, GitHub Copilot with your account, or a model on your computer) and turn it on.</p>
       <div className="flex gap-2">
         <button type="button" onClick={onOpenSettings} className={primary}>
           Open AI settings

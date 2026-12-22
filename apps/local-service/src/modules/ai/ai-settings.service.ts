@@ -47,7 +47,7 @@ export class AiSettingsService {
       enabled,
       provider,
       providers,
-      ready: enabled && Boolean(current.model && current.baseUrl) && (current.hasKey || !current.needsKey),
+      ready: enabled && Boolean(current.model && (current.baseUrl || current.needsSignIn)) && (current.hasKey || !current.needsKey),
       sendBodies: row?.send_bodies !== 0,
       confirmSend: row?.confirm_send !== 0,
     };
@@ -57,7 +57,7 @@ export class AiSettingsService {
     const { provider, model, baseUrl, key } = this.connection(payload);
     if (payload.enabled) {
       if (provider.needsKey && !key) throw new BadRequestException('Enter an API key to turn AI assistance on.');
-      if (!baseUrl) throw new BadRequestException('Enter the address of the API.');
+      if (!baseUrl && !provider.needsSignIn) throw new BadRequestException('Enter the address of the API.');
       if (!model) throw new BadRequestException('Choose a model.');
     }
     // Also removes the key when it was saved for another address.
@@ -109,13 +109,14 @@ export class AiSettingsService {
 
   private providers(): AiProvider[] {
     const rows = this.storage.getDatabase().prepare('SELECT * FROM ai_providers').all() as ProviderRow[];
-    return AI_PROVIDERS.map(({ id, label, keyUrl, needsKey, baseUrl, editableUrl, models }) => {
+    return AI_PROVIDERS.map(({ id, label, keyUrl, needsKey, needsSignIn = false, baseUrl, editableUrl, models }) => {
       const row = rows.find((item) => item.provider === id);
       return {
         id,
         label,
         keyUrl,
         needsKey,
+        needsSignIn,
         hasKey: this.savedKey(id) !== null,
         baseUrl: (editableUrl ? row?.base_url : null) ?? baseUrl,
         editableUrl,
