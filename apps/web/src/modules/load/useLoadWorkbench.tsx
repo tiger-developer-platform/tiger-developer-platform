@@ -374,6 +374,7 @@ export function useLoadWorkbench(shell: ShellApi<LoadPlanTab>): ModuleWorkbench<
       content: (
         <LoadPlansPanel
           plans={plans}
+          catalog={catalog}
           error={error ?? catalog.error}
           activeId={activeTab?.planId ?? null}
           runningIds={runningPlanIds}

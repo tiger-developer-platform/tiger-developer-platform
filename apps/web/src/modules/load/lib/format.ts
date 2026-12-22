@@ -7,6 +7,9 @@ export function formatSeconds(seconds: number): string {
   return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
 }
 
+/** "412 ms", "4.2 ms". */
+export const formatMs = (value: number) => (value >= 100 ? `${Math.round(value)} ms` : `${value.toFixed(1)} ms`);
+
 /** Compact value: 1.2k, 950, 12.5. */
 export function formatValue(value: number, unit: string): string {
   const text =

@@ -1,4 +1,5 @@
 import type { HttpCollectionsTree, HttpEnvironment, HttpScenario } from '@tiger-developer-platform/contracts';
+import { createRequest, type HttpRequestDraft } from '@tiger-developer-platform/http-engine/request';
 import { createDefinition, type ScenarioDefinition } from '@tiger-developer-platform/http-engine/scenario';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
@@ -28,6 +29,13 @@ export function stepName(step: ScenarioDefinition['steps'][number], tree: HttpCo
   if (step.label.trim()) return step.label.trim();
   if (step.kind === 'query') return 'Query';
   return tree?.nodes.find((node) => node.id === step.nodeId)?.name ?? 'Deleted request';
+}
+
+/** The saved request a step sends (null: deleted, or not a request step). */
+export function stepRequest(step: ScenarioDefinition['steps'][number], tree: HttpCollectionsTree | null): HttpRequestDraft | null {
+  if (step.kind !== 'request') return null;
+  const node = tree?.nodes.find((item) => item.id === step.nodeId);
+  return node?.request ? createRequest(node.request) : null;
 }
 
 export function useLoadCatalog(): LoadCatalog {

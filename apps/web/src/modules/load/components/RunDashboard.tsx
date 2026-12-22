@@ -5,10 +5,9 @@ import { useMemo, useState } from 'react';
 
 import { AlertTriangle, CheckCircle2, CircleX, Download, Loader2, Square } from '../../../core/icons';
 import { downloadText } from '../../../core/lib/download';
-import { formatSeconds } from '../lib/format';
+import { formatMs as ms, formatSeconds } from '../lib/format';
 import LoadChart from './LoadChart';
-
-const ms = (value: number) => (value >= 100 ? `${Math.round(value)} ms` : `${value.toFixed(1)} ms`);
+import MetricLabel from './MetricLabel';
 
 function StatusBanner({ run }: { run: LoadRunDetail }) {
   const running = run.status === 'running';
@@ -45,10 +44,12 @@ function StatusBanner({ run }: { run: LoadRunDetail }) {
   );
 }
 
-function Tile({ label, value, hint, tone }: { label: string; value: string; hint?: string; tone?: 'bad' }) {
+function Tile({ label, value, hint, tone, totals }: { label: string; value: string; hint?: string; tone?: 'bad'; totals?: LoadRunDetail['totals'] }) {
   return (
     <div className="min-w-[118px] flex-1 rounded-md border border-(--c-252a33) bg-(--c-14171d) px-3 py-2">
-      <div className="text-[11px] text-(--c-858d9b)">{label}</div>
+      <div className="text-[11px] text-(--c-858d9b)">
+        <MetricLabel label={label} totals={totals} />
+      </div>
       <div className={`text-lg font-semibold ${tone === 'bad' ? 'text-red-300' : 'text-(--c-e5e7eb)'}`}>{value}</div>
       {hint && <div className="text-[10.5px] text-(--c-626b7a)">{hint}</div>}
     </div>
@@ -104,7 +105,7 @@ export default function RunDashboard({ run }: { run: LoadRunDetail }) {
           <Tile label="Throughput" value={`${(recentRps ?? run.rps).toFixed(1)}/s`} hint={running ? 'last second' : 'over the run'} />
           <Tile label="Failed" value={`${failedPercent.toFixed(failedPercent && failedPercent < 1 ? 2 : 1)}%`} hint={`${totals.failed.toLocaleString()} requests`} tone={totals.failed ? 'bad' : undefined} />
           <Tile label="Average" value={ms(totals.avg)} hint={`min ${ms(totals.min)}`} />
-          <Tile label="p95" value={ms(totals.p95)} hint={`p99 ${ms(totals.p99)}`} />
+          <Tile label="95% under" value={ms(totals.p95)} hint={`99% under ${ms(totals.p99)}`} totals={totals} />
           <Tile label="Slowest" value={ms(totals.max)} />
           <Tile label="Users" value={String(running ? (run.points[run.points.length - 1]?.users ?? 0) : run.peakUsers)} hint={`peak ${run.peakUsers} of ${peakUsers(run.config.profile)}`} />
         </div>
@@ -140,9 +141,9 @@ export default function RunDashboard({ run }: { run: LoadRunDetail }) {
               <table className="w-full text-xs" style={{ fontVariantNumeric: 'tabular-nums' }}>
                 <thead className="sticky top-0 bg-(--c-171a21) text-[11px] text-(--c-858d9b)">
                   <tr>
-                    {['Time', 'Users', 'Requests', 'Failed', 'Average', 'p50', 'p95', 'p99'].map((heading) => (
+                    {['Time', 'Users', 'Requests', 'Failed', 'Average', 'Median', '95% under', '99% under'].map((heading) => (
                       <th key={heading} className="px-2 py-1.5 text-right font-medium first:text-left">
-                        {heading}
+                        <MetricLabel label={heading} totals={totals} />
                       </th>
                     ))}
                   </tr>
@@ -182,8 +183,8 @@ export default function RunDashboard({ run }: { run: LoadRunDetail }) {
                 empty="Waiting for the first second…"
                 series={[
                   { id: 'avg', label: 'Average', color: 'var(--series-1)', values: run.points.map((point) => (point.requests ? point.avg : null)) },
-                  { id: 'p95', label: 'p95', color: 'var(--series-2)', values: run.points.map((point) => (point.requests ? point.p95 : null)) },
-                  { id: 'p99', label: 'p99', color: 'var(--series-3)', values: run.points.map((point) => (point.requests ? point.p99 : null)) },
+                  { id: 'p95', label: '95% under', color: 'var(--series-2)', values: run.points.map((point) => (point.requests ? point.p95 : null)) },
+                  { id: 'p99', label: '99% under', color: 'var(--series-3)', values: run.points.map((point) => (point.requests ? point.p99 : null)) },
                 ]}
               />
               <LoadChart
@@ -205,9 +206,9 @@ export default function RunDashboard({ run }: { run: LoadRunDetail }) {
             <table className="w-full text-xs" style={{ fontVariantNumeric: 'tabular-nums' }}>
               <thead className="bg-(--c-171a21) text-[11px] text-(--c-858d9b)">
                 <tr>
-                  {['Step', 'Requests', 'Failed', 'Average', 'p50', 'p90', 'p95', 'p99', 'Slowest', 'Statuses'].map((heading) => (
+                  {['Step', 'Requests', 'Failed', 'Average', 'Median', '90% under', '95% under', '99% under', 'Slowest', 'Statuses'].map((heading) => (
                     <th key={heading} className="px-2 py-1.5 text-right font-medium first:text-left last:text-left">
-                      {heading}
+                      <MetricLabel label={heading} totals={totals} />
                     </th>
                   ))}
                 </tr>

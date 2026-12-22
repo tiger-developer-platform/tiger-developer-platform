@@ -209,6 +209,14 @@ export function LoadProfileEditor({ config, onChange }: { config: LoadPlanConfig
 
 const METRICS = Object.keys(METRIC_LABELS) as LoadMetric[];
 
+/** What a percentile covers, next to its name in the metric list. */
+const METRIC_NOTES: Partial<Record<LoadMetric, string>> = {
+  p50: 'half of the requests',
+  p90: '90% of requests',
+  p95: '95% of requests',
+  p99: '99% of requests',
+};
+
 /** Thresholds the run must meet. */
 export function ThresholdsEditor({
   thresholds,
@@ -248,6 +256,7 @@ export function ThresholdsEditor({
                 {METRICS.map((metric) => (
                   <option key={metric} value={metric}>
                     {METRIC_LABELS[metric]}
+                    {METRIC_NOTES[metric] ? ` · ${METRIC_NOTES[metric]}` : ''}
                   </option>
                 ))}
               </select>

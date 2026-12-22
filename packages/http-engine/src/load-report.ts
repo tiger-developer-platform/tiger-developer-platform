@@ -146,12 +146,12 @@ export function loadHtmlReport(run: LoadRunDetail): string {
         )
         .join('')}</table>`
     : '';
-  const steps = `<h2>Steps</h2><table><tr><th>Step</th><th class="n">Requests</th><th class="n">Failed</th><th class="n">Avg</th><th class="n">p50</th><th class="n">p95</th><th class="n">p99</th><th class="n">Max</th></tr>${run.steps
+  const steps = `<h2>Steps</h2><table><tr><th>Step</th><th class="n">Requests</th><th class="n">Failed</th><th class="n">Avg</th><th class="n">Median</th><th class="n">95% under</th><th class="n">99% under</th><th class="n">Slowest</th></tr>${run.steps
     .map(
       (step) =>
         `<tr><td>${html(step.name)} <span class="where">${html(step.location)}</span></td><td class="n">${step.count}</td><td class="n">${step.failed} (${failedRate(step).toFixed(1)}%)</td><td class="n">${ms(step.avg)}</td><td class="n">${ms(step.p50)}</td><td class="n">${ms(step.p95)}</td><td class="n">${ms(step.p99)}</td><td class="n">${ms(step.max)}</td></tr>`,
     )
-    .join('')}</table>`;
+    .join('')}</table><p class="meta">Median: half of the requests were faster. 95% under (p95): 19 out of 20 requests were answered within this time. 99% under (p99): all but the slowest 1 in 100.</p>`;
   const issues = run.issues.length
     ? `<h2>Errors and failed checks</h2><table><tr><th>Step</th><th>Message</th><th class="n">Count</th></tr>${run.issues
         .map((issue) => `<tr><td>${html(issue.stepName)}</td><td>${html(issue.message)}</td><td class="n">${issue.count}</td></tr>`)
@@ -163,8 +163,8 @@ export function loadHtmlReport(run: LoadRunDetail): string {
         { label: 'Failed', color: '#dc3c3d', values: run.points.map((point) => point.failed) },
       ], 'per second')}${svgChart('Response time', x, [
         { label: 'Average', color: '#257de0', values: run.points.map((point) => point.avg) },
-        { label: 'p95', color: '#f47230', values: run.points.map((point) => point.p95) },
-        { label: 'p99', color: '#00b894', values: run.points.map((point) => point.p99) },
+        { label: '95% under', color: '#f47230', values: run.points.map((point) => point.p95) },
+        { label: '99% under', color: '#00b894', values: run.points.map((point) => point.p99) },
       ], 'ms')}${svgChart('Virtual users', x, [{ label: 'Users', color: '#257de0', values: run.points.map((point) => point.users) }], '')}`
     : '';
   return `<!DOCTYPE html>
@@ -184,7 +184,7 @@ export function loadHtmlReport(run: LoadRunDetail): string {
 <div class="totals">${total(String(totals.count), 'requests')}${total(`${run.rps.toFixed(1)}/s`, 'throughput')}${total(`${failedRate(totals).toFixed(2)}%`, 'failed')}${total(
     ms(totals.avg),
     'average',
-  )}${total(ms(totals.p95), 'p95')}${total(ms(totals.p99), 'p99')}${total(String(run.peakUsers), 'peak users')}${total(String(run.iterations), 'iterations')}</div>
+  )}${total(ms(totals.p95), '95% under')}${total(ms(totals.p99), '99% under')}${total(String(run.peakUsers), 'peak users')}${total(String(run.iterations), 'iterations')}</div>
 ${thresholds}
 ${charts}
 ${steps}

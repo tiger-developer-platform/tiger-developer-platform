@@ -7,6 +7,7 @@ import { Loader2, Trash2 } from '../../../core/icons';
 import { confirmDialog } from '../../../core/lib/dialogs';
 import { loadApi } from '../api';
 import { formatSeconds } from '../lib/format';
+import MetricLabel from './MetricLabel';
 
 interface SavedLoadRunsProps {
   planId: string | null;
@@ -23,10 +24,10 @@ const COMPARED: Array<[string, (run: LoadRunSummary) => number, (value: number) 
   ['Throughput', (run) => run.rps, (value) => `${value.toFixed(1)}/s`, false],
   ['Failed', (run) => failedRate(run.totals), (value) => `${value.toFixed(2)}%`, true],
   ['Average', (run) => run.totals.avg, ms, true],
-  ['p50', (run) => run.totals.p50, ms, true],
-  ['p90', (run) => run.totals.p90, ms, true],
-  ['p95', (run) => run.totals.p95, ms, true],
-  ['p99', (run) => run.totals.p99, ms, true],
+  ['Median', (run) => run.totals.p50, ms, true],
+  ['90% under', (run) => run.totals.p90, ms, true],
+  ['95% under', (run) => run.totals.p95, ms, true],
+  ['99% under', (run) => run.totals.p99, ms, true],
   ['Slowest', (run) => run.totals.max, ms, true],
   ['Peak users', (run) => run.peakUsers, (value) => String(value), false],
 ];
@@ -53,7 +54,9 @@ function Comparison({ base, other }: { base: LoadRunSummary; other: LoadRunSumma
             const better = Math.abs(change) < 1 ? null : lowerIsBetter ? change < 0 : change > 0;
             return (
               <tr key={label} className="border-t border-(--c-1c2029) text-(--c-d1d5db)">
-                <td className="px-2 py-1 text-(--c-9ca3af)">{label}</td>
+                <td className="px-2 py-1 text-(--c-9ca3af)">
+                  <MetricLabel label={label} />
+                </td>
                 <td className="px-2 py-1 text-right">{format(before)}</td>
                 <td className="px-2 py-1 text-right">{format(after)}</td>
                 <td className={`px-2 py-1 text-right ${better === null ? 'text-(--c-737d8d)' : better ? 'text-emerald-300' : 'text-red-300'}`}>
@@ -118,9 +121,9 @@ export default function SavedLoadRuns({ planId, viewedId, onShow }: SavedLoadRun
       <table className="w-full max-w-[1100px] text-xs" style={{ fontVariantNumeric: 'tabular-nums' }}>
         <thead className="text-[11px] text-(--c-858d9b)">
           <tr>
-            {['', 'Started', 'Result', 'Duration', 'Users', 'Requests', 'Throughput', 'Failed', 'p95', ''].map((heading, index) => (
+            {['', 'Started', 'Result', 'Duration', 'Users', 'Requests', 'Throughput', 'Failed', '95% under', ''].map((heading, index) => (
               <th key={index} className={`px-2 py-1.5 font-medium ${index >= 3 && index <= 8 ? 'text-right' : 'text-left'}`}>
-                {heading}
+                <MetricLabel label={heading} />
               </th>
             ))}
           </tr>

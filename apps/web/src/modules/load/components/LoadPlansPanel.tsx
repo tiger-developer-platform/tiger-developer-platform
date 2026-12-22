@@ -1,10 +1,12 @@
-import { useState, type MouseEvent } from 'react';
+import { useEffect, useState, type MouseEvent } from 'react';
 import type { LoadPlan } from '@tiger-developer-platform/contracts';
 import { STATUS_LABELS } from '@tiger-developer-platform/http-engine/load-report';
 
 import ContextMenu from '../../../core/components/ContextMenu';
-import { Ellipsis, Gauge, Loader2, Plus, Search, Upload, X } from '../../../core/icons';
+import { ChevronDown, ChevronRight, Ellipsis, Gauge, Loader2, Plus, Search, Upload, X } from '../../../core/icons';
 import type { MenuEntry } from '../../../core/lib/menu';
+import type { LoadCatalog } from '../useLoadCatalog';
+import PlanSteps from './PlanSteps';
 
 export interface LoadPlansActions {
   open: (plan: LoadPlan) => void;
@@ -19,6 +21,7 @@ export interface LoadPlansActions {
 
 interface LoadPlansPanelProps {
   plans: LoadPlan[] | null;
+  catalog: LoadCatalog;
   error: string | null;
   /** Plan of the active tab. */
   activeId: string | null;
@@ -38,14 +41,28 @@ function lastRunText(plan: LoadPlan): string {
   const run = plan.lastRun;
   if (!run) return 'Not run yet';
   const when = new Date(run.startedAt).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-  return `${STATUS_LABELS[run.status]} · ${Math.round(run.rps)}/s · p95 ${Math.round(run.totals.p95)} ms · ${when}`;
+  return `${STATUS_LABELS[run.status]} · 95% under ${Math.round(run.totals.p95)} ms · ${when}`;
 }
 
 /** Saved load tests, with their last result. */
-export default function LoadPlansPanel({ plans, error, activeId, runningIds, dirtyIds, actions, onRetry }: LoadPlansPanelProps) {
+export default function LoadPlansPanel({ plans, catalog, error, activeId, runningIds, dirtyIds, actions, onRetry }: LoadPlansPanelProps) {
   const [search, setSearch] = useState('');
   const [renaming, setRenaming] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuEntry[] } | null>(null);
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const reloadCatalog = catalog.reload;
+  // The panel is mounted when it is shown: scenarios may have changed in the HTTP client since.
+  useEffect(() => {
+    void reloadCatalog();
+  }, [reloadCatalog]);
+
+  const toggle = (id: string, open = !expanded.has(id)) => {
+    const next = new Set(expanded);
+    if (open) next.add(id);
+    else next.delete(id);
+    setExpanded(next);
+  };
+
   const needle = search.trim().toLowerCase();
   const shown = (plans ?? []).filter((plan) => !needle || plan.name.toLowerCase().includes(needle));
 
@@ -154,15 +171,31 @@ export default function LoadPlansPanel({ plans, error, activeId, runningIds, dir
                   role="button"
                   tabIndex={0}
                   aria-current={active}
+                  aria-expanded={expanded.has(plan.id)}
                   className={`${rowClass} cursor-pointer ${active ? 'bg-blue-500/10' : ''}`}
                   onClick={() => actions.open(plan)}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter') actions.open(plan);
                     if (event.key === 'F2') setRenaming(plan.id);
+                    if (event.key === 'ArrowRight') toggle(plan.id, true);
+                    if (event.key === 'ArrowLeft') toggle(plan.id, false);
                   }}
                   onContextMenu={(event) => openMenu(event, plan)}
                   title={plan.name}
                 >
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    title={expanded.has(plan.id) ? 'Hide the steps' : 'Show the steps'}
+                    aria-label={`${expanded.has(plan.id) ? 'Hide' : 'Show'} the steps of ${plan.name}`}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      toggle(plan.id);
+                    }}
+                    className="-ml-1.5 -mr-1 shrink-0 rounded p-0.5 text-(--c-737d8d) hover:bg-(--c-2b303b) hover:text-white"
+                  >
+                    {expanded.has(plan.id) ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                  </button>
                   <span className="relative shrink-0">
                     <Gauge size={14} className="text-orange-300/90" />
                     {status !== 'none' && (
@@ -213,6 +246,7 @@ export default function LoadPlansPanel({ plans, error, activeId, runningIds, dir
                     <Ellipsis size={13} />
                   </button>
                 </div>
+                {expanded.has(plan.id) && <PlanSteps scenarioId={plan.scenarioId} catalog={catalog} />}
               </li>
             );
           })}
