@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net';
 
 import { AppModule } from './app.module';
 import { installLifecycle, shutdown } from './core/lifecycle';
+import { trustSystemRoots } from './core/system-certificates';
 
 /**
  * Message channel to the main process when running inside Electron's
@@ -20,6 +21,9 @@ const parentPort = (process as unknown as { parentPort?: ParentPort })
   .parentPort;
 
 async function bootstrap() {
+  // Before any connection is made: as browsers do, trust the CAs installed on this computer.
+  trustSystemRoots();
+
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
 
   // SQL files opened in the editor can be up to 20 MB; Express's 100 KB

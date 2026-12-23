@@ -94,7 +94,7 @@ function readCa(pem: string | undefined, derBase64: string | undefined): { pem: 
   };
 }
 
-/** Node's default trust store (bundled roots, plus the OS store or NODE_EXTRA_CA_CERTS when Node is set up for them). */
+/** The default trust store: Node's bundled roots, NODE_EXTRA_CA_CERTS and the system's CAs (see core/system-certificates.ts). */
 const defaultRoots = (): readonly string[] =>
   typeof tls.getCACertificates === 'function' ? tls.getCACertificates('default') : tls.rootCertificates;
 

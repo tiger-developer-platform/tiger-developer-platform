@@ -32,6 +32,9 @@ export interface AiClientOptions extends AiConnection {
   dispatcher: Dispatcher | undefined;
 }
 
+/** OpenSSL's words for a certificate whose issuer is not trusted. */
+const UNTRUSTED = /self[- ]signed certificate|unable to (get (local )?issuer|verify the first) certificate/i;
+
 // Messages both kinds of API share; `name` is the provider's.
 export const failures = {
   key: (name: string) => new BadRequestException(`${name} did not accept the API key. Check the key.`),
@@ -42,7 +45,11 @@ export const failures = {
   cancelled: () => new BadRequestException('Cancelled.'),
   timeout: (name: string) => new BadGatewayException(`${name} did not answer in time. Try again.`),
   unreachable: (name: string, cause: string) =>
-    new BadGatewayException(`${name} could not be reached${cause && ` (${cause})`}. Check the address, the connection and the proxy settings.`),
+    new BadGatewayException(
+      UNTRUSTED.test(cause)
+        ? `${name} could not be reached: its certificate is not trusted (${cause.split(';')[0]}). Company networks often inspect https traffic with their own certificate. Add the company's root CA under Certificates → Trusted CAs in the HTTP Client.`
+        : `${name} could not be reached${cause && ` (${cause})`}. Check the address, the connection and the proxy settings.`,
+    ),
   declined: (name: string) => new BadGatewayException(`${name} declined to analyze this request.`),
   unfinished: (name: string) => new BadGatewayException(`${name} did not finish its answer. Try again, or choose another model.`),
   other: (name: string, status: number | undefined, detail: string) =>

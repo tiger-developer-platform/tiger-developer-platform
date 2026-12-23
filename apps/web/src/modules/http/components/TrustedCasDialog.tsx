@@ -260,7 +260,7 @@ export default function TrustedCasDialog({ onView, onClose }: TrustedCasDialogPr
 
           <p className="text-xs leading-relaxed text-(--c-626b7a)">
             Servers whose certificates are signed by these CAs (or self-signed certificates added here) are trusted for all
-            https requests and OAuth token calls, with full checks kept, unlike "Accept any certificate".
+            https requests and OAuth token calls, with full checks kept, unlike "Accept any certificate". CAs installed on this computer are already trusted.
           </p>
         </div>
       </div>

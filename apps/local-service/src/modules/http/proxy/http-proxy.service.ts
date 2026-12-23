@@ -5,6 +5,7 @@ import { Agent, buildConnector, Dispatcher, Pool, ProxyAgent } from 'undici';
 
 import { CredentialService } from '../../../core/credentials/credential.service';
 import { StorageService } from '../../../core/storage/storage.service';
+import { systemRoots } from '../../../core/system-certificates';
 import { HttpCertificatesService } from '../certificates/http-certificates.service';
 import { SecretVault } from '../variables/secret-vault';
 import { agentOptions, isDefaultTransport, type Transport, tlsConnectOptions, toTransport, transportKey } from '../transport';
@@ -179,9 +180,9 @@ export class HttpProxyService implements OnModuleDestroy {
     return { username: row.username, password: row.password ? this.vault.decrypt(row.password) : '' };
   }
 
-  /** The CAs the user added (PEM), for the same purpose. */
+  /** The CAs trusted on top of the built-in ones (PEM), the system's and the user's, for the same purpose. */
   addedRoots(): string[] {
-    return this.certificates?.addedRoots() ?? [];
+    return [...new Set([...systemRoots(), ...(this.certificates?.addedRoots() ?? [])])];
   }
 
   /** The proxy a request to `url` goes through, or null when it goes directly. */
