@@ -4,6 +4,8 @@ import type { AddressInfo } from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import type { AiChatEvent, AiChatMessage, SendAiChatPayload } from '@tiger-developer-platform/contracts';
 
 import type { CredentialService } from '../../../core/credentials/credential.service';
@@ -12,6 +14,7 @@ import { HttpProxyService } from '../../http/proxy/http-proxy.service';
 import { AiService } from '../ai.service';
 import { AiSettingsService } from '../ai-settings.service';
 import type { CopilotService } from '../copilot/copilot.service';
+import { SendChatDto } from './chat.dto';
 import { ChatService, toTurns } from './chat.service';
 
 type Body = { messages: Array<{ role: string; content: string }>; model: string; stream?: boolean; stream_options?: unknown; [key: string]: unknown };
@@ -157,6 +160,41 @@ describe('ChatService', () => {
     expect(sent).toContain('<attachment kind="Query" title="Query 1">\nSELECT 1\n</attachment>');
     expect(sent).not.toContain('connection-1');
     expect(chats.get(CHAT).messages[0].attachments[0].connectionId).toBe('connection-1');
+  });
+
+  it('sends images beside the question, in the form of each provider', async () => {
+    const image = { mime: 'image/png' as const, data: 'aGk=' };
+    const attachments = [{ kind: 'image' as const, title: 'error.png', text: '', image }];
+    await ask('What is wrong?', { attachments });
+    expect(seen[0].messages[1].content).toEqual([
+      { type: 'image_url', image_url: { url: 'data:image/png;base64,aGk=' } },
+      { type: 'text', text: expect.stringContaining('What is wrong?') as string },
+    ]);
+    reply = (res) => anthropicEvents(res, 'Ok', 'end_turn');
+    await ask('', { attachments, provider: 'anthropic', model: 'claude-opus-5-6' });
+    expect(seen[1].messages[0].content).toMatchObject([{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'aGk=' } }, { type: 'text' }]);
+    // Later questions send it again, as the conversation is sent as a whole.
+    expect(seen[1].messages.at(-1)?.content).toMatchObject([{ type: 'image' }, { type: 'text' }]);
+  });
+
+  it('says that the model may not read images when the provider refuses the question', async () => {
+    reply = (res) => {
+      res.writeHead(400, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: { message: 'Invalid content' } }));
+    };
+    const hint = 'not every model can read';
+    expect((await ask('x')).answer.error).not.toContain(hint);
+    expect((await ask('x', { attachments: [{ kind: 'image', title: 'a.png', text: '', image: { mime: 'image/png', data: 'aGk=' } }] })).answer.error).toContain(hint);
+  });
+
+  it('accepts images only as images', async () => {
+    const problems = (attachment: object) =>
+      validate(plainToInstance(SendChatDto, { text: 'x', provider: 'openai', model: 'm', attachments: [attachment] }), { whitelist: true, forbidNonWhitelisted: true });
+    expect(await problems({ kind: 'image', title: 'a.png', text: '', image: { mime: 'image/png', data: 'aGk=' } })).toEqual([]);
+    expect(await problems({ kind: 'query', title: 'q', text: 'SELECT 1', tabId: 'tab-1' })).toEqual([]);
+    expect(await problems({ kind: 'image', title: 'a.png', text: '' })).toHaveLength(1);
+    expect(await problems({ kind: 'image', title: 'a.svg', text: '', image: { mime: 'image/svg+xml', data: 'aGk=' } })).toHaveLength(1);
+    expect(await problems({ kind: 'image', title: 'a.png', text: '', image: { mime: 'image/png', data: '"><script>' } })).toHaveLength(1);
   });
 
   it('asks an edited question again without what followed', async () => {

@@ -1772,10 +1772,21 @@ export interface CopilotSignInPayload {
 }
 
 /** Something of the app a chat message is about; its text is sent to the provider. */
+export interface AiChatImage {
+  mime: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
+  /** Base64. */
+  data: string;
+}
+
 export interface AiChatAttachment {
-  kind: 'query' | 'schema' | 'request';
+  kind: 'query' | 'schema' | 'request' | 'load' | 'note' | 'file' | 'image';
   title: string;
+  /** Empty for images. */
   text: string;
+  /** Images only. */
+  image?: AiChatImage;
+  /** The query's tab, which can show the changes of an answer. Not sent. */
+  tabId?: string;
   /** Where the SQL of an answer is opened. Not sent. */
   connectionId?: string;
   schema?: string;

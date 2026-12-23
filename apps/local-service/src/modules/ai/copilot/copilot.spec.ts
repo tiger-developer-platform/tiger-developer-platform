@@ -305,6 +305,17 @@ describe('GitHub Copilot', () => {
       expect(fake.calls).toContain('delete s1');
     });
 
+    it('sends the images of the conversation', async () => {
+      let sent: unknown;
+      fake.send = ({ attachments }) => {
+        sent = attachments;
+        return Promise.resolve({ data: { content: 'Ok' } });
+      };
+      const turns = [{ role: 'user' as const, text: 'one', images: [{ mime: 'image/png' as const, data: 'aGk=' }] }];
+      await copilot.client('a').chat({ system: '', turns }, new AbortController().signal, () => {});
+      expect(sent).toEqual([{ type: 'blob', data: 'aGk=', mimeType: 'image/png' }]);
+    });
+
     it("uses the HTTP client's proxy", async () => {
       await copilot.client('a').models();
       const resolve = (url: string) => fake.options!.network.resolveProxy({ url }) as Promise<string | undefined>;

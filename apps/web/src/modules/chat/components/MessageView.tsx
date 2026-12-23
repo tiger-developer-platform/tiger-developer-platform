@@ -1,7 +1,7 @@
 import type { AiChatMessage, AiProvider } from '@tiger-developer-platform/contracts';
 import { memo } from 'react';
 
-import { AlertTriangle, Pencil, RefreshCw } from '../../../core/icons';
+import { AlertTriangle, NotebookText, Pencil, RefreshCw } from '../../../core/icons';
 import { providerLabel } from '../lib/models';
 import AttachmentChips from './AttachmentChips';
 import CopyButton from './CopyButton';
@@ -15,12 +15,13 @@ interface MessageViewProps {
   onEdit: ((message: AiChatMessage) => Promise<void>) | null;
   /** Last answer only: asks its question again. */
   onRetry: (() => void) | null;
+  onSaveNote: (message: AiChatMessage) => void;
 }
 
 const actionClass = 'rounded p-1 text-(--c-9ca3af) hover:bg-(--c-292e39) hover:text-white';
 const number = new Intl.NumberFormat('en-US');
 
-function MessageView({ message, providers, handlers, onEdit, onRetry }: MessageViewProps) {
+function MessageView({ message, providers, handlers, onEdit, onRetry, onSaveNote }: MessageViewProps) {
   if (message.role === 'user') {
     return (
       <div className="group flex flex-col items-end gap-1.5">
@@ -53,6 +54,11 @@ function MessageView({ message, providers, handlers, onEdit, onRetry }: MessageV
       {message.status === 'cut' && <p className="mt-2 text-xs text-amber-300">The answer reached the length limit. Ask to continue for the rest.</p>}
       <div className="mt-1.5 flex items-center gap-0.5 text-[10.5px] text-(--c-737d8d)">
         {message.text && <CopyButton text={message.text} label="Copy answer" />}
+        {message.text && (
+          <button type="button" onClick={() => onSaveNote(message)} title="Save to Notes" aria-label="Save to Notes" className={actionClass}>
+            <NotebookText size={12} />
+          </button>
+        )}
         {onRetry && (
           <button type="button" onClick={onRetry} title="Ask again" aria-label="Ask again" className={actionClass}>
             <RefreshCw size={12} />

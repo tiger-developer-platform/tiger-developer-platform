@@ -21,7 +21,7 @@ import {
   type FileCell,
   type TabularFile,
 } from '../lib/tabularFile';
-import { hasFiles } from '../lib/sqlFile';
+import { hasFiles } from '../../../core/lib/textFile';
 import Modal, { labelClass, primaryButtonClass, secondaryButtonClass } from '../../../core/components/Modal';
 
 interface ImportDialogProps {

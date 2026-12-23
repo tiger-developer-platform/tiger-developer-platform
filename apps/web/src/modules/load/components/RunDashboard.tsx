@@ -3,8 +3,11 @@ import { metricUnit, peakUsers, profileSeconds } from '@tiger-developer-platform
 import { failedRate, loadHtmlReport, loadJunitReport, loadReportFileName, runOutcome } from '@tiger-developer-platform/http-engine/load-report';
 import { useMemo, useState } from 'react';
 
-import { AlertTriangle, CheckCircle2, CircleX, Download, Loader2, Square } from '../../../core/icons';
+import { attachToChat } from '../../../core/ai/chatLink';
+import { chatPrompts, DEFAULT_PROMPTS } from '../../../core/ai/prompts';
+import { AlertTriangle, CheckCircle2, CircleX, Download, Loader2, Sparkles, Square } from '../../../core/icons';
 import { downloadText } from '../../../core/lib/download';
+import { loadRunAttachment } from '../lib/aiReport';
 import { formatMs as ms, formatSeconds } from '../lib/format';
 import LoadChart from './LoadChart';
 import MetricLabel from './MetricLabel';
@@ -58,6 +61,9 @@ function Tile({ label, value, hint, tone, totals }: { label: string; value: stri
   );
 }
 
+/** The user's own version of the prompt, when they changed it. */
+const interpretPrompt = () => [...chatPrompts(), ...DEFAULT_PROMPTS].find((prompt) => prompt.topic === 'load')?.text;
+
 /** Live and saved results of a run: totals, thresholds, timeline, steps and errors. */
 export default function RunDashboard({ run }: { run: LoadRunDetail }) {
   const [table, setTable] = useState(false);
@@ -82,6 +88,15 @@ export default function RunDashboard({ run }: { run: LoadRunDetail }) {
           <span className="flex-1" />
           {!running && (
             <>
+              <button
+                type="button"
+                onClick={() => attachToChat(loadRunAttachment(run), interpretPrompt())}
+                title="Puts the results into the AI chat; nothing is sent yet"
+                className="flex items-center gap-1.5 rounded px-2 py-1 text-xs text-(--c-9ca3af) hover:bg-(--c-252a34) hover:text-white"
+              >
+                <Sparkles size={12} />
+                Interpret with AI
+              </button>
               <button
                 type="button"
                 onClick={() => downloadText(loadReportFileName(run, 'html'), loadHtmlReport(run), 'text/html')}

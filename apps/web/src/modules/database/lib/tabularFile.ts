@@ -4,7 +4,7 @@
  * DecompressionStream('deflate-raw').
  */
 
-import { decodeSqlBytes } from './sqlFile.ts';
+import { decodeText } from '../../../core/lib/textFile.ts';
 
 export type FileCell = string | number | boolean | null;
 
@@ -337,7 +337,7 @@ export async function readTabularFile(file: File, delimiter?: string): Promise<T
     throw new Error('Old .xls files are not supported. Save the file as .xlsx or .csv in Excel.');
   }
 
-  const decoded = decodeSqlBytes(bytes);
+  const decoded = decodeText(bytes);
   const chosen = delimiter ?? (/\.tsv$/i.test(file.name) ? '\t' : detectDelimiter(decoded.text));
   return {
     name: file.name,

@@ -2,7 +2,7 @@ import { common, createLowlight } from 'lowlight';
 import { lexer, type Token, type Tokens } from 'marked';
 import { createContext, Fragment, memo, useContext, useMemo, type ReactNode } from 'react';
 
-import { decodeEntities, safeLink } from '../lib/markdownText';
+import { decodeEntities, safeLink } from '../../../core/lib/markdownText';
 import { codeAction, curlIn, highlightName, languageOf } from '../lib/codeActions';
 import CopyButton from './CopyButton';
 
@@ -15,6 +15,8 @@ export interface CodeHandlers {
   /** The chat is about MongoDB, whose commands are JavaScript. */
   mongo: boolean;
   openSql: (sql: string) => void;
+  /** Shows SQL as changes of the attached query; null when there is none. */
+  showChanges: ((sql: string) => void) | null;
   openCurl: (command: string) => void;
 }
 
@@ -51,6 +53,11 @@ function CodeBlock({ token }: { token: Tokens.Code }) {
     <div className="chat-code">
       <div className="flex items-center gap-1 border-b border-(--c-292d36) py-1 pl-3 pr-1.5 text-[11px]">
         <span className="mr-auto text-(--c-737d8d)">{language || 'text'}</span>
+        {action === 'sql' && handlers!.showChanges && (
+          <button type="button" onClick={() => handlers!.showChanges!(code)} title="Review it as changes of the query you attached" className={blockButton}>
+            Show Changes
+          </button>
+        )}
         {action === 'sql' && (
           <button type="button" onClick={() => handlers!.openSql(code)} className={blockButton}>
             Open in Editor

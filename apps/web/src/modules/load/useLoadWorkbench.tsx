@@ -6,6 +6,7 @@ import { runOutcome } from '@tiger-developer-platform/http-engine/load-report';
 import { createDefinition, definitionJson } from '@tiger-developer-platform/http-engine/scenario';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { useChatLink } from '../../core/ai/chatLink';
 import { ApiError, errorMessage } from '../../core/api/client';
 import { Gauge, Loader2 } from '../../core/icons';
 import { notifyDataChanged } from '../../core/lib/dataChanges';
@@ -16,6 +17,7 @@ import { loadApi } from './api';
 import JMeterImportDialog from './components/JMeterImportDialog';
 import LoadPlansPanel, { type LoadPlansActions } from './components/LoadPlansPanel';
 import LoadPlanView from './components/LoadPlanView';
+import { loadRunAttachment } from './lib/aiReport';
 import { createLoadTab, isLoadDirty, isLoadTab, isRunning, loadSnapshot, type LoadPlanTab, type LoadSection } from './tabs';
 import { useLoadCatalog } from './useLoadCatalog';
 
@@ -308,6 +310,11 @@ export function useLoadWorkbench(shell: ShellApi<LoadPlanTab>): ModuleWorkbench<
       await reload();
     },
   };
+
+  // Finished runs on screen can be attached to an AI chat.
+  useChatLink({
+    sources: () => tabs.flatMap(({ name, run }) => (run && run.status !== 'running' ? [{ group: 'Load Test' as const, label: name || run.scenarioName, load: async () => loadRunAttachment(run) }] : [])),
+  });
 
   const runningPlanIds = new Set(tabs.flatMap((tab) => (isRunning(tab) && tab.planId ? [tab.planId] : [])));
   const dirtyPlanIds = new Set(tabs.flatMap((tab) => (isLoadDirty(tab) && tab.planId ? [tab.planId] : [])));

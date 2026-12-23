@@ -175,6 +175,7 @@ export class CopilotService implements OnModuleDestroy {
     const question = turns.at(-1)?.text ?? '';
     const earlier = turns.slice(0, -1).map(({ role, text }) => `<${role}>\n${text}\n</${role}>`);
     const prompt = earlier.length ? `<conversation_so_far>\n${earlier.join('\n')}\n</conversation_so_far>\n\n${question}` : question;
+    const attachments = turns.flatMap((turn) => turn.images ?? []).map(({ mime, data }) => ({ type: 'blob' as const, data, mimeType: mime }));
     return this.inSession({ model, system, streaming: true }, signal, async (session) => {
       const usage = this.countUsage(session, model);
       let streamed = false;
@@ -183,7 +184,7 @@ export class CopilotService implements OnModuleDestroy {
         streamed = true;
         onText(data.deltaContent);
       });
-      const message = await session.sendAndWait({ prompt }, CHAT_TIMEOUT_MS);
+      const message = await session.sendAndWait({ prompt, ...(attachments.length ? { attachments } : {}) }, CHAT_TIMEOUT_MS);
       if (!streamed && message?.data.content) onText(message.data.content);
       return { end: 'done', ...usage };
     });

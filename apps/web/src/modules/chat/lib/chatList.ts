@@ -27,3 +27,6 @@ export const usedTokens = (messages: AiChatMessage[]) => messages.reduce((sum, m
 
 /** The attachment before a message whose database the SQL of the answer is for. */
 export const databaseOf = (messages: AiChatMessage[]) => messages.flatMap((message) => message.attachments).findLast((item) => item.connectionId) ?? null;
+
+/** The query attached last before an answer, whose tab can show the answer as changes. */
+export const queryTabOf = (messages: AiChatMessage[]) => messages.flatMap((message) => message.attachments).findLast((item) => item.kind === 'query' && item.tabId)?.tabId ?? null;

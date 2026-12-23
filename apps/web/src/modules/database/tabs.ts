@@ -25,6 +25,8 @@ export interface QueryTab {
    */
   schema: string | null;
   sql: string;
+  /** SQL with the changes an AI answer suggests, waiting for the user's review (memory only). */
+  suggestion: string | null;
   /** Saved query id, if opened from or saved as a saved query. */
   savedQueryId: string | null;
   /** Saved SQL; the tab counts as modified when `sql` differs. */
@@ -129,6 +131,7 @@ export function createQueryTab(
     connectionId: null,
     schema: null,
     sql: '',
+    suggestion: null,
     savedQueryId: null,
     savedSql: null,
     running: false,

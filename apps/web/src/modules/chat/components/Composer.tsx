@@ -3,13 +3,17 @@ import { useEffect, useRef, useState } from 'react';
 
 import { chatSources, type ChatSource } from '../../../core/ai/chatLink';
 import { errorMessage } from '../../../core/api/client';
+import { chatPrompts, type ChatPrompt, type PromptTopic } from '../../../core/ai/prompts';
 import ContextMenu from '../../../core/components/ContextMenu';
-import { ArrowUp, Loader2, Plus, Square, X } from '../../../core/icons';
+import { ArrowUp, ListTodo, Loader2, Plus, Square, X } from '../../../core/icons';
 import type { MenuEntry } from '../../../core/lib/menu';
+import { pickFiles } from '../lib/attachFile';
+import { promptMenu, withPrompt } from '../lib/promptMenu';
 import { providerLabel, type ChatModel } from '../lib/models';
 import { EMPTY_DRAFT, type ChatDraft } from '../tabs';
 import AttachmentChips from './AttachmentChips';
 import ModelPicker from './ModelPicker';
+import PromptsDialog from './PromptsDialog';
 
 interface ComposerProps {
   settings: AiSettings;
@@ -21,6 +25,9 @@ interface ComposerProps {
   tokens: number;
   onDraft: (change: Partial<ChatDraft>) => void;
   onAttach: (attachment: AiChatAttachment) => void;
+  onFiles: (files: File[]) => Promise<void>;
+  /** What is attached in the chat; its prompts come first. */
+  topics: PromptTopic[];
   onModel: (model: ChatModel) => void;
   onSend: () => void;
   onStop: () => void;
@@ -31,7 +38,7 @@ interface ComposerProps {
 /** What the tools have open, one submenu for each kind. */
 function sourceMenu(sources: ChatSource[], choose: (source: ChatSource) => void): MenuEntry[] {
   const groups = [...new Set(sources.map((source) => source.group))];
-  if (!groups.length) return [{ label: 'Open a query, table or HTTP request first', disabled: true, onSelect: () => {} }];
+  if (!groups.length) return [{ label: 'Nothing is open in the tools', disabled: true, onSelect: () => {} }];
   return groups.map((group) => ({
     label: group,
     onSelect: () => {},
@@ -39,9 +46,10 @@ function sourceMenu(sources: ChatSource[], choose: (source: ChatSource) => void)
   }));
 }
 
-export default function Composer({ settings, model, draft, answering, stopping, tokens, onDraft, onAttach, onModel, onSend, onStop, onOpenSettings, onError }: ComposerProps) {
+export default function Composer({ settings, model, draft, answering, stopping, tokens, topics, onDraft, onAttach, onFiles, onModel, onSend, onStop, onOpenSettings, onError }: ComposerProps) {
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuEntry[] } | null>(null);
   const [attaching, setAttaching] = useState(false);
+  const [editingPrompts, setEditingPrompts] = useState<{ initial: ChatPrompt | null } | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const canSend = Boolean(model) && !answering && !attaching && (draft.text.trim() !== '' || draft.attachments.length > 0);
 
@@ -56,6 +64,29 @@ export default function Composer({ settings, model, draft, answering, stopping, 
       .load()
       .then(onAttach, (failure: unknown) => onError(errorMessage(failure, 'It could not be attached.')))
       .finally(() => setAttaching(false));
+  };
+
+  const addFiles = (files: File[]) => {
+    if (!files.length) return;
+    setAttaching(true);
+    void onFiles(files).finally(() => setAttaching(false));
+  };
+  const attachItems = (): MenuEntry[] => [{ label: 'File or Image…', onSelect: () => void pickFiles().then(addFiles) }, { separator: true }, ...sourceMenu(chatSources(), choose)];
+  const promptItems = (): MenuEntry[] => {
+    const text = draft.text.trim();
+    return [
+      ...promptMenu(chatPrompts(), topics, (prompt) => {
+        onDraft({ text: withPrompt(draft.text, prompt.text) });
+        input.current?.focus();
+      }),
+      { separator: true },
+      { label: 'Save Message as Prompt…', disabled: !text, onSelect: () => setEditingPrompts({ initial: { name: text.split('\n')[0].slice(0, 40), topic: topics[0] ?? 'any', text } }) },
+      { label: 'Edit Prompts…', onSelect: () => setEditingPrompts({ initial: null }) },
+    ];
+  };
+  const openMenu = (button: HTMLElement, items: MenuEntry[]) => {
+    const rect = button.getBoundingClientRect();
+    setMenu({ x: rect.left, y: rect.top - 4, items });
   };
 
   return (
@@ -85,6 +116,13 @@ export default function Composer({ settings, model, draft, answering, stopping, 
             event.preventDefault();
             if (canSend) onSend();
           }}
+          onPaste={(event) => {
+            // Text copied from an office program comes with an image of itself.
+            const files = [...event.clipboardData.files];
+            if (!files.length || event.clipboardData.getData('text/plain')) return;
+            event.preventDefault();
+            addFiles(files);
+          }}
           rows={2}
           placeholder="Ask about SQL, a schema, an API or your code"
           aria-label="Message"
@@ -94,15 +132,22 @@ export default function Composer({ settings, model, draft, answering, stopping, 
           <button
             type="button"
             disabled={attaching}
-            onClick={(event) => {
-              const rect = event.currentTarget.getBoundingClientRect();
-              setMenu({ x: rect.left, y: rect.top - 4, items: sourceMenu(chatSources(), choose) });
-            }}
-            title="Attach a query, a schema or an HTTP request"
+            onClick={(event) => openMenu(event.currentTarget, attachItems())}
+            title="Attach something from the tools, a file or an image (images can also be pasted)"
             aria-label="Attach"
             className="shrink-0 rounded-md p-1.5 text-(--c-9ca3af) hover:bg-(--c-292e39) hover:text-white"
           >
             {attaching ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />}
+          </button>
+          <button
+            type="button"
+            onClick={(event) => openMenu(event.currentTarget, promptItems())}
+            title="Prompts"
+            aria-label="Prompts"
+            aria-haspopup="menu"
+            className="shrink-0 rounded-md p-1.5 text-(--c-9ca3af) hover:bg-(--c-292e39) hover:text-white"
+          >
+            <ListTodo size={15} />
           </button>
           <ModelPicker settings={settings} value={model} onChange={onModel} onOpenSettings={onOpenSettings} />
           {answering ? (
@@ -140,6 +185,7 @@ export default function Composer({ settings, model, draft, answering, stopping, 
           </span>
         )}
       </p>
+      {editingPrompts && <PromptsDialog initial={editingPrompts.initial} onClose={() => setEditingPrompts(null)} />}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
     </div>
   );

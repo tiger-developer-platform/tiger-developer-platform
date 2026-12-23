@@ -1,10 +1,20 @@
-import type { AiChatAttachment } from '@tiger-developer-platform/contracts';
+import type { AiChatAttachment, AiChatImage } from '@tiger-developer-platform/contracts';
 import { useState } from 'react';
 
 import Modal, { secondaryButtonClass } from '../../../core/components/Modal';
-import { Database, Globe, Table2, X } from '../../../core/icons';
+import { Database, FileCode2, FileText, Gauge, Globe, Image, Table2, X, type IconComponent } from '../../../core/icons';
 
-const ICONS = { query: Database, schema: Table2, request: Globe };
+const ICONS: Record<AiChatAttachment['kind'], IconComponent> = {
+  query: Database,
+  schema: Table2,
+  request: Globe,
+  load: Gauge,
+  note: FileText,
+  file: FileCode2,
+  image: Image,
+};
+
+const sourceOf = ({ mime, data }: AiChatImage) => `data:${mime};base64,${data}`;
 
 /** What is attached to a message; a click shows the exact text that is sent. */
 export default function AttachmentChips({ attachments, onRemove }: { attachments: AiChatAttachment[]; onRemove?: (index: number) => void }) {
@@ -18,7 +28,7 @@ export default function AttachmentChips({ attachments, onRemove }: { attachments
           return (
             <li key={index} className="flex max-w-full items-center rounded-md border border-(--c-343a46) bg-(--c-1a1e27) text-[11px] text-(--c-c4c9d2)">
               <button type="button" onClick={() => setShown(item)} title="Show what is sent" className="flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1 hover:text-white">
-                <Icon size={12} className="shrink-0 text-(--c-737d8d)" />
+                {item.image ? <img src={sourceOf(item.image)} alt="" className="h-8 max-w-16 shrink-0 rounded-sm object-cover" /> : <Icon size={12} className="shrink-0 text-(--c-737d8d)" />}
                 <span className="truncate">{item.title}</span>
               </button>
               {onRemove && (
@@ -33,7 +43,7 @@ export default function AttachmentChips({ attachments, onRemove }: { attachments
       {shown && (
         <Modal
           title={shown.title}
-          subtitle="Exactly this text is sent to the provider with the message."
+          subtitle={shown.image ? 'This image is sent to the provider with the message.' : 'Exactly this text is sent to the provider with the message.'}
           widthClass="max-w-[760px]"
           onClose={() => setShown(null)}
           footer={
@@ -42,9 +52,13 @@ export default function AttachmentChips({ attachments, onRemove }: { attachments
             </button>
           }
         >
-          <pre tabIndex={0} className="max-h-[60vh] select-text overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-[11.5px] leading-relaxed text-(--c-d1d5db)">
-            {shown.text}
-          </pre>
+          {shown.image ? (
+            <img src={sourceOf(shown.image)} alt={shown.title} className="mx-auto max-h-[65vh] max-w-full p-4" />
+          ) : (
+            <pre tabIndex={0} className="max-h-[60vh] select-text overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-[11.5px] leading-relaxed text-(--c-d1d5db)">
+              {shown.text}
+            </pre>
+          )}
         </Modal>
       )}
     </>

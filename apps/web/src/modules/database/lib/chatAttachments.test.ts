@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ConnectionProfile } from '@tiger-developer-platform/contracts';
 
-import { queryAttachment, schemaAttachment } from './chatAttachments.ts';
+import { failedQueryAttachment, queryAttachment, schemaAttachment } from './chatAttachments.ts';
 
 const connection = { id: 'c1', name: 'Shop production', type: 'postgresql', host: 'db.internal' } as unknown as ConnectionProfile;
 const column = (name: string, patch: object = {}) => ({ name, dataType: 'integer', nullable: true, isPrimaryKey: false, ...patch });
@@ -54,4 +54,6 @@ test('a query goes with its error only while it is the query that failed', () =>
   const tab = { title: 'Query 1', sql: 'SELECT 1;\nSELEC 2', schema: null, error: 'syntax error', lastRunSql: 'SELEC 2', plan: null };
   assert.equal(queryAttachment(tab, connection).text, 'Database: PostgreSQL\n\nSELECT 1;\nSELEC 2\n\nError of the last run:\nsyntax error');
   assert.equal(queryAttachment({ ...tab, sql: 'SELECT 2' }, null).text, 'SELECT 2');
+  // Asked about the failure, the query is sent as it was run.
+  assert.equal(failedQueryAttachment({ ...tab, sql: 'SELECT 2' }, null).text, 'SELEC 2\n\nError of the last run:\nsyntax error');
 });

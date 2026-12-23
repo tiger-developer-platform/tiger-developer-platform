@@ -21,6 +21,7 @@ import type {
 } from '../../core/workbench/types';
 import type { TabStore } from '../../core/workbench/useTabStore';
 import { attachToChat, useChatLink, type ChatSource } from '../../core/ai/chatLink';
+import { decodeText, hasFiles } from '../../core/lib/textFile';
 import { connectionsApi } from './api/connections';
 import { queryAttachment, schemaToChat, tableToChat } from './lib/askAi';
 import { queriesApi } from './api/queries';
@@ -64,9 +65,7 @@ import {
   type QuickOpenItem,
 } from './lib/quickOpen';
 import {
-  decodeSqlBytes,
   directoryOf,
-  hasFiles,
   lastScriptDirectory,
   pickSqlFile,
   readSqlFile,
@@ -75,6 +74,7 @@ import {
   sqlFileName,
   type SqlFile,
 } from './lib/sqlFile';
+import { withSuggestion } from './lib/sqlSuggestion';
 import { resolveTableReference, type TableReference } from './lib/tableReference';
 import { presentDatabaseTab } from './tabPresentation';
 import {
@@ -515,7 +515,7 @@ export function useDatabaseWorkbench(shell: ShellApi<WorkspaceTab>): ModuleWorkb
 
   /** Opens a script read from disk: into the active tab if it is an empty scratch tab, else a new tab. */
   const openDesktopFile = (opened: DesktopSqlFile) => {
-    const decoded = decodeSqlBytes(opened.bytes);
+    const decoded = decodeText(opened.bytes);
     rememberScriptDirectory(opened.filePath);
     const notice = decoded.encoding.startsWith('UTF-8')
       ? null
@@ -646,6 +646,16 @@ export function useDatabaseWorkbench(shell: ShellApi<WorkspaceTab>): ModuleWorkb
   };
   useChatLink({
     sources: chatSources,
+    showChanges: (sql, tabId) => {
+      const tab = workspace.tabs.find((item): item is QueryTab => item.kind === 'query' && item.id === tabId);
+      if (!tab) return false;
+      // With a review still open, the new suggestion takes its place.
+      const suggestion = withSuggestion(tab.sql, sql, connectionOf(tab.connectionId)?.type);
+      workspace.setActiveTabId(tab.id);
+      if (suggestion === tab.sql) void alertDialog('The query already has these changes.');
+      else workspace.updateQueryTab(tab.id, { suggestion });
+      return true;
+    },
     openSql: ({ sql, connectionId, schema }) => {
       const connection = connectionOf(connectionId);
       workspace.openQueryTab({ sql, connectionId: connection?.id ?? activeConnectionId, schema: connection ? schema : null });

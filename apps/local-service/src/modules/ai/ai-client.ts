@@ -1,5 +1,5 @@
 import { BadGatewayException, BadRequestException } from '@nestjs/common';
-import type { AiModel } from '@tiger-developer-platform/contracts';
+import type { AiChatImage, AiModel } from '@tiger-developer-platform/contracts';
 import type { Dispatcher } from 'undici';
 
 import type { AiConnection } from './ai-settings.service';
@@ -22,6 +22,8 @@ export interface AiQuestion {
 export interface AiChatTurn {
   role: 'user' | 'assistant';
   text: string;
+  /** Of questions only. */
+  images?: AiChatImage[];
 }
 
 export interface AiChatQuestion {

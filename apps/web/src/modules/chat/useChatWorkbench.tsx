@@ -50,14 +50,15 @@ export function useChatWorkbench(shell: ShellApi<ChatTab>): ModuleWorkbench<Chat
   const rename = (chatId: string, title: string) => attempt(renameChat(chatId, title), 'The name could not be changed.');
 
   useChatLink({
-    attach: (attachment) => {
+    attach: (attachment, prompt) => {
       const visible = store.tabsRef.current.find((tab) => isChatTab(tab) && shell.visibleTabIds.has(tab.id));
-      if (!visible || !isChatTab(visible)) {
-        store.addTab(createChatTab({ draft: { ...EMPTY_DRAFT, attachments: [attachment] } }));
+      // A prompt does not go into a message that is being written.
+      if (!visible || !isChatTab(visible) || (prompt && (visible.draft.text.trim() || visible.draft.replaceFrom))) {
+        store.addTab(createChatTab({ draft: { ...EMPTY_DRAFT, text: prompt ?? '', attachments: [attachment] } }));
         return;
       }
       const { draft } = visible;
-      store.updateTab<ChatTab>(visible.id, { draft: { ...draft, attachments: [...draft.attachments, attachment] } });
+      store.updateTab<ChatTab>(visible.id, { draft: { ...draft, text: prompt ?? draft.text, attachments: [...draft.attachments, attachment] } });
       store.setActiveTabId(visible.id);
     },
   });

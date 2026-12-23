@@ -4,7 +4,7 @@ import type { AiChat, AiChatMessage, AiSettings } from '@tiger-developer-platfor
 
 import { databaseOf, groupByDate, usedTokens } from './chatList.ts';
 import { codeAction, curlIn, highlightName, languageOf } from './codeActions.ts';
-import { decodeEntities, safeLink } from './markdownText.ts';
+import { decodeEntities, safeLink } from '../../../core/lib/markdownText.ts';
 import { pickModel, usableProviders } from './models.ts';
 
 test('code blocks go to the tool that can use them', () => {

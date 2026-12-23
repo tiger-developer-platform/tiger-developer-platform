@@ -181,11 +181,15 @@ The settings page is in `core/ai`, since the `http` and `chat` modules share the
 
 ### AI chat
 
-- **Storage**: `ai_chats` and `ai_chat_messages` (migration 22). The first message creates the chat under the id the web app chose. Attachments are stored with their message as the text that was sent.
+- **Storage**: `ai_chats` and `ai_chat_messages` (migration 22). The first message creates the chat under the id the web app chose. Attachments are stored with their message as they were sent: a text, or an image in base64 (`AiChatTurn.images`, which each client turns into its provider's format).
 - **Asking**: `POST /ai/chats/:id/messages` saves the question, sends the whole conversation (`AiClient.chat`) and streams NDJSON events: `start`, `text`…, `end` with the saved answer. An answer that was stopped, cut or failed is saved with its status. It stops on `POST /ai/chats/:id/stop`, when the caller goes away, and when the chat is deleted. `replaceFrom` asks an earlier question again and removes what followed. The provider and model come with each question; its key is read from the credential store as for the settings.
 - **Copilot** sessions are deleted after each answer, so the earlier conversation goes along in the prompt.
 - **Web**: `lib/openChats.ts` keeps messages and running answers outside React, so an answer goes on when its tab is hidden or closed. Answers are untrusted text: `Markdown.tsx` turns Marked's tokens into React elements, shows HTML as text, and never loads images (they become links).
-- **Other modules**: `core/ai/chatLink.ts` connects them without imports. A module registers what can be attached (`sources`) and what it can open (`openSql`, `openCurl`); `attachToChat` adds an attachment to the chat on screen or a new one. The `database` module attaches structure only (`lib/chatAttachments.ts`), the `http` module the same report as "Fix with AI", with secrets hidden.
+- **Other modules**: `core/ai/chatLink.ts` connects them without imports. A module registers what can be attached (`sources`) and what it can do with an answer (`openSql`, `showChanges`, `openCurl`, `saveNote`); `attachToChat` adds an attachment to the chat on screen or a new one, with a prompt if one is given, and never sends it. The `database` module attaches structure only (`lib/chatAttachments.ts`), the `http` module the same report as "Fix with AI", with secrets hidden, the `load` module a run's figures and messages (`lib/aiReport.ts`), and the `notes` module a page as Markdown.
+- **Changes to a query**: an attached query carries the id of its tab (`tabId`, kept with the message but not sent to the provider). "Show Changes" puts the suggested SQL into that tab: `withSuggestion` (`database/lib/sqlSuggestion.ts`) replaces the statements it stands for and keeps the rest, and `SqlReview` shows the difference with `@codemirror/merge`. A review is not stored; the query changes only when it is applied, as one step that can be undone.
+- **Prompts**: `core/ai/prompts.ts` holds the built-in prompts and the user's list in local storage, each with a topic that decides where it is offered.
+- **Files** (`chat/lib/attachFile.ts`) are read in the browser: text through `core/lib/textFile.ts`, shortened in the middle, and images scaled to 2000 pixels. An image that is not sent yet is not stored with its tab.
+- **Notes**: `notes/lib/fromMarkdown.ts` turns an answer into a page's document, the reverse of `lib/markdown.ts`.
 
 ## Adding a module
 

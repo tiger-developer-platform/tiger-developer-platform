@@ -51,6 +51,8 @@ import {
 } from '@codemirror/autocomplete';
 import type { CompletionMetadata, DatabaseType } from '@tiger-developer-platform/contracts';
 
+import { getChunks, unifiedMergeView } from '@codemirror/merge';
+
 import { useAppSettings } from '../../../core/hooks/useSettings';
 import { mongoCompletionSource } from '../lib/sql-completion/mongoSource';
 import type { MenuEntry } from '../../../core/lib/menu';
@@ -66,10 +68,12 @@ import {
 } from '../lib/sql-completion';
 import { aliasTarget, tableReferenceAt, type TableReference } from '../lib/tableReference';
 import { formatSql } from '../lib/sqlFormat';
-import { hasFiles, pickSqlFile, readSqlFile } from '../lib/sqlFile';
+import { hasFiles } from '../../../core/lib/textFile';
+import { pickSqlFile, readSqlFile } from '../lib/sqlFile';
 import type { StatementMarks, StatementStatus } from '../lib/scriptRun';
 import { statementAt } from '../lib/sqlStatements';
 import { codeThemeExtension } from '../../../core/lib/codeTheme';
+import { Sparkles } from '../../../core/icons';
 import { useTheme, type ResolvedTheme } from '../../../core/lib/theme';
 import ContextMenu from '../../../core/components/ContextMenu';
 
@@ -1313,4 +1317,88 @@ export function SqlViewer({ value, databaseType }: SqlViewerProps) {
   }, [theme, databaseType]);
 
   return <div ref={hostRef} className="h-full min-h-0 overflow-hidden" />;
+}
+
+/** Quieter buttons than those of the merge view. */
+const reviewTheme = EditorView.theme({
+  '.cm-deletedChunk .cm-chunkButtons': { insetInlineEnd: '8px' },
+  '.cm-deletedChunk .cm-chunkButtons button': {
+    margin: '1px 0 0 4px',
+    padding: '0 7px',
+    border: '1px solid var(--c-343a46)',
+    borderRadius: '4px',
+    background: 'var(--c-1a1e27)',
+    color: 'var(--c-d1d5db)',
+    fontFamily: 'inherit',
+    fontSize: '11px',
+    lineHeight: '17px',
+  },
+  '.cm-deletedChunk .cm-chunkButtons button:hover': { background: 'var(--c-292e39)', color: 'var(--c-f3f4f6)' },
+});
+
+interface SqlReviewProps {
+  original: string;
+  /** The SQL with the suggested changes. */
+  value: string;
+  databaseType?: DatabaseType | null;
+  onApply: (sql: string) => void;
+  onDiscard: () => void;
+}
+
+/**
+ * Suggested changes shown in the query itself: each one can be accepted or
+ * rejected, and the text edited. The query changes only with "Apply".
+ */
+export function SqlReview({ original, value, databaseType, onApply, onDiscard }: SqlReviewProps) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const viewRef = useRef<EditorView | null>(null);
+  const theme = useTheme();
+  const { editor: options } = useAppSettings();
+  const [changes, setChanges] = useState(0);
+
+  useEffect(() => {
+    const view = new EditorView({
+      parent: hostRef.current!,
+      state: EditorState.create({
+        doc: value,
+        extensions: [
+          basicSetup,
+          readOnlyLanguage(databaseType),
+          themeExtension(theme),
+          optionsExtension(options),
+          unifiedMergeView({ original }),
+          reviewTheme,
+          EditorView.updateListener.of(({ state }) => setChanges(getChunks(state)?.chunks.length ?? 0)),
+        ],
+      }),
+    });
+    viewRef.current = view;
+    setChanges(getChunks(view.state)?.chunks.length ?? 0);
+    const first = getChunks(view.state)?.chunks[0];
+    if (first) view.dispatch({ effects: EditorView.scrollIntoView(Math.min(first.fromB, view.state.doc.length), { y: 'center' }) });
+    view.focus();
+    return () => {
+      view.destroy();
+      viewRef.current = null;
+    };
+  }, [original, value, databaseType, theme, options]);
+
+  return (
+    <div role="group" aria-label="Suggested changes" className="flex h-full min-h-0 w-full flex-col">
+      <div className="flex shrink-0 items-center gap-2 border-b border-(--c-292d36) bg-(--c-171b24) px-3 py-1.5 text-xs text-(--c-d1d5db)">
+        <Sparkles size={13} className="text-blue-400" />
+        <span className="mr-auto">
+          Suggested by AI
+          <span className="text-(--c-858d9b)">{changes ? ` · ${changes} change${changes === 1 ? '' : 's'} to review` : ' · all changes reviewed'}</span>
+        </span>
+        <button type="button" onClick={onDiscard} className="rounded border border-(--c-303541) px-2.5 py-1 text-gray-300 hover:bg-(--c-292e39)">
+          Discard
+        </button>
+        <button type="button" onClick={() => onApply(viewRef.current?.state.doc.toString() ?? value)} className="rounded bg-blue-600 px-2.5 py-1 font-medium text-[white] hover:bg-blue-500">
+          Apply
+        </button>
+      </div>
+      <div ref={hostRef} className="sql-editor-container min-h-0 flex-1 overflow-hidden" />
+    </div>
+  );
 }

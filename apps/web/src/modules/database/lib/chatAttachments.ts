@@ -67,7 +67,7 @@ export function schemaAttachment(
 }
 
 /** The query of a tab with its last error and plan; its results are not included. */
-export function queryAttachment(tab: Pick<QueryTab, 'title' | 'sql' | 'schema' | 'error' | 'lastRunSql' | 'plan'>, connection: ConnectionProfile | null): AiChatAttachment {
+export function queryAttachment(tab: Pick<QueryTab, 'id' | 'title' | 'sql' | 'schema' | 'error' | 'lastRunSql' | 'plan'>, connection: ConnectionProfile | null): AiChatAttachment {
   // The error of an earlier version of the query would mislead.
   const error = tab.error && tab.lastRunSql && tab.sql.includes(tab.lastRunSql.trim()) ? tab.error : null;
   const sql = tab.sql.trim();
@@ -82,6 +82,13 @@ export function queryAttachment(tab: Pick<QueryTab, 'title' | 'sql' | 'schema' |
     ]
       .filter(Boolean)
       .join('\n\n'),
+    tabId: tab.id,
     ...origin(connection, tab.schema),
   };
+}
+
+/** The query of a tab whose last run failed: as it was run, if it was changed since. */
+export function failedQueryAttachment(tab: Parameters<typeof queryAttachment>[0], connection: ConnectionProfile | null): AiChatAttachment {
+  const run = tab.lastRunSql?.trim() || tab.sql;
+  return queryAttachment({ ...tab, lastRunSql: run, sql: tab.sql.includes(run) ? tab.sql : run }, connection);
 }

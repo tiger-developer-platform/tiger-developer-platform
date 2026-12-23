@@ -1,7 +1,8 @@
-import type { NoteColor, NotePage, NotesTree } from '@tiger-developer-platform/contracts';
+import type { AiChatAttachment, NoteColor, NotePage, NotesTree } from '@tiger-developer-platform/contracts';
 import { newId } from '@tiger-developer-platform/http-engine/request';
 import { useCallback, useEffect, useState } from 'react';
 
+import { attachToChat, useChatLink } from '../../core/ai/chatLink';
 import { errorMessage } from '../../core/api/client';
 import { FileText, NotebookText } from '../../core/icons';
 import { alertDialog, confirmDialog } from '../../core/lib/dialogs';
@@ -13,6 +14,8 @@ import { colorValue, nextColor } from './colors';
 import LazyNotePage from './components/LazyNotePage';
 import NotesPanel, { type NotesActions } from './components/NotesPanel';
 import { announce, changePage, flushPages, saverOf, trackCreation, watchWindows } from './lib/openPages';
+import { fromMarkdown } from './lib/fromMarkdown';
+import { toMarkdown, type DocNode } from './lib/markdown';
 import { importSummary } from './lib/importSummary';
 import { checkSize, exportNotes, pickNotesFile } from './lib/notesFile';
 import { pageLocation, pageTitle, UNTITLED } from './lib/tree';
@@ -20,6 +23,9 @@ import { createNoteTab, isNoteTab, type NotePageTab } from './tabs';
 
 /** Page the tasks of the task list go to. */
 const TASKS_PAGE = 'Tasks';
+
+/** Longest text of a page in the AI chat. */
+const CHAT_LIMIT = 150_000;
 
 /** Section new pages go to when no page is open. */
 const SECTION_KEY = 'tiger.notes.section';
@@ -175,6 +181,29 @@ export function useNotesWorkbench(shell: ShellApi<NotePageTab>): ModuleWorkbench
     reload: () => void reload(),
   };
 
+  /** The text of a page for the AI chat; images are left out. */
+  const chatAttachment = async (pageId: string): Promise<AiChatAttachment> => {
+    if (!((await saverOf(pageId)?.flush()) ?? true)) throw new Error('The page has changes that could not be saved.');
+    const page = await notesApi.page(pageId);
+    const title = pageTitle(page.title);
+    const text = toMarkdown(title, page.content as DocNode, () => '').replace(/!\[(.*?)\]\(\)/g, '(image: $1)');
+    return { kind: 'note', title, text: text.length > CHAT_LIMIT ? `${text.slice(0, CHAT_LIMIT)}\n(cut: ${text.length - CHAT_LIMIT} more characters)` : text };
+  };
+  useChatLink({
+    sources: () =>
+      store.tabsRef.current.filter(isNoteTab).map((tab) => ({ group: 'Note', label: pageTitle(pageLocation(tree, tab.pageId).page?.title ?? tab.title), load: () => chatAttachment(tab.pageId) })),
+    saveNote: async (title, markdown) => {
+      const sectionId = await targetSection();
+      const page = await notesApi.createPage({ sectionId, title });
+      try {
+        await notesApi.savePage(page.id, { content: { ...fromMarkdown(markdown) } });
+      } finally {
+        await changed();
+      }
+      open(page.id, page.title);
+    },
+  });
+
   const activePage = activeTab ? pageLocation(tree, activeTab.pageId).page : null;
   const fileMenu: MenuEntry[] = [
     { label: 'New Page', onSelect: () => void createPage() },
@@ -217,6 +246,14 @@ export function useNotesWorkbench(shell: ShellApi<NotePageTab>): ModuleWorkbench
         ? [
             { label: page.favorite ? 'Remove from Favorites' : 'Add to Favorites', onSelect: () => actions.setFavorite(page, !page.favorite) },
             { label: 'Duplicate Page', onSelect: () => actions.duplicate(page) },
+            {
+              label: 'Add to AI Chat',
+              onSelect: () =>
+                void chatAttachment(page.id).then(
+                  (attachment) => attachToChat(attachment),
+                  (failure: unknown) => alertDialog(errorMessage(failure, 'The page could not be attached.')),
+                ),
+            },
             { separator: true },
           ]
         : [];

@@ -79,7 +79,12 @@ export class AnthropicClient implements AiClient {
           // Each question sends the conversation again; the part already read costs less.
           cache_control: { type: 'ephemeral' },
           output_config: { effort: 'medium' },
-          messages: turns.map(({ role, text }) => ({ role, content: text })),
+          messages: turns.map(({ role, text, images }) => ({
+            role,
+            content: images?.length
+              ? [...images.map(({ mime, data }) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: mime, data } })), { type: 'text' as const, text }]
+              : text,
+          })),
           ...(WITH_FALLBACK.has(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
         },
         { signal },

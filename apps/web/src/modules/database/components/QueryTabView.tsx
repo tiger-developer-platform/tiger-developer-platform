@@ -26,7 +26,9 @@ import type {
 } from '@tiger-developer-platform/contracts';
 
 import { attachToChat } from '../../../core/ai/chatLink';
-import { queryAttachment } from '../lib/chatAttachments';
+import { chatPrompts } from '../../../core/ai/prompts';
+import ContextMenu from '../../../core/components/ContextMenu';
+import { failedQueryAttachment, queryAttachment } from '../lib/chatAttachments';
 import { isDirty, type QueryTab } from '../tabs';
 import { databases, isMongo } from '../lib/databases';
 import { connectionSafety } from '../../../core/lib/environments';
@@ -47,9 +49,11 @@ import ExportMenu from './ExportMenu';
 import ResizeHandle from '../../../core/components/ResizeHandle';
 import ResultGrid from './ResultGrid';
 import ServerOutputPanel from './ServerOutputPanel';
-import SqlEditor, { type CursorPosition, type SqlEditorHandle } from './SqlEditor';
+import SqlEditor, { SqlReview, type CursorPosition, type SqlEditorHandle } from './SqlEditor';
 import { stableComponent } from '../../../core/lib/latestCallbacks';
 import { buildColumnInfo } from '../lib/columnInfo';
+
+const FIX_PROMPT = 'This query failed. Explain why, and show the corrected query.';
 
 interface QueryTabViewProps {
   tab: QueryTab;
@@ -213,6 +217,19 @@ export default function QueryTabView({
   const pending = Boolean(tx?.open && tx.pending);
   const pendingSince = tx?.pendingSince ? new Date(tx.pendingSince).toLocaleTimeString() : null;
   const txLocked = tab.running || tab.txBusy;
+  const reviewing = tab.suggestion !== null;
+  const [aiMenu, setAiMenu] = useState<{ x: number; y: number } | null>(null);
+  const askButton = (
+    <button
+      type="button"
+      onClick={() => attachToChat(failedQueryAttachment(tab, connection ?? null), FIX_PROMPT)}
+      title="Puts the query and the error into the AI chat; nothing is sent yet"
+      className="flex items-center gap-1.5 rounded border border-(--c-303541) px-2 py-1 text-[11px] text-(--c-d1d5db) hover:bg-(--c-292e39)"
+    >
+      <Sparkles size={11} />
+      Ask AI
+    </button>
+  );
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -374,8 +391,9 @@ export default function QueryTabView({
             <button
               type="button"
               onClick={runFromButton}
+              disabled={reviewing}
               title={`Run the selected SQL, or the statement at the cursor when nothing is selected (${formatShortcut(shortcutFor('runQuery', shortcuts))})`}
-              className="flex items-center gap-2 whitespace-nowrap px-3 py-1.5 rounded bg-blue-600 hover:bg-blue-500 text-[white] text-xs font-medium"
+              className="flex items-center gap-2 whitespace-nowrap px-3 py-1.5 rounded bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-[white] text-xs font-medium"
             >
               <Play size={13} fill="currentColor" />
               {hasSelection ? 'Run Selection' : 'Run'}
@@ -386,8 +404,9 @@ export default function QueryTabView({
             <button
               type="button"
               onClick={runScriptFromButton}
+              disabled={reviewing}
               title={`Run the whole editor as a script (${formatShortcut(shortcutFor('runScript', shortcuts))})`}
-              className="flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1.5 rounded border border-(--c-303541) text-xs text-gray-300 hover:bg-(--c-292e39)"
+              className="flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1.5 rounded border border-(--c-303541) text-xs text-gray-300 hover:bg-(--c-292e39) disabled:opacity-50"
             >
               <ScrollText size={13} />
               Run Script
@@ -397,7 +416,7 @@ export default function QueryTabView({
           <button
             type="button"
             onClick={explainFromButton}
-            disabled={tab.explaining || !canExplain}
+            disabled={tab.explaining || !canExplain || reviewing}
             title={
               canExplain
                 ? 'Explain query plan (⌘/Ctrl + Shift + Enter)'
@@ -415,10 +434,15 @@ export default function QueryTabView({
 
           <button
             type="button"
-            onClick={() => attachToChat(queryAttachment(tab, connection ?? null))}
+            onClick={(event) => {
+              const rect = event.currentTarget.getBoundingClientRect();
+              setAiMenu({ x: rect.left, y: rect.bottom + 4 });
+            }}
             disabled={!tab.sql.trim()}
             className="p-2 rounded hover:bg-(--c-292e39) text-gray-400 disabled:opacity-50"
-            title="Add the query to the AI chat"
+            title="Ask AI about the query"
+            aria-label="Ask AI about the query"
+            aria-haspopup="menu"
           >
             <Sparkles size={15} />
           </button>
@@ -448,7 +472,7 @@ export default function QueryTabView({
 
       <div ref={splitRef} className="flex min-h-0 flex-1 flex-col">
       {/* SQL editor */}
-      <section className="flex-1 min-h-[60px] min-w-0 flex bg-(--c-111318)">
+      <section className="relative flex-1 min-h-[60px] min-w-0 flex bg-(--c-111318)">
         <SqlEditor
           value={tab.sql}
           onChange={handleSqlChange}
@@ -466,6 +490,18 @@ export default function QueryTabView({
           statementMarks={tab.statementMarks}
           onFileLoaded={handleFileLoaded}
         />
+        {tab.suggestion !== null && (
+          // Over the editor, which keeps its undo history: applying is one step of it.
+          <div className="absolute inset-0 z-10 bg-(--c-111318)">
+            <SqlReview
+              original={tab.sql}
+              value={tab.suggestion}
+              databaseType={connection?.type ?? null}
+              onApply={(sql) => onChange({ sql, suggestion: null })}
+              onDiscard={() => onChange({ suggestion: null })}
+            />
+          </div>
+        )}
       </section>
 
       <ResizeHandle
@@ -693,6 +729,7 @@ export default function QueryTabView({
               <div className="flex h-full items-center justify-center gap-2 text-xs text-red-400">
                 <AlertTriangle size={14} />
                 Query failed — see Messages.
+                {askButton}
               </div>
             ) : (
               <div className="flex h-full items-center justify-center text-xs text-gray-600">
@@ -726,11 +763,12 @@ export default function QueryTabView({
                 <div className="text-red-400 whitespace-pre-wrap">
                   <div className="mb-2 font-semibold">Query execution failed</div>
                   {tab.error}
+                  <div className="mt-3 flex flex-wrap gap-2">
                   {tab.errorRange && (
                     <button
                       type="button"
                       onClick={() => editorRef.current?.reveal(tab.errorRange!.from, tab.errorRange!.to)}
-                      className="mt-3 block rounded border border-red-500/30 px-2 py-1 text-[11px] text-red-300 hover:bg-red-500/10"
+                      className="rounded border border-red-500/30 px-2 py-1 text-[11px] text-red-300 hover:bg-red-500/10"
                     >
                       {(() => {
                         const { line, column } = lineAndColumn(tab.sql, tab.errorRange.from);
@@ -738,6 +776,8 @@ export default function QueryTabView({
                       })()}
                     </button>
                   )}
+                  {askButton}
+                  </div>
                 </div>
                 )}
                 {result && (
@@ -866,6 +906,20 @@ export default function QueryTabView({
         </div>
       </section>
       </div>
+      {aiMenu && (
+        <ContextMenu
+          x={aiMenu.x}
+          y={aiMenu.y}
+          onClose={() => setAiMenu(null)}
+          items={[
+            ...chatPrompts()
+              .filter((prompt) => prompt.topic === 'query')
+              .map((prompt) => ({ label: prompt.name, onSelect: () => attachToChat(queryAttachment(tab, connection ?? null), prompt.text) })),
+            { separator: true },
+            { label: 'Add to AI Chat', onSelect: () => attachToChat(queryAttachment(tab, connection ?? null)) },
+          ]}
+        />
+      )}
       {exportAll && tab.connectionId && (
         <ExportAllDialog
           connectionId={tab.connectionId}

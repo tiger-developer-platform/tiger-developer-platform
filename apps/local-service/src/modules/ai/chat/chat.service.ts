@@ -33,6 +33,7 @@ interface MessageRow {
 }
 
 const TITLE_LENGTH = 60;
+const IMAGE_PROBLEM = /image|vision|modal|returned an error \((400|404|415|422)\)/i;
 
 const toChat = (row: ChatRow): AiChat => ({
   id: row.id,
@@ -138,8 +139,9 @@ export class ChatService implements OnModuleDestroy {
         status: 'done',
         error: null,
       };
+      const turns = toTurns(this.messages(id));
       try {
-        const { end, ...served } = await client.chat({ system: CHAT_SYSTEM_PROMPT, turns: toTurns(this.messages(id)) }, stop.signal, (text) => {
+        const { end, ...served } = await client.chat({ system: CHAT_SYSTEM_PROMPT, turns }, stop.signal, (text) => {
           if (stop.signal.aborted) return;
           answer.text += text;
           emit({ type: 'text', text });
@@ -149,7 +151,10 @@ export class ChatService implements OnModuleDestroy {
         if (end === 'declined') Object.assign(answer, { text: '', status: 'failed', error: 'The model declined to answer this.' });
         else if (!answer.text.trim()) Object.assign(answer, { status: 'failed', error: 'The model sent an empty answer. Try again, or choose another model.' });
       } catch (error) {
-        if (!stop.signal.aborted) Object.assign(answer, { status: 'failed', error: error instanceof Error ? error.message : String(error) });
+        const message = error instanceof Error ? error.message : String(error);
+        // Providers word this differently, and some only say that the request is wrong.
+        const hint = turns.some((turn) => turn.images?.length) && IMAGE_PROBLEM.test(message) ? ' This chat has an image, which not every model can read. Choose another model, or ask without it.' : '';
+        if (!stop.signal.aborted) Object.assign(answer, { status: 'failed', error: message + hint });
       }
       if (stop.signal.aborted) Object.assign(answer, { status: 'stopped', error: null });
       this.saveAnswer(chat, answer, emit);
@@ -254,8 +259,11 @@ export function toTurns(messages: AiChatMessage[]): AiChatTurn[] {
     const text = message.role === 'user' ? questionText(message) : message.text;
     if (!text.trim()) continue;
     const last = turns.at(-1);
-    if (last?.role === message.role) last.text += `\n\n${text}`;
-    else turns.push({ role: message.role, text });
+    const images = message.attachments.flatMap(({ kind, image }) => (kind === 'image' && image ? [image] : []));
+    if (last?.role === message.role) {
+      last.text += `\n\n${text}`;
+      if (images.length) last.images = [...(last.images ?? []), ...images];
+    } else turns.push({ role: message.role, text, ...(images.length ? { images } : {}) });
   }
   return turns;
 }

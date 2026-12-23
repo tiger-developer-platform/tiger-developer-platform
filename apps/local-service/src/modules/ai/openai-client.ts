@@ -115,7 +115,16 @@ export class OpenAiClient implements AiClient {
     const { model } = this.options;
     const body = {
       model,
-      messages: [{ role: 'system', content: system }, ...turns.map(({ role, text: content }) => ({ role, content }))],
+      messages: [
+        { role: 'system', content: system },
+        ...turns.map(({ role, text: content, images }) => ({
+          role,
+          // Plain text where possible: not every server takes a list of parts.
+          content: images?.length
+            ? [...images.map(({ mime, data }) => ({ type: 'image_url', image_url: { url: `data:${mime};base64,${data}` } })), { type: 'text', text: content }]
+            : content,
+        })),
+      ],
       stream: true,
     };
     const answer: AiChatAnswer = { end: 'done', model, inputTokens: 0, outputTokens: 0 };

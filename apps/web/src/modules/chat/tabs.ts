@@ -57,7 +57,17 @@ function reviveDraft(stored: unknown): ChatDraft {
 
 const chatKind: TabKindDefinition<ChatTab> = {
   kind: CHAT_KIND,
-  serialize: ({ kind, id, chatId, title, saved, draft, model, pinned }) => ({ kind, id, chatId, title, saved, draft, model, pinned }),
+  serialize: ({ kind, id, chatId, title, saved, draft, model, pinned }) => ({
+    kind,
+    id,
+    chatId,
+    title,
+    saved,
+    // Images would fill the storage all tabs share.
+    draft: { ...draft, attachments: draft.attachments.filter((item) => item.kind !== 'image') },
+    model,
+    pinned,
+  }),
   revive: (stored) => {
     if (typeof stored.chatId !== 'string') return null;
     const model = stored.model as ChatModel | null;
@@ -71,7 +81,12 @@ const chatKind: TabKindDefinition<ChatTab> = {
       pinned: stored.pinned === true || undefined,
     });
   },
-  detachBlocker: (tab) => (isAnswering(tab.chatId) ? 'The answer is still being written. Wait for it, or stop it first.' : null),
+  detachBlocker: ({ chatId, draft }) =>
+    isAnswering(chatId)
+      ? 'The answer is still being written. Wait for it, or stop it first.'
+      : draft.attachments.some((item) => item.kind === 'image')
+        ? 'The message has an image that is not sent yet. Send or remove it first.'
+        : null,
   isBlank: ({ saved, draft }) => !saved && !draft.text.trim() && !draft.attachments.length,
 };
 
