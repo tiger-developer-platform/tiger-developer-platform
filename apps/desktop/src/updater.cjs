@@ -9,7 +9,8 @@
  * - manual: macOS (the app is not signed with an Apple Developer ID, which
  *           Squirrel.Mac requires), the Windows portable exe and zip builds.
  *           The newest release is looked up through the GitHub API and the
- *           user is sent to its download page.
+ *           user is sent to its download page. macOS files are added after a
+ *           release is published, so releases without them are skipped there.
  *
  * Disabled in development (unpackaged app). The renderer reads and drives the
  * state through the tiger:update-* IPC channels (see preload.cjs).
@@ -52,6 +53,20 @@ function isNewer(candidate, current) {
   return false;
 }
 
+/**
+ * The newest published release this computer can install, or null. On macOS it
+ * must already have the disk image for the architecture, fully uploaded.
+ */
+function newestRelease(releases, platform, arch) {
+  const versionOf = (release) => String(release.tag_name ?? '').replace(/^v/, '');
+  const ready = (release) =>
+    platform !== 'darwin' ||
+    (release.assets ?? []).some((asset) => asset.state === 'uploaded' && asset.name.endsWith(`-${versionOf(release)}-${arch}.dmg`));
+  return releases
+    .filter((release) => !release.draft && !release.prerelease && versionOf(release) && ready(release))
+    .reduce((best, release) => (!best || isNewer(versionOf(release), versionOf(best)) ? release : best), null);
+}
+
 const releasePage = (version) => `${RELEASES_URL}/tag/v${version.replace(/^v/, '')}`;
 
 /**
@@ -92,7 +107,7 @@ function initUpdater({ getWindow }) {
 
   async function checkManually() {
     setState({ status: 'checking', error: undefined });
-    const response = await net.fetch(`https://api.github.com/repos/${OWNER}/${REPO}/releases/latest`, {
+    const response = await net.fetch(`https://api.github.com/repos/${OWNER}/${REPO}/releases?per_page=20`, {
       headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Tiger-Developer-Platform-Updater' },
     });
     if (response.status === 404) {
@@ -100,8 +115,8 @@ function initUpdater({ getWindow }) {
       return;
     }
     if (!response.ok) throw new Error(`GitHub responded with ${response.status}.`);
-    const release = await response.json();
-    const version = String(release.tag_name ?? '').replace(/^v/, '');
+    const release = newestRelease(await response.json(), process.platform, process.arch);
+    const version = String(release?.tag_name ?? '').replace(/^v/, '');
     if (version && isNewer(version, state.currentVersion)) {
       setState({ status: 'available', version, releaseUrl: release.html_url ?? releasePage(version) });
     } else {
@@ -146,4 +161,4 @@ function initUpdater({ getWindow }) {
   }
 }
 
-module.exports = { initUpdater, isNewer };
+module.exports = { initUpdater, isNewer, newestRelease };

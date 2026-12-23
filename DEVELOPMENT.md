@@ -71,14 +71,14 @@ Output goes to `apps/desktop/release/`. The version comes from the root `package
 
 ## Releases and updates
 
-Installed apps check GitHub Releases for new versions (`apps/desktop/src/updater.cjs`): at startup, every six hours and from **Help → Check for Updates…** or the About dialog. The Windows installer and the Linux AppImage download the update in the background and install it on restart; macOS (unsigned), the Windows portable exe and the zip builds show the new version and open its download page.
+Installed apps check GitHub Releases for new versions (`apps/desktop/src/updater.cjs`): at startup, every six hours and from **Help → Check for Updates…** or the About dialog. The Windows installer and the Linux AppImage download the update in the background and install it on restart; macOS (unsigned), the Windows portable exe and the zip builds show the new version and open its download page. macOS only reports releases that already have its files.
 
 To release a version:
 
 1. Set `version` in the root `package.json` (and in `apps/desktop`, `packages/contracts` and `packages/http-engine`), and commit it.
 2. Push a matching tag: `git tag v0.2.0` and `git push origin v0.2.0`.
 
-The Release workflow (`.github/workflows/release.yml`) checks that the tag matches the version, builds the Windows, macOS (arm64 and x64) and Linux packages, uploads them with the `latest*.yml` update files to a draft release, and publishes it once every platform has succeeded. A local build can be uploaded with `pnpm package:desktop -- --publish` and a `GH_TOKEN` environment variable.
+The Release workflow (`.github/workflows/release.yml`) checks that the tag matches the version, builds the Windows and Linux packages, uploads them with the `latest*.yml` update files to a draft release, and publishes it once both have succeeded. The macOS packages (arm64 and x64) are built at the same time and added when they are ready, so a shortage of macOS runners does not hold up the release. If a macOS build fails, **Re-run failed jobs** adds its files later. A local build can be uploaded with `pnpm package:desktop -- --publish` and a `GH_TOKEN` environment variable.
 
 ## Code signing
 

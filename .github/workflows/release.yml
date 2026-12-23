@@ -5,13 +5,15 @@
 #   1. Set "version" in the root package.json (e.g. 0.2.0) and commit it.
 #   2. Push a matching tag:  git tag v0.2.0 && git push origin v0.2.0
 #
-# Each platform uploads its installers and latest*.yml to a draft release; the
-# last job publishes the release once all uploads succeeded, so installed apps
-# never see a half-uploaded version.
+# Windows and Linux upload their installers and latest*.yml to a draft release,
+# which is published once both succeeded, so installed apps never see a
+# half-uploaded version.
 #
-# macOS builds (arm64 and x64) both upload latest-mac.yml, so the last one wins.
-# That is harmless: unsigned macOS builds only notify about updates and read the
-# newest release from the GitHub API instead.
+# macOS builds run at the same time but do not hold up the release: GitHub
+# cancels them when no macOS runner is free. Their files are added to the
+# published release; after a failure, "Re-run failed jobs" adds the missing ones.
+# latest-mac.yml is not uploaded: unsigned macOS builds only notify about
+# updates, once the GitHub API lists the disk image for their architecture.
 name: Release
 # Run title in the Actions list (default: the commit message).
 run-name: Release ${{ github.ref_name }}
@@ -52,10 +54,6 @@ jobs:
         include:
           - os: windows-latest
             args: --win --x64
-          - os: macos-latest
-            args: --mac --arm64
-          - os: macos-latest
-            args: --mac --x64
           - os: ubuntu-latest
             args: --linux --x64
     runs-on: ${{ matrix.os }}
@@ -88,5 +86,65 @@ jobs:
     steps:
       - name: Publish the draft release
         run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  build-mac:
+    needs: check-version
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, x64]
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm package:desktop -- --mac --${{ matrix.arch }}
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mac-${{ matrix.arch }}
+          path: |
+            apps/desktop/release/*-${{ matrix.arch }}.dmg
+            apps/desktop/release/*-${{ matrix.arch }}.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          overwrite: true
+
+  # Runs even when one of the macOS builds failed, to add the other one.
+  publish-mac:
+    needs: [publish, build-mac]
+    if: always() && needs.publish.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: mac-*
+          path: mac
+          merge-multiple: true
+      - name: Add the macOS files to the release
+        run: |
+          shopt -s nullglob
+          files=(mac/*.zip mac/*.dmg)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "::warning::No macOS build succeeded; re-run the failed jobs to add its files."
+            exit 0
+          fi
+          gh release upload "$GITHUB_REF_NAME" "${files[@]}" --repo "$GITHUB_REPOSITORY" --clobber
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
