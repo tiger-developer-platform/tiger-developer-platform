@@ -11,6 +11,10 @@
 // counts the shared pages several times. privateWorkingSetBytes is -1 when it
 // cannot be read (Windows 10 before 1809, or access denied).
 //
+// Windows reuses process ids and does not update the parent id of a process
+// whose parent has exited. A process older than its supposed parent is
+// therefore not its child, and is left out with its descendants.
+//
 // Built with the C# compiler of the .NET Framework that ships with Windows
 // (apps/desktop/scripts/build-memory-probe.mjs); C# 5 syntax only.
 using System;
@@ -76,6 +80,9 @@ static class MemoryProbe
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern bool K32GetProcessMemoryInfo(IntPtr process, ref PROCESS_MEMORY_COUNTERS_EX2 counters, uint size);
 
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool GetProcessTimes(IntPtr process, out long creation, out long exit, out long kernel, out long user);
+
     struct Entry
     {
         public uint Pid;
@@ -138,12 +145,33 @@ static class MemoryProbe
             List<Entry> list;
             if (children.TryGetValue(item.Pid, out list))
             {
-                foreach (Entry child in list) queue.Enqueue(child);
+                long started = StartTime(item.Pid);
+                foreach (Entry child in list)
+                {
+                    // Unknown (0) when it has exited or cannot be opened: not counted.
+                    if (StartTime(child.Pid) >= Math.Max(started, 1)) queue.Enqueue(child);
+                }
             }
         }
 
         Console.Out.Write(output.ToString());
         return 0;
+    }
+
+    // When the process started (FILETIME), or 0 when that is unknown.
+    static long StartTime(uint pid)
+    {
+        IntPtr handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+        if (handle == IntPtr.Zero) return 0;
+        try
+        {
+            long creation, exit, kernel, user;
+            return GetProcessTimes(handle, out creation, out exit, out kernel, out user) ? creation : 0;
+        }
+        finally
+        {
+            CloseHandle(handle);
+        }
     }
 
     static void Write(StringBuilder output, Entry item)
