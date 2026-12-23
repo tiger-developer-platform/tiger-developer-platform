@@ -19,12 +19,33 @@ export interface AiQuestion {
   schema: object;
 }
 
+export interface AiChatTurn {
+  role: 'user' | 'assistant';
+  text: string;
+}
+
+export interface AiChatQuestion {
+  system: string;
+  /** The conversation, ending with the question. Turns alternate. */
+  turns: AiChatTurn[];
+}
+
+export interface AiChatAnswer {
+  /** "cut": the length limit was reached. After "declined" the text received so far must not be used. */
+  end: 'done' | 'cut' | 'declined';
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+}
+
 /** One provider API. All errors are HTTP exceptions with a message the user can act on. */
 export interface AiClient {
   /** Checks the key and the model with calls that cost nothing. */
   test(): Promise<void>;
   models(): Promise<AiModel[]>;
   ask(question: AiQuestion, signal: AbortSignal): Promise<AiAnswer>;
+  /** Answers in a conversation; `onText` gets the text as it is written. */
+  chat(question: AiChatQuestion, signal: AbortSignal, onText: (text: string) => void): Promise<AiChatAnswer>;
 }
 
 export interface AiClientOptions extends AiConnection {

@@ -89,6 +89,8 @@ export class SecretHider {
 /** Placeholders as dots, for showing on screen. */
 export const maskPlaceholders = (value: string) => value.replace(PLACEHOLDER, MASK);
 
+export const hasPlaceholder = (value: string) => value.search(PLACEHOLDER) !== -1;
+
 export interface ReportInput {
   request: HttpRequestDraft;
   /** Auth of the folder or collection, when the request inherits it. */

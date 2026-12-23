@@ -1,6 +1,6 @@
 # Architecture
 
-Tiger Developer Platform is built as a **core** (the shell every tool shares) plus **modules** (one per tool). There are four modules: `database`, `http` (an API client), `load` (load tests of HTTP scenarios) and `notes`. New tools are added as new modules next to them, without changing the core.
+Tiger Developer Platform is built as a **core** (the shell every tool shares) plus **modules** (one per tool). There are five modules: `database`, `http` (an API client), `load` (load tests of HTTP scenarios), `notes` and `chat` (AI chat). New tools are added as new modules next to them, without changing the core.
 
 ## The rule
 
@@ -35,6 +35,7 @@ modules/
   load/
     load-feature.module.ts   Load tests (/load/plans, /load/runs)
   ai/                 AI assistance: settings, API keys and calls to the providers
+    chat/                    AI chats and their streamed answers (/ai/chats)
   notes/
     notes-feature.module.ts  Notebooks, sections, pages, versions, images and trash (/notes)
   http/
@@ -100,6 +101,12 @@ modules/
     tabs.ts           The "notes:page" tab kind (only the page's id and title are stored)
     lib/              Autosave, open pages and drafts, drag and drop rules, editor extensions, export
     components/       Page editor (loaded on first use) and toolbar, tree, tasks, trash, versions
+  chat/
+    index.ts          chatModule
+    useChatWorkbench.tsx  The list of chats, and attachments that arrive from other modules
+    tabs.ts           The "chat:chat" tab kind (the chat's id, the draft and the chosen model)
+    lib/              Open chats and their answers (outside React), models, code block actions
+    components/       Chat view and Markdown (loaded on first use), composer, model picker, list
 ```
 
 The web `load` module reads the HTTP client's data through the service API, not by importing the `http` module. When it creates HTTP collections and scenarios (JMeter import), it tells the `http` module to reload them through `core/lib/dataChanges.ts`.
@@ -170,7 +177,15 @@ Notebooks hold sections, sections hold pages, and a page can have subpages (`not
 - **Settings**: `ai_settings` holds the switches and the provider in use, `ai_providers` the model and address of each (migrations 20 and 21). Keys are in the OS credential store (`ai-<provider>-key`). A key saved for a server address is not used for another one. Credentials in the environment are not used.
 - **Changes** (web, `modules/http/lib/ai-changes.ts`): the answer is a list of typed changes, not a new request. Each is checked against the request, and placeholders are filled in again when it is applied. The response is untrusted text that reaches the model, so nothing is applied without the user: a change that sends the request to another host is flagged and not selected, changes to checks are kept apart and not selected, and TLS settings cannot be changed at all.
 
-The settings page is in `core/ai`, since other modules can use the same settings.
+The settings page is in `core/ai`, since the `http` and `chat` modules share the settings.
+
+### AI chat
+
+- **Storage**: `ai_chats` and `ai_chat_messages` (migration 22). The first message creates the chat under the id the web app chose. Attachments are stored with their message as the text that was sent.
+- **Asking**: `POST /ai/chats/:id/messages` saves the question, sends the whole conversation (`AiClient.chat`) and streams NDJSON events: `start`, `text`…, `end` with the saved answer. An answer that was stopped, cut or failed is saved with its status. It stops on `POST /ai/chats/:id/stop`, when the caller goes away, and when the chat is deleted. `replaceFrom` asks an earlier question again and removes what followed. The provider and model come with each question; its key is read from the credential store as for the settings.
+- **Copilot** sessions are deleted after each answer, so the earlier conversation goes along in the prompt.
+- **Web**: `lib/openChats.ts` keeps messages and running answers outside React, so an answer goes on when its tab is hidden or closed. Answers are untrusted text: `Markdown.tsx` turns Marked's tokens into React elements, shows HTML as text, and never loads images (they become links).
+- **Other modules**: `core/ai/chatLink.ts` connects them without imports. A module registers what can be attached (`sources`) and what it can open (`openSql`, `openCurl`); `attachToChat` adds an attachment to the chat on screen or a new one. The `database` module attaches structure only (`lib/chatAttachments.ts`), the `http` module the same report as "Fix with AI", with secrets hidden.
 
 ## Adding a module
 

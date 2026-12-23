@@ -1,8 +1,8 @@
 import { BadRequestException, HttpException } from '@nestjs/common';
 import type { AiModel } from '@tiger-developer-platform/contracts';
-import { fetch as undiciFetch } from 'undici';
+import { fetch as undiciFetch, type Response } from 'undici';
 
-import { type AiAnswer, type AiClient, type AiClientOptions, type AiQuestion, failures } from './ai-client';
+import { type AiAnswer, type AiChatAnswer, type AiChatQuestion, type AiClient, type AiClientOptions, type AiQuestion, failures } from './ai-client';
 
 /** Below undici's own limit of 300 s for the first byte; local models can take minutes. */
 const TIMEOUT_MS = 290_000;
@@ -111,6 +111,68 @@ export class OpenAiClient implements AiClient {
     };
   }
 
+  async chat({ system, turns }: AiChatQuestion, signal: AbortSignal, onText: (text: string) => void): Promise<AiChatAnswer> {
+    const { model } = this.options;
+    const body = {
+      model,
+      messages: [{ role: 'system', content: system }, ...turns.map(({ role, text: content }) => ({ role, content }))],
+      stream: true,
+    };
+    const answer: AiChatAnswer = { end: 'done', model, inputTokens: 0, outputTokens: 0 };
+    // Long answers are fine as long as something keeps coming.
+    const silence = new AbortController();
+    const timer = setTimeout(() => silence.abort(new DOMException('', 'TimeoutError')), TIMEOUT_MS);
+    const limit = AbortSignal.any([signal, silence.signal]);
+
+    let finished = false;
+    const read = (data: Json) => {
+      timer.refresh();
+      const choice = record((data.choices as unknown[] | undefined)?.[0]);
+      const problem = errorText(data);
+      if (problem && !data.choices) throw new ApiError(Number(record(data.error).code) || 502, this.safe(problem));
+      // A complete answer has a message, a streamed one deltas.
+      const message = record(choice.delta ?? choice.message);
+      const part = contentText(message.content);
+      if (part) onText(part);
+      const reason = text(choice.finish_reason);
+      if (reason) finished = true;
+      if (reason === 'content_filter' || text(message.refusal)) answer.end = 'declined';
+      else if (reason === 'length') answer.end = 'cut';
+      answer.model = text(data.model) || answer.model;
+      const usage = record(data.usage);
+      answer.inputTokens = count(usage.prompt_tokens) || answer.inputTokens;
+      answer.outputTokens = count(usage.completion_tokens) || answer.outputTokens;
+    };
+    try {
+      const open = async (options: Json) => {
+        const response = await this.send('/chat/completions', { ...body, ...options }, limit);
+        if (!response.ok) await this.parse(response);
+        return response;
+      };
+      const response = await open({ stream_options: { include_usage: true } }).catch((error: unknown) => {
+        // Only for the token count, and not known everywhere.
+        if (error instanceof ApiError && [400, 422].includes(error.status) && /stream_options|include_usage|extra/i.test(error.message)) return open({});
+        throw error;
+      });
+      if (!response.headers.get('content-type')?.includes('text/event-stream')) read(record(await this.parse(response)));
+      else {
+        for await (const data of serverEvents(response)) {
+          if (data === '[DONE]') {
+            finished = true;
+            break;
+          }
+          read(record(JSON.parse(data)));
+        }
+      }
+      if (!finished) throw failures.unfinished(this.name);
+      return answer;
+    } catch (error) {
+      return this.fail(error, signal);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   private format(format: (typeof FORMATS)[number], schema: object): Json {
     if (format === 'none') return {};
     return {
@@ -121,8 +183,12 @@ export class OpenAiClient implements AiClient {
   }
 
   private async call(path: string, body: object | null, signal: AbortSignal): Promise<unknown> {
+    return this.parse(await this.send(path, body, signal));
+  }
+
+  private send(path: string, body: object | null, signal: AbortSignal): Promise<Response> {
     const { baseUrl, key, dispatcher } = this.options;
-    const response = await undiciFetch(`${baseUrl}${path}`, {
+    return undiciFetch(`${baseUrl}${path}`, {
       method: body ? 'POST' : 'GET',
       headers: { accept: 'application/json', ...(body ? { 'content-type': 'application/json' } : {}), ...(key ? { authorization: `Bearer ${key}` } : {}) },
       body: body ? JSON.stringify(body) : undefined,
@@ -131,6 +197,16 @@ export class OpenAiClient implements AiClient {
       signal,
       ...(dispatcher ? { dispatcher } : {}),
     });
+  }
+
+  /** An error text without the key, which some servers repeat. */
+  private safe(message: string): string {
+    const { key } = this.options;
+    return (key ? message.replaceAll(key, '•••') : message).slice(0, 300);
+  }
+
+  /** The JSON of an answer; throws an ApiError for error answers. */
+  private async parse(response: Response): Promise<unknown> {
     const raw = await response.text();
     let data: unknown = null;
     try {
@@ -142,7 +218,7 @@ export class OpenAiClient implements AiClient {
     const error = errorText(data);
     if (!response.ok || (error && !record(data).choices)) {
       const status = response.ok ? Number(record(record(data).error).code) || 502 : response.status;
-      throw new ApiError(status, (key ? error.replaceAll(key, '•••') : error).slice(0, 300));
+      throw new ApiError(status, this.safe(error));
     }
     if (data === null) throw new ApiError(response.status, 'the answer is not JSON. Check the address.');
     return data;
@@ -165,6 +241,21 @@ export class OpenAiClient implements AiClient {
     const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error;
     throw failures.unreachable(this.name, cause instanceof Error ? cause.message || text((cause as NodeJS.ErrnoException).code) : String(cause));
   }
+}
+
+/** The data of each server-sent event. */
+async function* serverEvents(response: Response): AsyncGenerator<string> {
+  if (!response.body) return;
+  const decoder = new TextDecoder();
+  let buffer = '';
+  const dataOf = (line: string) => (line.startsWith('data:') ? line.slice(5).trim() : '');
+  for await (const chunk of response.body) {
+    buffer += decoder.decode(chunk as Uint8Array, { stream: true });
+    const lines = buffer.split(/\r\n|\n|\r(?!$)/);
+    buffer = lines.pop() ?? '';
+    for (const line of lines) if (dataOf(line)) yield dataOf(line);
+  }
+  if (dataOf(buffer)) yield dataOf(buffer);
 }
 
 const refusesFormat = ({ status, message }: ApiError) =>

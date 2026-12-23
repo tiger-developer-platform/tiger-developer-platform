@@ -6,11 +6,12 @@ import * as path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import { HttpProxyService } from '../../http/proxy/http-proxy.service';
-import { type AiAnswer, type AiClient, type AiQuestion, failures } from '../ai-client';
+import { type AiAnswer, type AiChatAnswer, type AiChatQuestion, type AiClient, type AiQuestion, failures } from '../ai-client';
 import { CopilotRuntimeService } from './copilot-runtime.service';
 
 const NAME = 'GitHub Copilot';
 const ANSWER_TIMEOUT_MS = 180_000;
+const CHAT_TIMEOUT_MS = 15 * 60_000;
 /** The runtime is a process of its own; it is stopped when it has not been used for a while. */
 const IDLE_MS = 5 * 60_000;
 
@@ -150,6 +151,7 @@ export class CopilotService implements OnModuleDestroy {
         if (!(await this.models()).some((item) => item.id === model)) throw failures.model(NAME);
       },
       ask: (question, signal) => this.ask(model, question, signal),
+      chat: (question, signal, onText) => this.chat(model, question, signal, onText),
     };
   }
 
@@ -163,21 +165,49 @@ export class CopilotService implements OnModuleDestroy {
     }
   }
 
-  private async ask(model: string, question: AiQuestion, signal: AbortSignal): Promise<AiAnswer> {
+  private ask(model: string, question: AiQuestion, signal: AbortSignal): Promise<AiAnswer> {
+    const system = `${question.system}\n\nAnswer with one JSON object and nothing else. It must match this JSON schema:\n${JSON.stringify(question.schema)}`;
+    return this.inSession({ model, system, streaming: false }, signal, (session) => this.answer(session, model, question, signal));
+  }
+
+  private chat(model: string, { system, turns }: AiChatQuestion, signal: AbortSignal, onText: (text: string) => void): Promise<AiChatAnswer> {
+    // Sessions are deleted after each answer, so the conversation goes along as text.
+    const question = turns.at(-1)?.text ?? '';
+    const earlier = turns.slice(0, -1).map(({ role, text }) => `<${role}>\n${text}\n</${role}>`);
+    const prompt = earlier.length ? `<conversation_so_far>\n${earlier.join('\n')}\n</conversation_so_far>\n\n${question}` : question;
+    return this.inSession({ model, system, streaming: true }, signal, async (session) => {
+      const usage = this.countUsage(session, model);
+      let streamed = false;
+      session.on('assistant.message_delta', ({ data }) => {
+        if (!data.deltaContent) return;
+        streamed = true;
+        onText(data.deltaContent);
+      });
+      const message = await session.sendAndWait({ prompt }, CHAT_TIMEOUT_MS);
+      if (!streamed && message?.data.content) onText(message.data.content);
+      return { end: 'done', ...usage };
+    });
+  }
+
+  /** Runs `action` in a new session, which ends with the signal and is deleted afterwards. */
+  private async inSession<T>(
+    { model, system, streaming }: { model: string; system: string; streaming: boolean },
+    signal: AbortSignal,
+    action: (session: CopilotSession) => Promise<T>,
+  ): Promise<T> {
     try {
       return await this.use(async (client) => {
-        const session = await client.createSession({
-          ...ISOLATED,
-          model,
-          systemMessage: {
-            mode: 'replace',
-            content: `${question.system}\n\nAnswer with one JSON object and nothing else. It must match this JSON schema:\n${JSON.stringify(question.schema)}`,
-          },
-        });
+        const session = await client.createSession({ ...ISOLATED, model, events: { streaming }, systemMessage: { mode: 'replace', content: system } });
+        const onAbort = () => void session.abort().catch(() => undefined);
+        signal.addEventListener('abort', onAbort);
         try {
           await session.rpc.options.update({ plugins: { installed: [] } });
-          return await this.answer(session, model, question, signal);
+          signal.throwIfAborted();
+          const result = await action(session);
+          signal.throwIfAborted();
+          return result;
         } finally {
+          signal.removeEventListener('abort', onAbort);
           // The runtime keeps conversations on disk otherwise.
           await client.deleteSession(session.sessionId).catch((error: unknown) => this.logger.warn(`A Copilot session was not deleted: ${String(error)}`));
         }
@@ -188,28 +218,26 @@ export class CopilotService implements OnModuleDestroy {
     }
   }
 
-  private async answer(session: CopilotSession, model: string, question: AiQuestion, signal: AbortSignal): Promise<AiAnswer> {
-    const answer: AiAnswer = { text: '', model, inputTokens: 0, outputTokens: 0 };
+  /** The session's model and tokens, kept up to date. */
+  private countUsage(session: CopilotSession, model: string) {
+    const usage = { model, inputTokens: 0, outputTokens: 0 };
     session.on('assistant.usage', ({ data }) => {
-      answer.model = data.model || answer.model;
-      answer.inputTokens += data.inputTokens ?? 0;
-      answer.outputTokens += data.outputTokens ?? 0;
+      usage.model = data.model || usage.model;
+      usage.inputTokens += data.inputTokens ?? 0;
+      usage.outputTokens += data.outputTokens ?? 0;
     });
-    const onAbort = () => void session.abort().catch(() => undefined);
-    signal.addEventListener('abort', onAbort);
-    try {
-      signal.throwIfAborted();
-      const send = (options: { responseSchema?: Record<string, unknown> }) => session.sendAndWait({ prompt: question.user, ...options }, ANSWER_TIMEOUT_MS);
-      const message = await send({ responseSchema: question.schema as Record<string, unknown> }).catch((error: unknown) => {
-        // Not every model supports a schema; the system message has it too.
-        if (signal.aborted || !/schema|response_?format|structured output/i.test(String(error))) throw error;
-        return send({});
-      });
-      answer.text = message?.data.content ?? '';
-      return answer;
-    } finally {
-      signal.removeEventListener('abort', onAbort);
-    }
+    return usage;
+  }
+
+  private async answer(session: CopilotSession, model: string, question: AiQuestion, signal: AbortSignal): Promise<AiAnswer> {
+    const usage = this.countUsage(session, model);
+    const send = (options: { responseSchema?: Record<string, unknown> }) => session.sendAndWait({ prompt: question.user, ...options }, ANSWER_TIMEOUT_MS);
+    const message = await send({ responseSchema: question.schema as Record<string, unknown> }).catch((error: unknown) => {
+      // Not every model supports a schema; the system message has it too.
+      if (signal.aborted || !/schema|response_?format|structured output/i.test(String(error))) throw error;
+      return send({});
+    });
+    return { text: message?.data.content ?? '', ...usage };
   }
 
   /** Runs `action` with the runtime, which is started when needed. */

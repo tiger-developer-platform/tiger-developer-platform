@@ -12,6 +12,7 @@ import {
   RefreshCw,
   Save,
   ScrollText,
+  Sparkles,
   Square,
   Table2,
   Terminal,
@@ -24,6 +25,8 @@ import type {
   TableFilter,
 } from '@tiger-developer-platform/contracts';
 
+import { attachToChat } from '../../../core/ai/chatLink';
+import { queryAttachment } from '../lib/chatAttachments';
 import { isDirty, type QueryTab } from '../tabs';
 import { databases, isMongo } from '../lib/databases';
 import { connectionSafety } from '../../../core/lib/environments';
@@ -408,6 +411,16 @@ export default function QueryTabView({
               <GitBranch size={13} />
             )}
             Explain
+          </button>
+
+          <button
+            type="button"
+            onClick={() => attachToChat(queryAttachment(tab, connection ?? null))}
+            disabled={!tab.sql.trim()}
+            className="p-2 rounded hover:bg-(--c-292e39) text-gray-400 disabled:opacity-50"
+            title="Add the query to the AI chat"
+          >
+            <Sparkles size={15} />
           </button>
 
           <button

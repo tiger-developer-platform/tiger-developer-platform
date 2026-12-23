@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { HttpCollectionNode } from '@tiger-developer-platform/contracts';
+import type { AiChatAttachment, HttpCollectionNode } from '@tiger-developer-platform/contracts';
 import { inheritedAuthOf, preRequestScripts } from '@tiger-developer-platform/http-engine/collection-tree';
 
 import { errorMessage } from '../../core/api/client';
@@ -8,7 +8,8 @@ import { useDataChanged } from '../../core/lib/dataChanges';
 import type { ModuleWorkbench, ShellApi, TabPresentation } from '../../core/workbench/types';
 import { aiApi } from '../../core/ai/api';
 import { httpApi } from './api';
-import { buildReport } from './lib/ai-report';
+import { attachToChat, useChatLink } from '../../core/ai/chatLink';
+import { buildReport, hasPlaceholder } from './lib/ai-report';
 import CollectionsPanel, { type CollectionsActions, type CollectionsControls } from './components/CollectionsPanel';
 import CertificatesDialog from './components/CertificatesDialog';
 import EnvironmentsDialog from './components/EnvironmentsDialog';
@@ -16,6 +17,7 @@ import ExportDialog from './components/ExportDialog';
 import HttpRequestView from './components/HttpRequestView';
 import HttpSidebar from './components/HttpSidebar';
 import ImportDialog, { type ParsedImport } from './components/ImportDialog';
+import { parseCurl } from './lib/curl';
 import { METHOD_COLORS, methodShort } from '../../core/lib/methodStyle';
 import RunnerDialog from './components/RunnerDialog';
 import SaveRequestDialog, { type SaveTarget } from './components/SaveRequestDialog';
@@ -421,6 +423,18 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
     }
   };
 
+  const reportOf = (tab: HttpTab, sendBodies: boolean) =>
+    buildReport({
+      request: tab.request,
+      inheritedAuth: inheritedFor(tab)?.auth ?? null,
+      variables: variableSources(collectionOf(tab)?.variables, environments.active?.variables),
+      response: tab.response,
+      error: tab.error,
+      testResults: tab.testResults,
+      scriptLogs: tab.scriptLogs,
+      sendBodies,
+    });
+
   /** Prepares the report of the tab's last result; sends it at once unless the user wants to see it first. */
   const startAiFix = async (id: string) => {
     const base = { id: newId(), report: null, target: null, snapshot: '', result: null, error: null };
@@ -433,16 +447,7 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
         update(id, { aiFix: { ...base, status: 'setup' } });
         return;
       }
-      const report = buildReport({
-        request: tab.request,
-        inheritedAuth: inheritedFor(tab)?.auth ?? null,
-        variables: variableSources(collectionOf(tab)?.variables, environments.active?.variables),
-        response: tab.response,
-        error: tab.error,
-        testResults: tab.testResults,
-        scriptLogs: tab.scriptLogs,
-        sendBodies: settings.sendBodies,
-      });
+      const report = reportOf(tab, settings.sendBodies);
       const state: AiFixState = { ...base, status: 'preview', report, target, snapshot: requestSnapshot(tab.request) };
       update(id, { aiFix: state });
       if (!settings.confirmSend) await analyze(id, state);
@@ -450,6 +455,24 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
       update(id, { aiFix: { ...base, status: 'failed', error: errorMessage(error, 'The AI settings could not be read.') } });
     }
   };
+
+  /** The request with its last result for the AI chat; secrets are hidden. */
+  const chatAttachment = async (id: string): Promise<AiChatAttachment> => {
+    const { sendBodies } = await aiApi.settings();
+    const tab = tabById(id);
+    if (!tab) throw new Error('The request was closed.');
+    const { text, hider } = reportOf(tab, sendBodies);
+    return { kind: 'request', title: hider.text(presentHttpTab(tab).label), text };
+  };
+  useChatLink({
+    sources: () => httpTabs.filter((tab) => tab.request.url.trim()).map((tab) => ({ group: 'HTTP Request', label: presentHttpTab(tab).label, load: () => chatAttachment(tab.id) })),
+    openCurl: (command) => {
+      const { request, warnings } = parseCurl(command);
+      openTab(request);
+      const notes = [...(hasPlaceholder(command) ? ['Values such as [[secret:1]] stand for secrets that were not sent to the model. Fill them in before you send the request.'] : []), ...warnings];
+      if (notes.length) void alertDialog(notes.join('\n\n'));
+    },
+  });
 
   const applyAiFix = (id: string, request: HttpRequestDraft, sendAfter: boolean) => {
     const tab = tabById(id);
@@ -754,6 +777,11 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
       {
         label: 'Copy as cURL',
         onSelect: () => void navigator.clipboard.writeText(toCurl(standalone(tab), variablesFor(tab))),
+      },
+      {
+        label: 'Add to AI Chat',
+        disabled: !tab.request.url.trim(),
+        onSelect: () => void chatAttachment(tab.id).then(attachToChat, (error: unknown) => alertDialog(errorMessage(error, 'The request could not be attached.'))),
       },
       { separator: true },
     ],

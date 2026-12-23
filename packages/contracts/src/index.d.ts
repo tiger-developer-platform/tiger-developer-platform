@@ -1771,6 +1771,64 @@ export interface CopilotSignInPayload {
   host?: string;
 }
 
+/** Something of the app a chat message is about; its text is sent to the provider. */
+export interface AiChatAttachment {
+  kind: 'query' | 'schema' | 'request';
+  title: string;
+  text: string;
+  /** Where the SQL of an answer is opened. Not sent. */
+  connectionId?: string;
+  schema?: string;
+  databaseType?: DatabaseType;
+}
+
+export interface AiChat {
+  id: string;
+  title: string;
+  /** Provider and model of the last question. */
+  provider: AiProviderId;
+  model: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AiChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  /** Markdown in answers. */
+  text: string;
+  attachments: AiChatAttachment[];
+  /** Answers: who answered. */
+  provider: AiProviderId | null;
+  model: string | null;
+  inputTokens: number;
+  outputTokens: number;
+  /** Answers: "stopped" by the user, "cut" at the model's length limit, or "failed" (see `error`). */
+  status: 'done' | 'stopped' | 'cut' | 'failed';
+  error: string | null;
+  createdAt: string;
+}
+
+export interface AiChatDetail extends AiChat {
+  messages: AiChatMessage[];
+}
+
+/** POST /ai/chats/:id/messages: asks in the chat, which is created by its first message. */
+export interface SendAiChatPayload {
+  text: string;
+  attachments: AiChatAttachment[];
+  provider: AiProviderId;
+  model: string;
+  /** Asks again: this question and everything after it are replaced. */
+  replaceFrom?: string;
+}
+
+/** NDJSON events of an answer. Problems before the first one are normal error responses. */
+export type AiChatEvent =
+  | { type: 'start'; chat: AiChat; question: AiChatMessage }
+  | { type: 'text'; text: string }
+  | { type: 'end'; chat: AiChat; answer: AiChatMessage };
+
 export type AiRequestChangeKind =
   | 'method'
   | 'url'

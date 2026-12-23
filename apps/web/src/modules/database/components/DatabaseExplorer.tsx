@@ -94,6 +94,8 @@ export interface DatabaseExplorerProps {
   onOpenErDiagram: (connectionId: string, schema: string) => void;
   /** Opens a comparison tab with the schema as the source. */
   onCompareSchema?: (connectionId: string, schema: string) => void;
+  /** Adds the structure of the table, or of the whole schema, to the AI chat. */
+  onAskAi?: (connection: ConnectionProfile, schema: string, table?: DatabaseTable) => void;
   /** Opens the Activity Monitor tab. */
   onOpenActivity?: (connectionId: string) => void;
   /** Opens a query tab with the given command, on the schema (MongoDB: Open in Editor). */
@@ -195,6 +197,7 @@ export default function DatabaseExplorer({
   onOpenTable,
   onOpenErDiagram,
   onCompareSchema,
+  onAskAi,
   onOpenActivity,
   onOpenQuery,
   onCreateTable,
@@ -425,6 +428,7 @@ export default function DatabaseExplorer({
           ] satisfies MenuEntry[])
         : []),
       { separator: true },
+      ...(onAskAi ? [{ label: 'Add Structure to AI Chat', onSelect: () => onAskAi(connection, schema, table) }] : []),
       { label: 'Copy DDL', onSelect: () => void copyDdl() },
       {
         label: 'Copy Name',
@@ -477,6 +481,7 @@ export default function DatabaseExplorer({
           ] satisfies MenuEntry[])
         : []),
       { separator: true },
+      ...(onAskAi ? [{ label: 'Add Structure to AI Chat', onSelect: () => onAskAi(connection, schema) }] : []),
       { label: 'Copy Name', onSelect: () => void navigator.clipboard?.writeText(schema) },
     ];
   };

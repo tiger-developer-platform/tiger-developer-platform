@@ -23,6 +23,7 @@ function fakeSdk() {
     options: null as Record<string, any> | null,
     session: null as Record<string, any> | null,
     signedIn: true,
+    onText: (_text: string): void => undefined,
     steps: [] as Array<Record<string, unknown>>,
     send: (_options: Record<string, unknown>): Promise<unknown> => Promise.resolve({ data: { content: '{"ok":true}' } }),
   };
@@ -47,7 +48,10 @@ function fakeSdk() {
       return {
         sessionId: 's1',
         rpc: { options: { update: async (patch: unknown) => void calls.push(`update ${JSON.stringify(patch)}`) } },
-        on: (_name: string, listener: (event: unknown) => void) => listener({ data: { model: 'a-1', inputTokens: 7, outputTokens: 3 } }),
+        on: (name: string, listener: (event: unknown) => void) => {
+          if (name === 'assistant.usage') listener({ data: { model: 'a-1', inputTokens: 7, outputTokens: 3 } });
+          else state.onText = (text) => listener({ data: { deltaContent: text } });
+        },
         abort: async () => void calls.push('abort'),
         sendAndWait: (options: Record<string, unknown>) => state.send(options),
       };
@@ -273,6 +277,32 @@ describe('GitHub Copilot', () => {
       setTimeout(() => cancel.abort(), 20);
       await expect(answer).rejects.toThrow(/cancel/i);
       expect(fake.calls).toContain('abort');
+    });
+
+    it('streams in a chat, with the conversation in the prompt', async () => {
+      let prompt = '';
+      fake.send = (options) => {
+        prompt = String(options.prompt);
+        fake.onText('Hel');
+        fake.onText('lo');
+        return Promise.resolve({ data: { content: 'Hello' } });
+      };
+      const parts: string[] = [];
+      const turns = [
+        { role: 'user' as const, text: 'one' },
+        { role: 'assistant' as const, text: 'two' },
+        { role: 'user' as const, text: 'three' },
+      ];
+      expect(await copilot.client('a').chat({ system: 'SYSTEM', turns }, new AbortController().signal, (text) => parts.push(text))).toEqual({
+        end: 'done',
+        model: 'a-1',
+        inputTokens: 7,
+        outputTokens: 3,
+      });
+      expect(parts).toEqual(['Hel', 'lo']);
+      expect(prompt).toBe('<conversation_so_far>\n<user>\none\n</user>\n<assistant>\ntwo\n</assistant>\n</conversation_so_far>\n\nthree');
+      expect(fake.session).toMatchObject({ events: { streaming: true }, systemMessage: { content: 'SYSTEM' }, tools: { availableTools: [] } });
+      expect(fake.calls).toContain('delete s1');
     });
 
     it("uses the HTTP client's proxy", async () => {

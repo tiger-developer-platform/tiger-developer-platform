@@ -1,6 +1,8 @@
 import type { ModuleWorkbench, ShellApi } from './core/workbench/types';
 import Workbench from './core/workbench/Workbench';
 import { MODULES } from './modules';
+import { chatModule } from './modules/chat';
+import type { ChatTab } from './modules/chat/tabs';
 import { databaseModule } from './modules/database';
 import type { WorkspaceTab } from './modules/database/tabs';
 import { httpModule } from './modules/http';
@@ -20,7 +22,8 @@ function useModules(shell: ShellApi): ModuleWorkbench[] {
   const http = httpModule.useWorkbench(shell as unknown as ShellApi<HttpModuleTab>);
   const load = loadModule.useWorkbench(shell as unknown as ShellApi<LoadPlanTab>);
   const notes = notesModule.useWorkbench(shell as unknown as ShellApi<NotePageTab>);
-  return [database, http, load, notes] as unknown as ModuleWorkbench[];
+  const chat = chatModule.useWorkbench(shell as unknown as ShellApi<ChatTab>);
+  return [database, http, load, notes, chat] as unknown as ModuleWorkbench[];
 }
 
 function App() {

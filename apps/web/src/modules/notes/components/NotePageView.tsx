@@ -16,6 +16,7 @@ import { announce, creationOf, registerPage, takeDraft } from '../lib/openPages'
 import { exportNotes } from '../lib/notesFile';
 import { PageSaver, type SaveStatus } from '../lib/pageSaver';
 import { pageLocation, pageTitle } from '../lib/tree';
+import '../../../core/highlight.css';
 import '../notes.css';
 import NoteToolbar from './NoteToolbar';
 import VersionsDialog from './VersionsDialog';

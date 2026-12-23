@@ -1,0 +1,8 @@
+/* Colors of highlighted code (lowlight) in notes and chat answers. */
+:is(.hljs-comment, .hljs-quote, .hljs-meta) { color: var(--tree-muted); }
+:is(.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-type) { color: var(--tree-bool); }
+:is(.hljs-string, .hljs-regexp, .hljs-addition) { color: var(--tree-string); }
+:is(.hljs-number, .hljs-symbol, .hljs-bullet) { color: var(--tree-number); }
+:is(.hljs-title, .hljs-section, .hljs-name, .hljs-attr, .hljs-attribute, .hljs-property) { color: var(--tree-key); }
+:is(.hljs-built_in, .hljs-variable, .hljs-template-variable, .hljs-params) { color: var(--tree-special); }
+.hljs-deletion { color: var(--color-red-400); }

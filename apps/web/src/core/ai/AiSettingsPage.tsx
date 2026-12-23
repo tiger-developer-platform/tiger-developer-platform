@@ -7,6 +7,7 @@ import { inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from
 import { hintClass, Toggle } from '../components/settingsControls';
 import { useUnsavedQuestion } from '../components/settingsEmbedding';
 import { Sparkles } from '../icons';
+import { notifyDataChanged } from '../lib/dataChanges';
 import { aiApi } from './api';
 import CopilotSetup from './CopilotSetup';
 import ModelField from './ModelField';
@@ -104,6 +105,7 @@ export default function AiSettingsPage() {
         setDraft(toDraft(next));
         setDirty(false);
         setMessage({ error: false, text: 'Saved.' });
+        notifyDataChanged('ai:settings');
       }
     } catch (reason) {
       const failures = { test: 'The connection could not be checked.', models: 'The models could not be read.', save: 'The AI settings could not be saved.' };
@@ -124,7 +126,7 @@ export default function AiSettingsPage() {
   return (
     <DialogFrame
       title="AI assistance"
-      subtitle="Fix with AI explains failed HTTP requests and proposes changes"
+      subtitle="For AI Chat, and Fix with AI, which explains failed HTTP requests and proposes changes"
       icon={<Sparkles size={18} />}
       onClose={() => undefined}
       footer={
@@ -239,7 +241,7 @@ export default function AiSettingsPage() {
               onChange={(model) => update({ model })}
             />
             <Toggle
-              label="Show what will be sent first"
+              label="Show what will be sent before Fix with AI"
               hint="Each analysis starts with the exact text and waits for you to send it."
               checked={draft.confirmSend}
               onChange={(confirmSend) => update({ confirmSend })}
@@ -251,8 +253,8 @@ export default function AiSettingsPage() {
               onChange={(sendBodies) => update({ sendBodies })}
             />
             <p className="text-xs leading-relaxed text-(--c-626b7a)">
-              Tokens, passwords, API keys, cookies and secret variables are replaced with placeholders before anything is sent. A secret in a field with an ordinary name
-              is not recognized. How long a provider keeps the text, and whether it trains on it, depends on its terms; free plans often allow training. Calls use the HTTP
+              Tokens, passwords, API keys, cookies and secret variables of HTTP requests are replaced with placeholders before they are sent. A secret in a field with an
+              ordinary name is not recognized, and what you type or attach in a chat (SQL, table structures) is sent as it is. How long a provider keeps the text, and whether it trains on it, depends on its terms; free plans often allow training. Calls use the HTTP
               client's proxy and trusted CAs.
             </p>
           </div>

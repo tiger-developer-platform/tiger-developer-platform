@@ -20,7 +20,9 @@ import type {
   ShellApi,
 } from '../../core/workbench/types';
 import type { TabStore } from '../../core/workbench/useTabStore';
+import { attachToChat, useChatLink, type ChatSource } from '../../core/ai/chatLink';
 import { connectionsApi } from './api/connections';
+import { queryAttachment, schemaToChat, tableToChat } from './lib/askAi';
 import { queriesApi } from './api/queries';
 import ActivityMonitorView from './components/ActivityMonitorView';
 import ChangePasswordDialog from './components/ChangePasswordDialog';
@@ -80,6 +82,7 @@ import {
   isDatabaseTab,
   isDirty,
   type QueryTab,
+  type TableTab,
   type WorkspaceTab,
 } from './tabs';
 import { alertDialog, confirmDialog } from '../../core/lib/dialogs';
@@ -621,6 +624,34 @@ export function useDatabaseWorkbench(shell: ShellApi<WorkspaceTab>): ModuleWorkb
     workspace.renameTab(id, name);
   };
 
+  // AI chat: what it can attach, and the SQL of its answers.
+  const connectionOf = (id: string | null) => connections.connections.find((item) => item.id === id) ?? null;
+  const chatSources = (): ChatSource[] => {
+    const queries = workspace.tabs.filter((tab) => tab.kind === 'query' && tab.sql.trim() !== '') as QueryTab[];
+    const tables = workspace.tabs.filter((tab) => tab.kind === 'table') as TableTab[];
+    // Schemas opened in the explorer or used by a tab.
+    const schemas = connections.connections.flatMap((connection) =>
+      (explorer.schemas[connection.id] ?? [])
+        .filter(({ name }) => explorer.tables[schemaKey(connection.id, name)] || [...queries, ...tables].some((tab) => tab.connectionId === connection.id && tab.schema === name))
+        .map(({ name }) => ({ connection, schema: name })),
+    );
+    return [
+      ...queries.map((tab): ChatSource => ({ group: 'Query', label: tab.title, load: async () => queryAttachment(tab, connectionOf(tab.connectionId)) })),
+      ...tables.flatMap((tab): ChatSource[] => {
+        const connection = connectionOf(tab.connectionId);
+        return connection ? [{ group: 'Table Structure', label: tab.table, load: () => tableToChat(connection, tab.schema, { name: tab.table, type: tab.tableType }) }] : [];
+      }),
+      ...schemas.map(({ connection, schema }): ChatSource => ({ group: 'Schema', label: `${connection.name} › ${schema}`, load: () => schemaToChat(connection, schema) })),
+    ];
+  };
+  useChatLink({
+    sources: chatSources,
+    openSql: ({ sql, connectionId, schema }) => {
+      const connection = connectionOf(connectionId);
+      workspace.openQueryTab({ sql, connectionId: connection?.id ?? activeConnectionId, schema: connection ? schema : null });
+    },
+  });
+
   const tabMenu = (tab: WorkspaceTab): MenuEntry[] => {
     const files = window.desktopAPI?.files;
     const query = tab.kind === 'query' ? tab : null;
@@ -632,6 +663,7 @@ export function useDatabaseWorkbench(shell: ShellApi<WorkspaceTab>): ModuleWorkb
             { label: files ? 'Save As…' : 'Save to File…', shortcut: key('saveFileAs'), onSelect: () => void saveTabAs(query) },
             { label: 'Save to Saved Queries…', onSelect: () => setSaveDialogTabId(query.id) },
             { label: 'Duplicate Tab', onSelect: () => workspace.duplicateTab(query.id) },
+            { label: 'Add to AI Chat', disabled: !query.sql.trim(), onSelect: () => attachToChat(queryAttachment(query, connectionOf(query.connectionId))) },
           ] satisfies MenuEntry[])
         : []),
       ...(filePath && files
@@ -1321,6 +1353,11 @@ tab.kind === 'query' ? (
                 }}
                 onOpenTable={workspace.openTableTab}
                 onOpenErDiagram={workspace.openErTab}
+                onAskAi={(connection, schema, table) =>
+                  void (table ? tableToChat(connection, schema, table) : schemaToChat(connection, schema)).then(attachToChat, (error: unknown) =>
+                    alertDialog(errorMessage(error, 'The structure could not be loaded.')),
+                  )
+                }
                 onCompareSchema={(connectionId, schema) => workspace.openCompareTab({ connectionId, schema })}
                 onOpenActivity={workspace.openActivityTab}
                 onOpenQuery={(connectionId, schema, sql) => workspace.openQueryTab({ connectionId, schema, sql })}

@@ -107,6 +107,18 @@ export class AiSettingsService {
     return { provider, baseUrl, model, key: typedKey ?? (sameServer ? this.savedKey(provider.id) : null) };
   }
 
+  /** The saved connection of any provider that is set up, with the given model. */
+  connectionTo(id: AiProviderId, model: string): AiConnection {
+    const saved = this.get();
+    if (!saved.enabled) throw new BadRequestException('AI assistance is not set up. Turn it on in Settings.');
+    if (!model.trim()) throw new BadRequestException('Choose a model first.');
+    const connection = this.connection({ provider: id, model, enabled: true, sendBodies: saved.sendBodies, confirmSend: saved.confirmSend });
+    const { needsKey, label } = connection.provider;
+    if (needsKey && !connection.key) throw new BadRequestException(`No API key is saved for ${label}. Add it in Settings.`);
+    if (!connection.baseUrl && connection.provider.editableUrl) throw new BadRequestException(`Enter the address of ${label} in Settings.`);
+    return connection;
+  }
+
   private providers(): AiProvider[] {
     const rows = this.storage.getDatabase().prepare('SELECT * FROM ai_providers').all() as ProviderRow[];
     return AI_PROVIDERS.map(({ id, label, keyUrl, needsKey, needsSignIn = false, baseUrl, editableUrl, models }) => {

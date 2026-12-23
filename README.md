@@ -5,7 +5,7 @@
 <h1 align="center">Tiger Developer Platform</h1>
 
 <p align="center">
-  A desktop toolkit for developers: a database client, an HTTP client, load testing and notes in one fast, local-first app.
+  A desktop toolkit for developers: a database client, an HTTP client, load testing, notes and AI chat in one fast, local-first app.
 </p>
 
 <p align="center">
@@ -19,6 +19,7 @@
   <a href="#databases">Databases</a> ·
   <a href="#http-client">HTTP client</a> ·
   <a href="#notes">Notes</a> ·
+  <a href="#ai-chat">AI chat</a> ·
   <a href="#security-and-privacy">Security</a> ·
   <a href="DEVELOPMENT.md">Development</a> ·
   <a href="ARCHITECTURE.md">Architecture</a>
@@ -34,6 +35,7 @@ Tiger Developer Platform brings the tools developers reach for every day into on
 - **HTTP client**: requests, collections, environments, OAuth 2.0, pre-request scripts, response checks, GraphQL, WebSocket, a collection runner and API test scenarios.
 - **Load testing**: HTTP test scenarios run by many virtual users at once, with live response times, throughput and errors, thresholds, run history and comparison, and JMeter test plan import.
 - **Notes**: notebooks with sections of rich-text pages, with task lists, tables, code and images.
+- **AI chat** (optional): ask the model of your choice about your queries, schemas and requests, with your own account or a model on your computer.
 
 Everything runs on your machine. Connections, requests and history are stored locally, secrets are kept encrypted or in the OS credential store, and requests are sent by a local service, so browser CORS rules do not apply.
 
@@ -156,10 +158,19 @@ DDL from database generators (Oracle `DBMS_METADATA`, IBM i `GENERATE_SQL`, Clic
 - **Import and export**: everything, a notebook, a section or a page with its subpages as a `.tdpnotes` file, to back notes up or move them to another computer with nothing lost in formatting or images. An import only adds notes and never changes the ones already there. The trash and earlier versions are not in the file, and the file is not encrypted.
 - **Sharing**: a page as Markdown or a self-contained HTML file, with its images.
 
+## AI chat
+
+Off until you set up a provider in **Settings → AI assistance**: Anthropic (Claude), OpenAI, Google Gemini, Mistral, xAI, DeepSeek, Groq, OpenRouter, GitHub Copilot, Ollama on your computer, or any OpenAI-compatible server.
+
+- **Conversations**: answers appear while they are written and can be stopped, asked again, or replaced by editing an earlier question. Each chat keeps its own provider and model, which can be changed at any time, and shows the tokens it used.
+- **Attachments**: add a query (with its last error and plan), the structure of a table or schema, or an HTTP request with its response, from the **+** button or from the menus of tabs and the explorer. A click on an attachment shows the exact text that is sent. Rows and query results are never attached.
+- **From answer to work**: SQL opens in the query editor on the attached database, and a cURL command in the HTTP client. Nothing runs until you run it.
+- **History**: chats are kept on your computer only, and can be searched, renamed and deleted.
+
 ## Security and privacy
 
 - **Local first**: no account and no telemetry. Data is stored in a SQLite database in your user data folder ([locations](#data-locations)). The app goes online only for your own connections and requests, update checks on GitHub Releases, driver and component downloads you start, and AI assistance if you turn it on.
-- **AI assistance**: off until you choose a provider and turn it on. API keys are kept in the OS credential store, and so is the GitHub sign-in for Copilot. An analysis sends that provider, and no one else, the failed request, its response and its checks. Tokens, passwords, API keys, cookies and secret variables are replaced with placeholders first; a secret in a field with an ordinary name is not recognized. By default you see the exact text before it is sent, and bodies can be left out.
+- **AI assistance**: off until you choose a provider and turn it on. API keys are kept in the OS credential store, and so is the GitHub sign-in for Copilot. An analysis sends that provider, and no one else, the failed request, its response and its checks; a chat sends its messages and attachments. In HTTP requests, tokens, passwords, API keys, cookies and secret variables are replaced with placeholders first; a secret in a field with an ordinary name is not recognized. By default you see the exact text of an analysis before it is sent, and bodies can be left out. What you type in a chat, and SQL and table structures you attach, are sent as they are. Chats are stored as plain text in the app's database.
 - **Secrets**: database passwords are kept in the OS credential store (Keychain, Windows Credential Manager, Secret Service). Secret HTTP variables, tokens, passwords, API keys and client secrets are stored encrypted with a key held in the credential store. OAuth access tokens never leave the local service, and history keeps no secrets. Notes are stored as plain text in the app's database, so keep passwords out of them.
 - **Local service**: the UI talks to the service over `127.0.0.1` with a per-session token.
 - **Script sandbox**: pre-request scripts run in a QuickJS interpreter compiled to WebAssembly, with memory and time limits and no access to the app, its storage or the network other than `tdp.sendRequest`. Imports that contain scripts are flagged so you can review them first.
@@ -199,4 +210,4 @@ See [DEVELOPMENT.md](DEVELOPMENT.md) for tests, packaging, releases, environment
 
 ## Acknowledgements
 
-Icons from [Lucide](https://lucide.dev) (ISC license). The bundled Java runtime is [Eclipse Temurin](https://adoptium.net). The notes editor is built on [Tiptap](https://tiptap.dev) (MIT license). Pre-request scripts run on [QuickJS](https://bellard.org/quickjs/) through [quickjs-emscripten](https://github.com/justjake/quickjs-emscripten).
+Icons from [Lucide](https://lucide.dev) (ISC license). The bundled Java runtime is [Eclipse Temurin](https://adoptium.net). The notes editor is built on [Tiptap](https://tiptap.dev) (MIT license), and chat answers are read with [Marked](https://marked.js.org) (MIT license). Pre-request scripts run on [QuickJS](https://bellard.org/quickjs/) through [quickjs-emscripten](https://github.com/justjake/quickjs-emscripten).

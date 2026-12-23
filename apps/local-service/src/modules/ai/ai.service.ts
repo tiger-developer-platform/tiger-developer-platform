@@ -18,7 +18,7 @@ export class AiService {
     private readonly copilot: CopilotService,
   ) {}
 
-  private client(connection: AiConnection): AiClient {
+  client(connection: AiConnection): AiClient {
     const { provider } = connection;
     if (provider.id === 'copilot') return this.copilot.client(connection.model);
     if (provider.needsKey && !connection.key) throw new BadRequestException('Enter an API key first.');

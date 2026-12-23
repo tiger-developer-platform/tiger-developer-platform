@@ -3,11 +3,12 @@ import { HttpException } from '@nestjs/common';
 import type { AiModel } from '@tiger-developer-platform/contracts';
 import { fetch as undiciFetch } from 'undici';
 
-import { type AiAnswer, type AiClient, type AiClientOptions, type AiQuestion, failures } from './ai-client';
+import { type AiAnswer, type AiChatAnswer, type AiChatQuestion, type AiClient, type AiClientOptions, type AiQuestion, failures } from './ai-client';
 
 const NAME = 'Anthropic';
 const TIMEOUT_MS = 180_000;
 const MAX_TOKENS = 16_000;
+const CHAT_MAX_TOKENS = 64_000;
 
 /** Models that can hand a declined request to another model on the server. */
 const WITH_FALLBACK = new Set(['claude-opus-5-6', 'claude-sonnet-5-6']);
@@ -64,15 +65,40 @@ export class AnthropicClient implements AiClient {
     if (message.stop_reason !== 'end_turn') throw failures.unfinished('Claude');
     // A fallback can leave blocks of the model that declined; the answer is the last text.
     const answer = message.content.findLast((block) => block.type === 'text');
-    const { usage } = message;
-    return {
-      text: answer?.text ?? '',
-      model: message.model,
-      inputTokens: usage.input_tokens + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0),
-      outputTokens: usage.output_tokens,
-    };
+    return { text: answer?.text ?? '', ...served(message) };
+  }
+
+  async chat({ system, turns }: AiChatQuestion, signal: AbortSignal, onText: (text: string) => void): Promise<AiChatAnswer> {
+    const { model } = this.options;
+    try {
+      const stream = this.client.beta.messages.stream(
+        {
+          model,
+          max_tokens: CHAT_MAX_TOKENS,
+          system,
+          // Each question sends the conversation again; the part already read costs less.
+          cache_control: { type: 'ephemeral' },
+          output_config: { effort: 'medium' },
+          messages: turns.map(({ role, text }) => ({ role, content: text })),
+          ...(WITH_FALLBACK.has(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
+        },
+        { signal },
+      );
+      stream.on('text', onText);
+      const message = await stream.finalMessage();
+      const end = message.stop_reason === 'refusal' ? 'declined' : message.stop_reason === 'end_turn' ? 'done' : 'cut';
+      return { end, ...served(message) };
+    } catch (error) {
+      throw readable(error);
+    }
   }
 }
+
+const served = ({ model, usage }: Anthropic.Beta.BetaMessage) => ({
+  model,
+  inputTokens: usage.input_tokens + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0),
+  outputTokens: usage.output_tokens,
+});
 
 /** SDK errors as messages; the most specific class first. */
 function readable(error: unknown): HttpException {

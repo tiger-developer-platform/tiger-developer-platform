@@ -107,13 +107,6 @@
   padding: 0;
   white-space: pre;
 }
-.note-content :is(.hljs-comment, .hljs-quote, .hljs-meta) { color: var(--tree-muted); }
-.note-content :is(.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-type) { color: var(--tree-bool); }
-.note-content :is(.hljs-string, .hljs-regexp, .hljs-addition) { color: var(--tree-string); }
-.note-content :is(.hljs-number, .hljs-symbol, .hljs-bullet) { color: var(--tree-number); }
-.note-content :is(.hljs-title, .hljs-section, .hljs-name, .hljs-attr, .hljs-attribute, .hljs-property) { color: var(--tree-key); }
-.note-content :is(.hljs-built_in, .hljs-variable, .hljs-template-variable, .hljs-params) { color: var(--tree-special); }
-.note-content .hljs-deletion { color: var(--color-red-400); }
 
 .note-content .tableWrapper {
   overflow-x: auto;
