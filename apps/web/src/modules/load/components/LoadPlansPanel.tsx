@@ -248,7 +248,7 @@ export default function LoadPlansPanel({ plans, catalog, error, activeId, runnin
                     <Ellipsis size={13} />
                   </button>
                 </div>
-                {expanded.has(plan.id) && <PlanSteps scenarioId={plan.scenarioId} catalog={catalog} />}
+                {expanded.has(plan.id) && <PlanSteps scenarioId={plan.scenarioId} environmentId={plan.config.environment} catalog={catalog} />}
               </li>
             );
           })}

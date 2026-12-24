@@ -6,8 +6,8 @@ import type { BaseTab, TabKindDefinition } from '../../core/workbench/types';
 
 export const LOAD_PLAN_KIND = 'load:plan';
 
-export type LoadSection = 'load' | 'thresholds' | 'results' | 'requests' | 'runs';
-const SECTIONS: LoadSection[] = ['load', 'thresholds', 'results', 'requests', 'runs'];
+export type LoadSection = 'steps' | 'load' | 'thresholds' | 'results' | 'requests' | 'runs';
+const SECTIONS: LoadSection[] = ['steps', 'load', 'thresholds', 'results', 'requests', 'runs'];
 
 export interface LoadPlanTab extends BaseTab {
   kind: typeof LOAD_PLAN_KIND;
@@ -47,7 +47,7 @@ export function createLoadTab(plan: Pick<LoadPlan, 'id' | 'name' | 'scenarioId' 
     config,
     // A new plan counts as changed until it is saved.
     snapshot: plan ? loadSnapshot(name, scenarioId, config) : '',
-    section: 'load',
+    section: 'steps',
     run: null,
     runError: null,
     starting: false,
@@ -86,7 +86,7 @@ const loadPlanKind: TabKindDefinition<LoadPlanTab> = {
       scenarioId: typeof stored.scenarioId === 'string' ? stored.scenarioId : null,
       config: createLoadConfig(stored.config ?? {}),
       snapshot: typeof stored.snapshot === 'string' ? stored.snapshot : tab.snapshot,
-      section: SECTIONS.find((section) => section === stored.section) ?? 'load',
+      section: SECTIONS.find((section) => section === stored.section) ?? 'steps',
       pinned: stored.pinned === true,
     };
   },

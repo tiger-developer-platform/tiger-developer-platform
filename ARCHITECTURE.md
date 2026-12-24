@@ -109,7 +109,7 @@ modules/
     components/       Chat view and Markdown (loaded on first use), composer, model picker, list
 ```
 
-The web `load` module reads the HTTP client's data through the service API, not by importing the `http` module. When it creates HTTP collections and scenarios (JMeter import), it tells the `http` module to reload them through `core/lib/dataChanges.ts`.
+The web `load` module reads the HTTP client's data through the service API, not by importing the `http` module. When it creates HTTP collections and scenarios (JMeter import), it tells the `http` module to reload them through `core/lib/dataChanges.ts`; the `http` module tells it about its own changes the same way. Requests and scenarios are opened from load tests through `core/lib/openItem.ts`: the owner registers how it opens an item.
 
 ### The module contract
 

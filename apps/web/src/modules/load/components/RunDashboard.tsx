@@ -7,6 +7,7 @@ import { attachToChat } from '../../../core/ai/chatLink';
 import { chatPrompts, DEFAULT_PROMPTS } from '../../../core/ai/prompts';
 import { AlertTriangle, CheckCircle2, CircleX, Download, Loader2, Sparkles, Square } from '../../../core/icons';
 import { downloadText } from '../../../core/lib/download';
+import { openItem } from '../../../core/lib/openItem';
 import { loadRunAttachment } from '../lib/aiReport';
 import { formatMs as ms, formatSeconds } from '../lib/format';
 import LoadChart from './LoadChart';
@@ -65,7 +66,7 @@ function Tile({ label, value, hint, tone, totals }: { label: string; value: stri
 const interpretPrompt = () => [...chatPrompts(), ...DEFAULT_PROMPTS].find((prompt) => prompt.topic === 'load')?.text;
 
 /** Live and saved results of a run: totals, thresholds, timeline, steps and errors. */
-export default function RunDashboard({ run }: { run: LoadRunDetail }) {
+export default function RunDashboard({ run, requestOf }: { run: LoadRunDetail; requestOf: (stepId: string) => string | null }) {
   const [table, setTable] = useState(false);
   const totals = run.totals;
   const running = run.status === 'running';
@@ -231,12 +232,20 @@ export default function RunDashboard({ run }: { run: LoadRunDetail }) {
                 </tr>
               </thead>
               <tbody>
-                {run.steps.map((step) => (
+                {run.steps.map((step) => {
+                  const nodeId = requestOf(step.stepId);
+                  return (
                   <tr key={step.stepId} className="border-t border-(--c-1c2029) text-(--c-d1d5db)">
                     <td className="max-w-[280px] px-2 py-1.5">
-                      <div className="truncate" title={step.name}>
-                        {step.name}
-                      </div>
+                      {nodeId ? (
+                        <button type="button" title="Open the request in the HTTP client" onClick={() => openItem('http:request', nodeId)} className="block max-w-full truncate text-left hover:text-blue-400 hover:underline">
+                          {step.name}
+                        </button>
+                      ) : (
+                        <div className="truncate" title={step.name}>
+                          {step.name}
+                        </div>
+                      )}
                       <div className="truncate text-[10.5px] text-(--c-626b7a)">{step.location}</div>
                     </td>
                     <td className="px-2 py-1.5 text-right">{step.count.toLocaleString()}</td>
@@ -256,7 +265,8 @@ export default function RunDashboard({ run }: { run: LoadRunDetail }) {
                         .join(', ') || '–'}
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
             {run.steps.length === 0 && <p className="p-3 text-center text-xs text-(--c-626b7a)">No request finished yet.</p>}

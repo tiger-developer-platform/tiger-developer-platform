@@ -5,7 +5,8 @@ import { useEffect, useRef } from 'react';
  * example, the load module creating HTTP collections from a JMeter import),
  * so they reload it. Modules do not import each other; they share a topic name.
  */
-export type DataTopic = 'http:collections' | 'http:scenarios' | 'ai:settings';
+/** 'http:saved': the HTTP client loaded its saved data again after a change. */
+export type DataTopic = 'http:saved' | 'http:collections' | 'http:scenarios' | 'ai:settings';
 
 const listeners = new Map<DataTopic, Set<() => void>>();
 

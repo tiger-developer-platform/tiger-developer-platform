@@ -5,6 +5,7 @@ import { shortcutFromEvent } from '../../../core/lib/shortcuts';
 import { isLoadDirty, isRunning, type LoadPlanTab, type LoadSection } from '../tabs';
 import type { LoadCatalog } from '../useLoadCatalog';
 import { LoadProfileEditor, ThresholdsEditor } from './LoadSettings';
+import PlanOverview from './PlanOverview';
 import RunDashboard from './RunDashboard';
 import RunRequests from './RunRequests';
 import SavedLoadRuns from './SavedLoadRuns';
@@ -27,6 +28,11 @@ export default function LoadPlanView({ tab, catalog, saveShortcut, onChange, onS
   const dirty = isLoadDirty(tab);
   const running = isRunning(tab);
   const steps = catalog.stepsOf(tab.scenarioId);
+  /** The saved request a step of a run sent, while the scenario still has it. */
+  const requestOf = (stepId: string) => {
+    const step = catalog.definitionOf(tab.scenarioId)?.steps.find((item) => item.id === stepId);
+    return step?.kind === 'request' && catalog.tree?.nodes.some((node) => node.id === step.nodeId) ? step.nodeId : null;
+  };
   const scenarios = catalog.scenarios ?? [];
   const environment = tab.config.environment;
   const environmentMissing = environment !== 'none' && !catalog.environments.some((item) => item.id === environment);
@@ -131,6 +137,7 @@ export default function LoadPlanView({ tab, catalog, saveShortcut, onChange, onS
         value={tab.section}
         onChange={(section) => onChange({ section })}
         items={[
+          { id: 'steps', label: 'Steps', badge: steps.length || null },
           { id: 'load', label: 'Load' },
           { id: 'thresholds', label: 'Thresholds', badge: tab.config.thresholds.filter((item) => item.enabled).length || null },
           { id: 'results', label: 'Results', badge: tab.run?.status === 'running' ? 'live' : null },
@@ -139,6 +146,7 @@ export default function LoadPlanView({ tab, catalog, saveShortcut, onChange, onS
         ]}
       />
       <div className="min-h-0 flex-1">
+        {tab.section === 'steps' && <PlanOverview scenarioId={tab.scenarioId} config={tab.config} run={tab.run} catalog={catalog} />}
         {tab.section === 'load' && <LoadProfileEditor config={tab.config} onChange={(config) => onChange({ config })} />}
         {tab.section === 'thresholds' && (
           <ThresholdsEditor thresholds={tab.config.thresholds} steps={steps} onChange={(thresholds) => onChange({ config: { ...tab.config, thresholds } })} />
@@ -147,7 +155,7 @@ export default function LoadPlanView({ tab, catalog, saveShortcut, onChange, onS
           (tab.runError ? (
             <p className="p-6 text-center text-xs text-red-300">{tab.runError}</p>
           ) : tab.run ? (
-            <RunDashboard run={tab.run} />
+            <RunDashboard run={tab.run} requestOf={requestOf} />
           ) : (
             <p className="p-6 text-center text-xs text-(--c-626b7a)">
               {tab.starting ? 'Starting the run…' : 'Run the load test to see its results here, live.'}

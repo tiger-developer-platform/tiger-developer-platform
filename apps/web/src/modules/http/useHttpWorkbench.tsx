@@ -4,7 +4,8 @@ import { inheritedAuthOf, preRequestScripts } from '@tiger-developer-platform/ht
 
 import { errorMessage } from '../../core/api/client';
 import { Globe, Loader2 } from '../../core/icons';
-import { useDataChanged } from '../../core/lib/dataChanges';
+import { notifyDataChanged, useDataChanged } from '../../core/lib/dataChanges';
+import { useItemOpener } from '../../core/lib/openItem';
 import type { ModuleWorkbench, ShellApi, TabPresentation } from '../../core/workbench/types';
 import { aiApi } from '../../core/ai/api';
 import { httpApi } from './api';
@@ -101,6 +102,15 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
   // Collections and scenarios created by other modules (JMeter import).
   useDataChanged('http:collections', () => void collections.reload());
   useDataChanged('http:scenarios', () => void scenarios.reload());
+  // Load tests show the same data. The lists of one change are told together.
+  const { tree: savedTree } = collections;
+  const { scenarios: savedScenarios } = scenarios;
+  const { environments: savedEnvironments } = environments;
+  useEffect(() => {
+    if (!savedTree || !savedScenarios) return;
+    const timer = window.setTimeout(() => notifyDataChanged('http:saved'), 100);
+    return () => window.clearTimeout(timer);
+  }, [savedTree, savedScenarios, savedEnvironments]);
   const [saveDialogTabId, setSaveDialogTabId] = useState<string | null>(null);
   const [environmentsOpen, setEnvironmentsOpen] = useState(false);
   /** Set by the collections tree: its commands for the panel header. */
@@ -660,6 +670,31 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
     },
     openRequest: (node) => openNode(node),
     onManageEnvironments: () => setEnvironmentsOpen(true),
+  });
+
+  // Opened from other modules (load tests). What this window does not know yet is read again.
+  useItemOpener('http:request', (id) => {
+    const known = nodesById.get(id);
+    if (known) return openNode(known);
+    void httpApi
+      .collections()
+      .then(async ({ nodes }) => {
+        const node = nodes.find((item) => item.id === id);
+        if (!node) return alertDialog('The request was deleted.');
+        await collections.reload();
+        openNode(node);
+      })
+      .catch((failure: unknown) => alertDialog(errorMessage(failure, 'The request could not be opened.')));
+  });
+  useItemOpener('http:scenario', (id) => {
+    void httpApi
+      .scenarios()
+      .then((saved) => {
+        const scenario = saved.find((item) => item.id === id);
+        if (!scenario) return alertDialog('The scenario was deleted.');
+        scenarioTabs.actions.open(scenario);
+      })
+      .catch((failure: unknown) => alertDialog(errorMessage(failure, 'The scenario could not be opened.')));
   });
 
   const actions: CollectionsActions = {
