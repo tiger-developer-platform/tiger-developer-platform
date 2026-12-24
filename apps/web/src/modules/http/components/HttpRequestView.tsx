@@ -67,6 +67,8 @@ interface HttpRequestViewProps {
   variables: Variables;
   /** The same variables with where each comes from. */
   variableSources: Record<string, VariableSource>;
+  /** Names its pre-request scripts set: they have a value once the request is sent. */
+  scriptVariables: ReadonlySet<string>;
   /** Name of the request's collection (null: not saved in one). */
   collectionName: string | null;
   onSaveVariable: (origin: VariableOrigin, name: string, value: string) => Promise<boolean>;
@@ -102,6 +104,7 @@ export default function HttpRequestView({
   tab,
   variables,
   variableSources,
+  scriptVariables,
   collectionName,
   onSaveVariable,
   onOpenVariableOrigin,
@@ -120,7 +123,7 @@ export default function HttpRequestView({
   onManageCertificates,
 }: HttpRequestViewProps) {
   const { request } = tab;
-  const unresolved = unresolvedVariables(withInheritedAuth(request, inheritedAuth?.auth ?? null), variables);
+  const unresolved = unresolvedVariables(withInheritedAuth(request, inheritedAuth?.auth ?? null), variables).filter((name) => !scriptVariables.has(name));
   /** Shown after a cURL command was pasted into the address bar. */
   const [pasteNotice, setPasteNotice] = useState<string | null>(null);
   const resolvedUrl = resolveVariables(request.url, variables);
@@ -228,6 +231,7 @@ export default function HttpRequestView({
           <VariableUrlField
             resolvedUrl={resolvedUrl}
             sources={variableSources}
+            scriptVariables={scriptVariables}
             environmentName={environments.active?.name ?? null}
             collectionName={collectionName}
             onSaveVariable={onSaveVariable}

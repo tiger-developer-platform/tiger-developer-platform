@@ -276,7 +276,7 @@ describe('database steps', () => {
         variables: [{ id: 'v', name: 'email', value: 'ada@x.com', enabled: true }],
         steps: [
           queryStep('db', {
-            query: 'SELECT id FROM users WHERE email = {{email}}',
+            query: 'SELECT id FROM users WHERE email = {{email}} AND host = {{base}}',
             tests: [testRow({ source: 'status', operator: 'equals', expected: '1' }), testRow({ source: 'json', path: '[0].id', operator: 'equals', expected: '8' })],
             extracts: [extractRow({ variable: 'userId', path: '[0].id' })],
           }),
@@ -304,7 +304,7 @@ describe('database steps', () => {
       },
       onResult: (result) => results.push(result),
     });
-    assert.deepEqual(queries, ["SELECT id FROM users WHERE email = 'ada@x.com'"]);
+    assert.deepEqual(queries, ["SELECT id FROM users WHERE email = 'ada@x.com' AND host = 'http://one'"]);
     assert.deepEqual(
       results[0].tests.map((test) => [test.label, test.passed]),
       [

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
-import type { HttpCollectionsTree, HttpMethod, HttpScenarioRunSummary } from '@tiger-developer-platform/contracts';
+import type { HttpCollection, HttpCollectionsTree, HttpMethod, HttpScenarioRunSummary } from '@tiger-developer-platform/contracts';
 
 import { labelClass } from '../../../core/components/Modal';
 import ResizeHandle from '../../../core/components/ResizeHandle';
@@ -45,12 +45,12 @@ import { describeCondition } from '@tiger-developer-platform/http-engine/scenari
 import { queryTitle } from '@tiger-developer-platform/http-engine/scenario-query';
 import { htmlReport, junitReport, reportFileName, type ReportRun } from '@tiger-developer-platform/http-engine/scenario-report';
 import { downloadText } from '../../../core/lib/download';
-import KeyValueEditor from './KeyValueEditor';
 import { METHOD_COLORS, methodShort } from '../../../core/lib/methodStyle';
 import RequestPickerDialog from './RequestPickerDialog';
 import ScenarioDataPanel from './ScenarioDataPanel';
 import StepFlowEditor from './StepFlowEditor';
 import ScenarioResults from './ScenarioResults';
+import ScenarioVariables from './ScenarioVariables';
 import SubTabs from '../../../core/components/SubTabs';
 import TestsEditor from './TestsEditor';
 
@@ -68,6 +68,10 @@ export interface StepRequestInfo {
 interface ScenarioViewProps {
   tab: ScenarioTab;
   tree: HttpCollectionsTree | null;
+  /** Collections of the scenario's requests: it reads their variables. */
+  collections: HttpCollection[];
+  onEditCollection: (collection: HttpCollection) => void;
+  onMoveVariables: (collection: HttpCollection) => void;
   /** The saved request of a step (null: deleted). */
   requestInfo: (nodeId: string) => StepRequestInfo | null;
   connections: DatabaseConnections;
@@ -91,6 +95,9 @@ const DEFAULT_SPLIT = 0.5;
 export default function ScenarioView({
   tab,
   tree,
+  collections,
+  onEditCollection,
+  onMoveVariables,
   requestInfo,
   connections,
   environments,
@@ -234,7 +241,7 @@ export default function ScenarioView({
             onChange={(section) => onChange({ section })}
             items={[
               { id: 'steps', label: 'Steps', badge: definition.steps.length || null },
-              { id: 'variables', label: 'Variables', badge: definition.variables.filter((row) => row.enabled && row.name).length || null },
+              { id: 'variables', label: 'Variables', badge: new Set([...collections.flatMap((collection) => collection.variables), ...definition.variables].filter((row) => row.enabled && row.name.trim()).map((row) => row.name.trim())).size || null },
               { id: 'data', label: 'Data', badge: definition.data?.rows.length || null },
               { id: 'settings', label: 'Settings' },
               { id: 'runs', label: 'Saved runs' },
@@ -293,20 +300,13 @@ export default function ScenarioView({
               </div>
             )}
             {tab.section === 'variables' && (
-              <div className="h-full overflow-auto">
-                <p className="px-3 pt-3 text-[11px] leading-relaxed text-(--c-626b7a)">
-                  Test data of the scenario, used as <span className="font-mono">{'{{name}}'}</span> in its requests. They win over the environment and
-                  collection values; values saved by steps and data file rows win over them. Keep secrets in an environment. A value of{' '}
-                  <span className="font-mono">{'{{$guid}}'}</span> is made once per run, so all steps share it.
-                </p>
-                <KeyValueEditor
-                  rows={definition.variables}
-                  onChange={(variables) => update({ variables })}
-                  label="Scenario variables"
-                  namePlaceholder="Variable"
-                  valuePlaceholder="Value"
-                />
-              </div>
+              <ScenarioVariables
+                rows={definition.variables}
+                collections={collections}
+                onChange={(variables) => update({ variables })}
+                onEditCollection={onEditCollection}
+                onMove={onMoveVariables}
+              />
             )}
             {tab.section === 'data' && <ScenarioDataPanel data={definition.data} onChange={(data) => update({ data })} />}
             {tab.section === 'settings' && (

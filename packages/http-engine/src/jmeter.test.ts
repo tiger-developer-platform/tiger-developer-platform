@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { HttpCollectionNode, LoadRunDetail } from '@tiger-developer-platform/contracts';
 
-import { convertJMeter as convertPlan, importedRequestIds, jmeterScenario, parseXml } from './jmeter.ts';
+import { convertJMeter as convertPlan, importedRequestIds, jmeterCollection, jmeterScenario, parseXml } from './jmeter.ts';
 import { createLoadConfig } from './load.ts';
 import { failedRate, loadHtmlReport, loadJunitReport, loadReportFileName } from './load-report.ts';
 import { carriedFields, createRequest, resolveVariables } from './request.ts';
@@ -236,7 +236,9 @@ describe('JMeter import', () => {
       definition.steps.map((step) => (step.kind === 'request' ? step.nodeId : step.kind)),
       ['node-1', 'delay', 'node-2'],
     );
-    assert.equal(definition.variables[0].name, 'host');
+    // The collection has the variables, so that its requests can be sent on their own.
+    assert.deepEqual(jmeterCollection(imported).variables?.map((row) => [row.name, row.value]), [['host', 'shop.example.com']]);
+    assert.deepEqual(definition.variables, []);
   });
 
   it('turns loop counts into a duration and rejects other files', () => {

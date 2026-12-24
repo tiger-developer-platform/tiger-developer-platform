@@ -32,6 +32,7 @@ import {
   hasChanges,
   runScripts,
   scriptRequestOf,
+  scriptVariableNames,
   scriptVariables,
   type ScriptSource,
   type VariableChanges,
@@ -634,6 +635,9 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
     nodesById,
     environments,
     saveShortcut: shell.key('saveQuery'),
+    editCollection: (collection) => setSettingsTarget({ kind: 'collection', collection, section: 'variables' }),
+    saveCollectionVariables: async (collection, variables) =>
+      (await change(() => httpApi.updateCollectionSettings(collection.id, { variables, auth: collection.auth }))) !== null,
     prepare: prepareRun,
     // In a scenario run both scopes are the run's own, so scripts may always set them.
     preRequest: (item, variables, iteration, signal, environmentName, data) => {
@@ -751,6 +755,7 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
         tab={tab}
         variables={variablesFor(tab)}
         variableSources={variableSources(collectionOf(tab)?.variables, environments.active?.variables)}
+        scriptVariables={scriptVariableNames(scriptsFor(tab.saved ? nodesById.get(tab.saved.nodeId) : undefined, tab.request))}
         collectionName={collectionOf(tab)?.name ?? null}
         onSaveVariable={(origin, name, value) => saveVariable(tab, origin, name, value)}
         onOpenVariableOrigin={(origin) => {

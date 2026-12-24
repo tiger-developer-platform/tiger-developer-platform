@@ -12,6 +12,8 @@ interface VariableUrlFieldProps {
   /** The address with its variables filled in. */
   resolvedUrl: string;
   sources: Record<string, VariableSource>;
+  /** Names the request's pre-request scripts set. */
+  scriptVariables: ReadonlySet<string>;
   /** Name of the active environment (null: none selected). */
   environmentName: string | null;
   /** Name of the request's collection (null: not saved in one). */
@@ -40,6 +42,7 @@ export default function VariableUrlField({
   inputProps,
   resolvedUrl,
   sources,
+  scriptVariables,
   environmentName,
   collectionName,
   onSaveVariable,
@@ -110,7 +113,7 @@ export default function VariableUrlField({
   // A variable that went away (the address was edited) has nothing to show.
   const popover = shown && spans.some((span) => span.name === shown.name) ? shown : null;
 
-  const markClass = (name: string) => (sources[name] || generatedVariable(name) ? 'bg-blue-500/20 ring-1 ring-blue-500/30' : 'bg-amber-500/20 ring-1 ring-amber-500/40');
+  const markClass = (name: string) => (sources[name] || scriptVariables.has(name) || generatedVariable(name) ? 'bg-blue-500/20 ring-1 ring-blue-500/30' : 'bg-amber-500/20 ring-1 ring-amber-500/40');
 
   return (
     <div className="relative h-8 min-w-0 flex-1">
@@ -147,6 +150,7 @@ export default function VariableUrlField({
             key={popover.name}
             name={popover.name}
             source={sources[popover.name]}
+            scripted={scriptVariables.has(popover.name)}
             resolvedUrl={resolvedUrl}
             environmentName={environmentName}
             collectionName={collectionName}
@@ -175,6 +179,8 @@ export default function VariableUrlField({
 interface VariablePopoverProps {
   name: string;
   source: VariableSource | undefined;
+  /** A pre-request script sets it. */
+  scripted: boolean;
   resolvedUrl: string;
   environmentName: string | null;
   collectionName: string | null;
@@ -190,6 +196,7 @@ interface VariablePopoverProps {
 function VariablePopover({
   name,
   source,
+  scripted,
   resolvedUrl,
   environmentName,
   collectionName,
@@ -265,6 +272,8 @@ function VariablePopover({
           </span>
         ) : builtIn ? (
           <span className="shrink-0 rounded bg-blue-500/15 px-1.5 py-0.5 text-[10px] font-medium text-blue-300">Built in</span>
+        ) : scripted ? (
+          <span className="shrink-0 rounded bg-blue-500/15 px-1.5 py-0.5 text-[10px] font-medium text-blue-300">Set by a script</span>
         ) : (
           <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">Not defined</span>
         )}

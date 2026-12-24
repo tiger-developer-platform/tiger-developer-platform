@@ -1,7 +1,9 @@
 import type {
+  HttpCollection,
   HttpCollectionNode,
   HttpCollectionsTree,
   HttpEnvironment,
+  HttpEnvironmentVariable,
   HttpScenario,
   HttpScenarioRunSummary,
   HttpSendRequest,
@@ -34,6 +36,7 @@ import {
   type ResolvedRequest,
   type ScenarioStepResult,
 } from '@tiger-developer-platform/http-engine/scenario';
+import { moveToCollection } from '@tiger-developer-platform/http-engine/scenario-variables';
 import type { ScriptOutcome } from '@tiger-developer-platform/http-engine/script';
 import type { VariableScope } from '@tiger-developer-platform/http-engine/tests';
 import {
@@ -72,6 +75,10 @@ interface ScenarioTabsOptions {
   nodesById: Map<string, HttpCollectionNode>;
   environments: Environments;
   saveShortcut: string | undefined;
+  /** Opens the variables of a collection. */
+  editCollection: (collection: HttpCollection) => void;
+  /** Resolves to false when it failed (the user was told). */
+  saveCollectionVariables: (collection: HttpCollection, variables: HttpEnvironmentVariable[]) => Promise<boolean>;
   /** The request for the service (inherited auth and files filled in). */
   prepare: (item: RunItem, variables: Variables) => Promise<HttpSendRequest>;
   /** Runs a request's pre-request scripts with the run's variables (null: it has none). */
@@ -95,6 +102,8 @@ export function useScenarioTabs({
   nodesById,
   environments,
   saveShortcut,
+  editCollection,
+  saveCollectionVariables,
   prepare,
   preRequest,
   openRequest,
@@ -176,6 +185,20 @@ export function useScenarioTabs({
       update(other.id, other.id === id ? { name: saved.name, snapshot: scenarioSnapshot(saved.name, definition) } : { snapshot: scenarioSnapshot(saved.name, definition) });
     }
     return true;
+  };
+
+  /** Collections of the scenario's requests, in step order. */
+  const collectionsOf = (tab: ScenarioTab): HttpCollection[] => {
+    const ids = new Set(tab.definition.steps.flatMap((step) => (step.enabled && step.kind === 'request' ? (nodesById.get(step.nodeId)?.collectionId ?? []) : [])));
+    return [...ids].flatMap((id) => tree?.collections.find((collection) => collection.id === id) ?? []);
+  };
+
+  /** Moves the scenario's variables to its collection (the scenario's part is left unsaved in its tab). */
+  const moveVariables = async (id: string, collection: HttpCollection) => {
+    const rows = tabById(id)?.definition.variables ?? [];
+    if (!(await saveCollectionVariables(collection, moveToCollection(rows, collection.variables).collection))) return;
+    const tab = tabById(id);
+    if (tab) update(id, { definition: { ...tab.definition, variables: moveToCollection(tab.definition.variables, collection.variables).scenario } });
   };
 
   const run = async (id: string) => {
@@ -326,6 +349,9 @@ export function useScenarioTabs({
       <ScenarioView
         tab={tab}
         tree={tree}
+        collections={collectionsOf(tab)}
+        onEditCollection={editCollection}
+        onMoveVariables={(collection) => void moveVariables(tab.id, collection)}
         requestInfo={requestInfo}
         connections={connections}
         environments={environments}

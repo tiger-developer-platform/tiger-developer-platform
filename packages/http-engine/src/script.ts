@@ -394,3 +394,14 @@ export const scriptVariables = (state: ScriptState): Variables => ({
 
 /** True when a script set or removed a variable. */
 export const hasChanges = (changes: VariableChanges) => Object.keys(changes.environment).length > 0 || Object.keys(changes.collection).length > 0;
+
+/** Names of the variables that scripts set with a constant name, as far as their code shows (comments left out). */
+export function scriptVariableNames(scripts: ScriptSource[]): Set<string> {
+  const names = new Set<string>();
+  for (const { code } of scripts) {
+    const text = code.replace(/^\s*\/\/.*$/gm, '');
+    // setVar: the helper that converted JMeter scripts use (jmeter-script.ts).
+    for (const match of text.matchAll(/\b(?:setVar|(?:tdp|pm)\.(?:variables|environment|collectionVariables)\.set)\(\s*(['"`])([^'"`\r\n]+)\1/g)) names.add(match[2]);
+  }
+  return names;
+}

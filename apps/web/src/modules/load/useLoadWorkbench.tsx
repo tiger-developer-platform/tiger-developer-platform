@@ -1,6 +1,6 @@
 import type { LoadPlan, LoadRunDetail } from '@tiger-developer-platform/contracts';
 import { DEFAULT_LOAD_CONFIG } from '@tiger-developer-platform/http-engine/load';
-import { importedRequestIds, jmeterScenario, type JMeterImport } from '@tiger-developer-platform/http-engine/jmeter';
+import { importedRequestIds, jmeterCollection, jmeterScenario, type JMeterImport } from '@tiger-developer-platform/http-engine/jmeter';
 import { createLoadBundle, loadBundleProblem } from '@tiger-developer-platform/http-engine/load-bundle';
 import { runOutcome } from '@tiger-developer-platform/http-engine/load-report';
 import { createDefinition, definitionJson } from '@tiger-developer-platform/http-engine/scenario';
@@ -254,7 +254,7 @@ export function useLoadWorkbench(shell: ShellApi<LoadPlanTab>): ModuleWorkbench<
   };
 
   const saveJMeterGroup = async (imported: JMeterImport, onCreated: () => void): Promise<LoadPlan> => {
-    const collection = await loadApi.importCollection({ name: imported.name, items: imported.items, script: imported.script });
+    const collection = await loadApi.importCollection(jmeterCollection(imported));
     onCreated();
     const tree = await loadApi.collections();
     const nodeIds = importedRequestIds(tree.nodes, collection.id);

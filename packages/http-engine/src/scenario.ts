@@ -332,6 +332,9 @@ export async function runScenario(definition: ScenarioDefinition, signal: AbortS
     if (!collections.has(id)) collections.set(id, { ...deps.collectionVariables(id) });
     return collections.get(id)!;
   };
+  // Database steps are in no collection: they read those of the scenario's requests, the first one winning.
+  const collectionIds = [...new Set(definition.steps.flatMap((step) => (step.enabled && step.kind === 'request' ? (deps.resolve(step.nodeId)?.collectionId ?? []) : [])))];
+  const allCollections = (): Variables => Object.assign({}, ...[...collectionIds].reverse().map(collectionLayer));
   const environment: Variables = { ...deps.environmentVariables };
   const scenario: Variables = {};
   // A generated value ({{$guid}}) is made once here, so all steps of the run share it.
@@ -363,7 +366,7 @@ export async function runScenario(definition: ScenarioDefinition, signal: AbortS
     if (!connection || !deps.query) throw new Error('The database connection of this step was deleted.');
     result.location = connection.name;
     if (!step.query.trim()) throw new Error('The step has no query.');
-    const variables = { ...environment, ...scenario, ...saved, ...data };
+    const variables = { ...allCollections(), ...environment, ...scenario, ...saved, ...data };
     const query = fillQueryVariables(step.query, variables, connection.type);
     const output = await deps.query(step.connectionId, query, signal);
     const response = queryResponse(output);
@@ -478,7 +481,7 @@ export async function runScenario(definition: ScenarioDefinition, signal: AbortS
       }
 
       // The condition reads the run's values (the request's collection layer included).
-      const conditionVariables = { ...(resolved ? collectionLayer(resolved.collectionId) : {}), ...environment, ...scenario, ...saved, ...data };
+      const conditionVariables = { ...(resolved ? collectionLayer(resolved.collectionId) : allCollections()), ...environment, ...scenario, ...saved, ...data };
       if (!conditionHolds(step.condition, conditionVariables)) {
         result.skipped = step.condition ? describeCondition(step.condition) : '';
         deps.onResult(result);

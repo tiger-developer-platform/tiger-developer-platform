@@ -1,7 +1,8 @@
-import type { HttpCollectionNode, HttpImportItem, LoadPlanConfig, LoadProfile } from '@tiger-developer-platform/contracts';
+import type { HttpCollectionNode, HttpImportItem, ImportHttpCollectionPayload, LoadPlanConfig, LoadProfile } from '@tiger-developer-platform/contracts';
 
 import { DEFAULT_LOAD_CONFIG, MAX_SECONDS, MAX_THINK_MS, MAX_USERS } from './load.ts';
 import { HTTP_METHODS, newId, paramsFromUrl, urlWithParams, type KeyValue } from './request.ts';
+import { moveToCollection } from './scenario-variables.ts';
 import { delayStep, requestStep, type ScenarioDefinition, type ScenarioStep } from './scenario.ts';
 import { convertScript, joinScripts, type ConvertedScript } from './jmeter-script.ts';
 import type { ExtractRow, TestOperator, TestRow, ValueSource } from './tests.ts';
@@ -191,7 +192,7 @@ export interface JMeterImport {
   requests: HttpImportItem[];
   scripts: JMeterScript[];
   steps: JMeterStep[];
-  /** User defined variables, as scenario variables. */
+  /** User defined variables: for the collection (see jmeterCollection), so that its requests can also be sent on their own. */
   variables: KeyValue[];
   config: LoadPlanConfig;
   /** What was not converted, or converted only in part. */
@@ -657,6 +658,14 @@ export function importedRequestIds(nodes: HttpCollectionNode[], collectionId: st
   return under(null);
 }
 
+/** The collection of an import. */
+export const jmeterCollection = (imported: JMeterImport): ImportHttpCollectionPayload => ({
+  name: imported.name,
+  items: imported.items,
+  script: imported.script,
+  variables: moveToCollection(imported.variables).collection,
+});
+
 /** The scenario of an import, once its requests are saved (`nodeIds` in the order of `requests`). */
 export function jmeterScenario(imported: JMeterImport, nodeIds: string[]): ScenarioDefinition {
   const steps: ScenarioStep[] = imported.steps.flatMap((step): ScenarioStep[] => {
@@ -666,7 +675,8 @@ export function jmeterScenario(imported: JMeterImport, nodeIds: string[]): Scena
   });
   return {
     description: `Imported from the JMeter test plan "${imported.planName}"${imported.name === imported.planName ? '' : `, thread group "${imported.name}"`}.`,
-    variables: imported.variables,
+    // The others are read from the collection.
+    variables: moveToCollection(imported.variables).scenario,
     steps,
     iterations: 1,
     delayMs: 0,
