@@ -8,6 +8,7 @@
  *   __host_send(json)              → Promise<json of the response>
  *   __host_crypto(json)            → Promise<digest text>
  *   __host_uuid()                  → string
+ *   __host_generated(name)         → value of a built-in variable ($guid), or undefined
  *
  * `__stateJson` holds the variables and the request; `__result()` returns
  * what the script changed, as JSON.
@@ -90,9 +91,21 @@ function __resolved(key) {
   return undefined;
 }
 
+// Values may use other variables, up to a few levels.
 function __replace(text, lookup) {
-  return __text(text).replace(__VARIABLE, (match, key) => {
-    const value = lookup(key);
+  let resolved = __text(text);
+  for (let depth = 0; depth < 5 && resolved.includes('{{'); depth += 1) {
+    const next = __replaceOnce(resolved, lookup);
+    if (next === resolved) break;
+    resolved = next;
+  }
+  return resolved;
+}
+
+function __replaceOnce(text, lookup) {
+  return text.replace(__VARIABLE, (match, key) => {
+    const own = lookup(key);
+    const value = own === undefined ? __host_generated(key) : own;
     return value === undefined ? match : value;
   });
 }

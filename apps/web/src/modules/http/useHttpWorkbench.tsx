@@ -9,6 +9,7 @@ import type { ModuleWorkbench, ShellApi, TabPresentation } from '../../core/work
 import { aiApi } from '../../core/ai/api';
 import { httpApi } from './api';
 import { attachToChat, useChatLink } from '../../core/ai/chatLink';
+import type { ImportBatch, ParsedImport } from './lib/import-batch';
 import { buildReport, hasPlaceholder } from './lib/ai-report';
 import CollectionsPanel, { type CollectionsActions, type CollectionsControls } from './components/CollectionsPanel';
 import CertificatesDialog from './components/CertificatesDialog';
@@ -16,7 +17,7 @@ import EnvironmentsDialog from './components/EnvironmentsDialog';
 import ExportDialog from './components/ExportDialog';
 import HttpRequestView from './components/HttpRequestView';
 import HttpSidebar from './components/HttpSidebar';
-import ImportDialog, { type ParsedImport } from './components/ImportDialog';
+import ImportDialog from './components/ImportDialog';
 import { parseCurl } from './lib/curl';
 import { METHOD_COLORS, methodShort } from '../../core/lib/methodStyle';
 import RunnerDialog from './components/RunnerDialog';
@@ -41,6 +42,7 @@ import { variableSources, type VariableOrigin } from './lib/variable-sources';
 import { fileBase64, pickedFiles } from './lib/pickedFiles';
 import {
   createRequest,
+  fillVariables,
   filesInMemory,
   newId,
   resolveVariables,
@@ -373,7 +375,7 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
         contents[row.id] = await fileBase64(file);
       }
       const response = await httpApi.send(toSendRequest(sent, variables, null, contents, oauthOwnerFor(tab)), controller.signal);
-      const testResults = runTests(request.tests, response, (text) => resolveVariables(text, variables));
+      const testResults = runTests(request.tests, response, (text) => fillVariables(text, variables));
       const extractResults = request.extracts.length
         ? await saveExtracted(collection?.id ?? null, extractValues(request.extracts, response), scriptChanges)
         : [];
@@ -560,7 +562,18 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
   // Import
   // ---------------------------------------------------------------------------
 
-  const importParsed = async (parsed: ParsedImport): Promise<boolean> => {
+  /** Imports the files in order and stops at the first that fails. */
+  const importBatch = async ({ imports, selectEnvironment }: ImportBatch): Promise<boolean> => {
+    let select = selectEnvironment || !environments.active;
+    for (const parsed of imports) {
+      if (!(await importParsed(parsed, select))) return false;
+      // The first environment is the one selected.
+      if (parsed.kind === 'environment') select = false;
+    }
+    return true;
+  };
+
+  const importParsed = async (parsed: ParsedImport, selectEnvironment: boolean): Promise<boolean> => {
     if (parsed.kind === 'curl') {
       openTab(parsed.request);
       return true;
@@ -593,7 +606,7 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
     const variables = parsed.variables.map((variable) => ({ id: newId(), ...variable }));
     if (parsed.kind === 'environment') {
       const saved = await environments.save(null, { name: parsed.name, variables });
-      if (saved && !environments.active) environments.setActiveId(saved.id);
+      if (saved && selectEnvironment) environments.setActiveId(saved.id);
       return saved !== null;
     }
     const imported = await change(() =>
@@ -912,7 +925,7 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
             variables={settingsVariables(settingsTarget)}
           />
         )}
-        {importOpen && <ImportDialog onImport={importParsed} onClose={() => setImportOpen(false)} />}
+        {importOpen && <ImportDialog activeEnvironment={environments.active ? environments.variables : null} onImport={importBatch} onClose={() => setImportOpen(false)} />}
         {environmentsOpen && (
           <EnvironmentsDialog
             environments={environments}

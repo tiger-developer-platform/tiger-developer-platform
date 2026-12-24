@@ -182,6 +182,12 @@ describe('pre-request scripts', () => {
     assert.match(locals.uuid, /^[0-9a-f-]{36}$/);
   });
 
+  it('fills in built-in variables', async () => {
+    const outcome = await run(`tdp.variables.set('id', tdp.variables.replaceIn('{{$guid}} {{$nope}}'));`);
+    assert.equal(outcome.error, null);
+    assert.match(outcome.state.locals.id, /^[0-9a-f-]{36} \{\{\$nope\}\}$/);
+  });
+
   it('has the API as tdp and as pm, the same object', async () => {
     const outcome = await run(`
       tdp.environment.set('a', '1');

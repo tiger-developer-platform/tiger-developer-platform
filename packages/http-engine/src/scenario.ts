@@ -3,7 +3,8 @@ import type { DatabaseType, HttpCollectionNode, HttpHeader, HttpMethod, HttpSend
 import { createData, type ScenarioData } from './scenario-data.ts';
 import { conditionHolds, createCondition, createRetry, DEFAULT_RETRY, describeCondition, type StepCondition, type StepRetry } from './scenario-flow.ts';
 import { fillQueryVariables, keptQuery, queryResponse, queryTitle, type ResultQuery } from './scenario-query.ts';
-import { newId, resolveVariables, type HttpRequestDraft, type KeyValue, type Variables } from './request.ts';
+import { fillGenerated } from './generated.ts';
+import { fillVariables, newId, resolveVariables, type HttpRequestDraft, type KeyValue, type Variables } from './request.ts';
 import type { RunItem } from './runner.ts';
 import { applyScriptRequest, type ScriptLog, type ScriptOutcome } from './script.ts';
 import { createExtracts, createTests, extractValues, QUERY_SOURCE_LABELS, runTests, type ExtractResult, type ExtractRow, type TestResult, type TestRow, type VariableScope } from './tests.ts';
@@ -333,7 +334,8 @@ export async function runScenario(definition: ScenarioDefinition, signal: AbortS
   };
   const environment: Variables = { ...deps.environmentVariables };
   const scenario: Variables = {};
-  for (const variable of definition.variables) if (variable.enabled && variable.name.trim()) scenario[variable.name.trim()] = variable.value;
+  // A generated value ({{$guid}}) is made once here, so all steps of the run share it.
+  for (const variable of definition.variables) if (variable.enabled && variable.name.trim()) scenario[variable.name.trim()] = fillGenerated(variable.value);
   const saved: Variables = {};
   const set = (layer: Variables, values: Record<string, string | null>) => {
     for (const [name, value] of Object.entries(values)) {
@@ -368,7 +370,7 @@ export async function runScenario(definition: ScenarioDefinition, signal: AbortS
     result.status = output.rowCount;
     result.totalMs = output.durationMs;
     result.query = keptQuery(connection.name, query, output);
-    result.tests = runTests(step.tests, response, (value) => resolveVariables(value, variables), QUERY_SOURCE_LABELS);
+    result.tests = runTests(step.tests, response, (value) => fillVariables(value, variables), QUERY_SOURCE_LABELS);
     result.extracts = extractValues(step.extracts, response);
   };
 
@@ -400,7 +402,10 @@ export async function runScenario(definition: ScenarioDefinition, signal: AbortS
     }
     if (!request.url.trim()) throw new Error('The request has no URL.');
     const variables = { ...collection, ...environment, ...scenario, ...saved, ...data, ...locals };
-    result.url = resolveVariables(request.url, variables);
+    const url = resolveVariables(request.url, variables);
+    result.url = fillGenerated(url);
+    // The address is sent with the generated values the result shows.
+    if (result.url !== url) request = { ...request, url: result.url };
     const prepared = await deps.prepare({ ...resolved, request }, variables);
     // Set before sending: a request without an answer has it too.
     if (deps.keepRequests) result.sent = prepared;
@@ -410,7 +415,7 @@ export async function runScenario(definition: ScenarioDefinition, signal: AbortS
     result.response = keptResponse(response);
     const tests = [...(step.requestChecks ? request.tests : []), ...step.tests];
     const extracts = [...(step.requestChecks ? request.extracts : []), ...step.extracts];
-    result.tests = runTests(tests, response, (value) => resolveVariables(value, variables));
+    result.tests = runTests(tests, response, (value) => fillVariables(value, variables));
     result.extracts = extractValues(extracts, response);
   };
 

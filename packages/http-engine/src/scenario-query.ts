@@ -1,7 +1,8 @@
 import type { DatabaseType, HttpSendResponse, QueryResult } from '@tiger-developer-platform/contracts';
 
+import { generatedVariable } from './generated.ts';
 import { parameterLiteral } from './queryParameters.ts';
-import type { Variables } from './request.ts';
+import { fillVariables, type Variables } from './request.ts';
 
 /*
  * Database steps of test scenarios: a query on a saved connection whose
@@ -58,8 +59,9 @@ export function fillQueryVariables(query: string, variables: Variables, type: Da
       const match = PLACEHOLDER.exec(rest);
       if (match) {
         const name = match[1];
-        if (!Object.prototype.hasOwnProperty.call(variables, name)) throw new Error(`The variable "${name}" is not defined.`);
-        output += quote ? inString(variables[name], quote, type) : literal(variables[name], type, name);
+        const value = Object.prototype.hasOwnProperty.call(variables, name) ? fillVariables(variables[name], variables) : generatedVariable(name)?.generate();
+        if (value === undefined) throw new Error(`The variable "${name}" is not defined.`);
+        output += quote ? inString(value, quote, type) : literal(value, type, name);
         index += match[0].length;
         continue;
       }

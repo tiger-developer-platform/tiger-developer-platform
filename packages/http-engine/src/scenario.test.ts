@@ -173,6 +173,17 @@ describe('runScenario', () => {
     assert.equal(summary.steps, 4);
   });
 
+  it('shares a generated scenario value between steps and shows the address as sent', async () => {
+    const { run, sent, results } = setup({
+      steps: [requestStep('orders'), requestStep('orders')],
+      variables: [{ id: 'v', name: 'userId', value: '{{$guid}}', enabled: true }],
+    });
+    await run();
+    assert.match(sent[0].url, /\/users\/[0-9a-f-]{36}\/orders$/);
+    assert.equal(sent[1].url, sent[0].url);
+    assert.equal(results[0].url, sent[0].url);
+  });
+
   it('stops when cancelled', async () => {
     const controller = new AbortController();
     controller.abort();

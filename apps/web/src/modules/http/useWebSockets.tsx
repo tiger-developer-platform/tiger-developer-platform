@@ -6,7 +6,7 @@ import type { TabStore } from '../../core/workbench/useTabStore';
 import { httpApi } from './api';
 import WebSocketView from './components/WebSocketView';
 import type { Environments } from './hooks/useEnvironments';
-import { newId, resolveVariables, urlLabel } from '@tiger-developer-platform/http-engine/request';
+import { fillVariables, newId, urlLabel } from '@tiger-developer-platform/http-engine/request';
 import { appendEntries, entryOf, toConnect, toMessage, type WebSocketDraft, type WebSocketEntry } from './lib/websocket';
 import { createWebSocketTab, isWebSocketTab, openSockets, type HttpModuleTab, type WebSocketTab } from './tabs';
 
@@ -101,7 +101,7 @@ export function useWebSockets(store: TabStore<HttpModuleTab>, environments: Envi
   const send = (id: string) => {
     const tab = tabById(id);
     if (!tab?.connectionId) return;
-    const message = toMessage(resolveVariables(tab.draft.message, environments.variables), tab.draft.format);
+    const message = toMessage(fillVariables(tab.draft.message, environments.variables), tab.draft.format);
     if ('error' in message) {
       problem(id, message.error);
       return;

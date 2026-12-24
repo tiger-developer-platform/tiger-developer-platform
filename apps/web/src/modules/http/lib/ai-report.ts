@@ -2,6 +2,7 @@ import type { HttpHeader, HttpSendResponse } from '@tiger-developer-platform/con
 import {
   AUTH_SECRET_FIELDS,
   describeAuth,
+  fillVariables,
   isVariableReference,
 
   resolveVariables,
@@ -12,6 +13,7 @@ import {
   type RequestAuth,
   type Variables,
 } from '@tiger-developer-platform/http-engine/request';
+import { generatedVariable } from '@tiger-developer-platform/http-engine/generated';
 import type { ScriptLog } from '@tiger-developer-platform/http-engine/script';
 import { MASK, MIN_SECRET, replaceSecretFields, SECRET_NAME, secretReplacer } from '@tiger-developer-platform/http-engine/secrets';
 import type { TestResult } from '@tiger-developer-platform/http-engine/tests';
@@ -179,7 +181,7 @@ export function buildReport(input: ReportInput): AiReport {
     const parts = request.bodyMode === 'graphql' ? [['GraphQL query', request.graphql.query], ['GraphQL variables', request.graphql.variables]] : [['Body', request.body]];
     for (const [title, text] of parts) {
       if (!sendBodies || text.length > BODY_LIMIT) bodyIncomplete = true;
-      section(title, [sendBodies ? body(text) : `${NOT_SENT} ${text.length} characters${request.bodyMode === 'json' ? `, ${jsonState(resolveVariables(text, variables))}` : ''}`]);
+      section(title, [sendBodies ? body(text) : `${NOT_SENT} ${text.length} characters${request.bodyMode === 'json' ? `, ${jsonState(fillVariables(text, variables))}` : ''}`]);
     }
   }
 
@@ -195,7 +197,7 @@ export function buildReport(input: ReportInput): AiReport {
     'Variables the request uses',
     used.map((name) => {
       const source = input.variables[name];
-      if (!source) return `${name}: NOT DEFINED`;
+      if (!source) return generatedVariable(name) ? `${name}: built in, a new value on each use` : `${name}: NOT DEFINED`;
       const from = `(${source.origin})`;
       if (!source.value) return `${name}: empty ${from}`;
       return `${name}: ${source.secret || SECRET_NAME.test(name) ? 'secret value, set' : cut(hider.text(source.value), VALUE_LIMIT)} ${from}`;

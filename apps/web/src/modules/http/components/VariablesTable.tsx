@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { HttpEnvironmentVariable } from '@tiger-developer-platform/contracts';
 
 import { Lock, Trash2 } from '../../../core/icons';
+import { GENERATED_VARIABLES } from '@tiger-developer-platform/http-engine/generated';
 import { newId } from '@tiger-developer-platform/http-engine/request';
 
 const emptyVariable = (): HttpEnvironmentVariable => ({ id: newId(), name: '', value: '', enabled: true, secret: false });
@@ -127,6 +128,16 @@ export default function VariablesTable({ variables, onChange }: VariablesTablePr
       <p className="text-[11px] leading-relaxed text-(--c-626b7a)">
         Secret values (<Lock size={10} className="inline text-amber-400" />) are kept in the OS credential store and are
         hidden here until you click them. Use them for tokens and passwords instead of writing these into requests.
+      </p>
+      <p className="text-[11px] leading-relaxed text-(--c-626b7a)">
+        Built in, with a new value on each use:{' '}
+        {GENERATED_VARIABLES.map((variable, index) => (
+          <span key={variable.name}>
+            {index > 0 && ', '}
+            <span className="font-mono text-(--c-858d9b)" title={variable.description}>{`{{${variable.name}}}`}</span>
+          </span>
+        ))}
+        , and Postman&apos;s other names such as <span className="font-mono text-(--c-858d9b)">{'{{$randomEmail}}'}</span>.
       </p>
     </>
   );

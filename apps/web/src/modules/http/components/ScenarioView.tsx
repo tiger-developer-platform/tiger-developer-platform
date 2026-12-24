@@ -296,7 +296,8 @@ export default function ScenarioView({
               <div className="h-full overflow-auto">
                 <p className="px-3 pt-3 text-[11px] leading-relaxed text-(--c-626b7a)">
                   Test data of the scenario, used as <span className="font-mono">{'{{name}}'}</span> in its requests. They win over the environment and
-                  collection values; values saved by steps and data file rows win over them. Keep secrets in an environment.
+                  collection values; values saved by steps and data file rows win over them. Keep secrets in an environment. A value of{' '}
+                  <span className="font-mono">{'{{$guid}}'}</span> is made once per run, so all steps share it.
                 </p>
                 <KeyValueEditor
                   rows={definition.variables}

@@ -1,4 +1,4 @@
-import { resolveVariables, type Variables } from './request.ts';
+import { fillVariables, type Variables } from './request.ts';
 
 /*
  * Flow control of scenario steps: a condition that decides whether a step
@@ -70,7 +70,7 @@ export function conditionHolds(condition: StepCondition | null, variables: Varia
   const name = condition?.variable.trim();
   if (!condition || !name) return true;
   const actual = Object.prototype.hasOwnProperty.call(variables, name) ? variables[name] : undefined;
-  const expected = resolveVariables(condition.value, variables);
+  const expected = fillVariables(condition.value, variables);
   switch (condition.operator) {
     case 'isSet':
       return actual !== undefined && actual !== '';

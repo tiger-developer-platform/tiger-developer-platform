@@ -282,6 +282,14 @@ describe('JMeter request bodies', () => {
     assert.match(notices, /urlencoded form/);
   });
 
+  it('turns the functions that have a built-in variable into it and reports the others', () => {
+    const { request, notices } = convert(
+      plan(argument('id', '\${__UUID()}') + argument('at', '\${__time(/1000,)}') + argument('n', '\${__Random(0,1000)}') + argument('ms', '\${__time()}') + argument('die', '\${__Random(1,6)}')),
+    );
+    assert.deepEqual(request.form.map((row) => row.value), ['{{$guid}}', '{{$timestamp}}', '{{$randomInt}}', '\${__time()}', '\${__Random(1,6)}']);
+    assert.match(notices, /not evaluated: __Random, __time\./);
+  });
+
   it('does not encode values twice', () => {
     const { request } = convert(plan(argument('mail', 'a%40b.c') + argument('raw', 'a%40b', true) + argument('odd', '100%') + argument('v', '\${user}')));
     assert.deepEqual(request.form.map((row) => row.value), ['a@b.c', 'a%40b', '100%', '{{user}}']);

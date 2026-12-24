@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type InputHTMLAttributes, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 
+import { generatedVariable } from '@tiger-developer-platform/http-engine/generated';
+
 import { ExternalLink, Loader2, Lock } from '../../../core/icons';
 import { variableAt, variableSpans, type VariableOrigin, type VariableSource } from '../lib/variable-sources';
 
@@ -108,7 +110,7 @@ export default function VariableUrlField({
   // A variable that went away (the address was edited) has nothing to show.
   const popover = shown && spans.some((span) => span.name === shown.name) ? shown : null;
 
-  const markClass = (name: string) => (sources[name] ? 'bg-blue-500/20 ring-1 ring-blue-500/30' : 'bg-amber-500/20 ring-1 ring-amber-500/40');
+  const markClass = (name: string) => (sources[name] || generatedVariable(name) ? 'bg-blue-500/20 ring-1 ring-blue-500/30' : 'bg-amber-500/20 ring-1 ring-amber-500/40');
 
   return (
     <div className="relative h-8 min-w-0 flex-1">
@@ -230,7 +232,8 @@ function VariablePopover({
   const originLabel = (origin: VariableOrigin) =>
     origin === 'environment' ? `Environment · ${environmentName ?? ''}` : `Collection · ${collectionName ?? ''}`;
   const changed = source !== undefined && draft !== source.value;
-  const targets: VariableOrigin[] = source ? [source.origin] : ([environmentName && 'environment', collectionName && 'collection'].filter(Boolean) as VariableOrigin[]);
+  const builtIn = source ? undefined : generatedVariable(name);
+  const targets: VariableOrigin[] = builtIn ? [] : source ? [source.origin] : ([environmentName && 'environment', collectionName && 'collection'].filter(Boolean) as VariableOrigin[]);
 
   return (
     <div
@@ -260,6 +263,8 @@ function VariablePopover({
           >
             {originLabel(source.origin)}
           </span>
+        ) : builtIn ? (
+          <span className="shrink-0 rounded bg-blue-500/15 px-1.5 py-0.5 text-[10px] font-medium text-blue-300">Built in</span>
         ) : (
           <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">Not defined</span>
         )}
@@ -303,7 +308,7 @@ function VariablePopover({
           </>
         ) : (
           <p className="leading-relaxed text-(--c-858d9b)">
-            Select an environment or save the request in a collection to define this variable.
+            {builtIn ? `${builtIn.description} A new value is made each time it is sent.` : 'Select an environment or save the request in a collection to define this variable.'}
           </p>
         )}
         <p className="truncate font-mono text-[11px] text-(--c-626b7a)" title={resolvedUrl}>

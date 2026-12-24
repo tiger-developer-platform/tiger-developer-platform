@@ -134,10 +134,22 @@ const enabled = (node: TreeNode) => node.element.attributes.enabled !== 'false';
 const nameOf = (node: TreeNode) => node.element.attributes.testname?.trim() || node.element.name;
 const guiOf = (node: TreeNode) => node.element.attributes.guiclass ?? '';
 
-/** `${name}` written as `{{name}}`; JMeter functions (`${__…}`) are kept and reported. */
+/** The built-in variable that does what a JMeter function call does, if there is one. */
+function builtIn(call: string): string | null {
+  const text = call.replace(/\s/g, '');
+  if (/^__UUID(\(\))?$/.test(text)) return '{{$guid}}';
+  // Without "/1000" the function gives milliseconds, which has no built-in variable.
+  if (/^__time\(\/1000,?\)$/.test(text)) return '{{$timestamp}}';
+  if (/^__Random\(0,1000,?\)$/.test(text)) return '{{$randomInt}}';
+  return null;
+}
+
+/** `${name}` written as `{{name}}`; JMeter functions (`${__…}`) without a built-in variable are kept and reported. */
 function variables(text: string, functions: Set<string>): string {
   return text.replace(/\$\{([^{}]+)\}/g, (whole, inner: string) => {
     if (inner.startsWith('__')) {
+      const variable = builtIn(inner);
+      if (variable) return variable;
       functions.add(inner.split('(')[0]);
       return whole;
     }
@@ -521,7 +533,7 @@ export function convertJMeter(source: string): JMeterImport {
   converter.walk(group.children, converter.scopeOf(group.children, planScope, 'group'));
   if (!converter.requests.length) throw new Error(`"${nameOf(group)}" has no enabled HTTP request.`);
   if (converter.functions.size) {
-    converter.notices.add(`JMeter functions are not evaluated: ${[...converter.functions].sort().join(', ')}. Replace them with variables or a pre-request script.`);
+    converter.notices.add(`These JMeter functions are not evaluated: ${[...converter.functions].sort().join(', ')}. Replace them with variables or a pre-request script.`);
   }
 
   const profile = profileOf(group.element, converter.notices, nameOf(group));

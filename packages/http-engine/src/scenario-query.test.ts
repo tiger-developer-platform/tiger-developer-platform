@@ -20,6 +20,10 @@ describe('fillQueryVariables', () => {
     assert.equal(fillQueryVariables('SELECT "{{id}}" -- {{missing}}\n/* {{missing}} */ FROM t', variables, 'postgresql'), 'SELECT "42" -- {{missing}}\n/* {{missing}} */ FROM t');
   });
 
+  it('makes built-in variables', () => {
+    assert.match(fillQueryVariables('SELECT {{$guid}}, {{$randomInt}}', variables, 'sqlite'), /^SELECT '[0-9a-f-]{36}', \d+$/);
+  });
+
   it('fails on unknown variables', () => {
     assert.throws(() => fillQueryVariables('SELECT {{nope}}', variables, 'sqlite'), /"nope" is not defined/);
   });

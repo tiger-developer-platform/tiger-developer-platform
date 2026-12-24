@@ -42,7 +42,14 @@ export type PostmanImport =
       folders: number;
       warnings: string[];
     }
-  | { kind: 'environment'; name: string; variables: ImportedVariable[]; warnings: string[] };
+  | {
+      kind: 'environment';
+      name: string;
+      variables: ImportedVariable[];
+      /** Postman's globals rather than an environment. */
+      globals?: true;
+      warnings: string[];
+    };
 
 type Json = Record<string, unknown>;
 
@@ -73,6 +80,24 @@ export function readBehavior(value: unknown, options: RequestOptions): RequestOp
   });
 }
 
+/** Variables of a collection, folder, environment or globals export; older files name them by id. */
+const readVariables = (value: unknown): ImportedVariable[] =>
+  list(value)
+    .filter(isObject)
+    .map((row) => ({
+      name: (str(row.key) || str(row.id)).replace(/[{}\r\n]/g, '').trim(),
+      value: typeof row.value === 'object' && row.value !== null ? JSON.stringify(row.value) : str(row.value),
+      enabled: row.enabled !== false && row.disabled !== true,
+      secret: row.type === 'secret',
+    }))
+    .filter((variable) => variable.name);
+
+/** The address with Postman's path variables (/users/:id) written in; one without a value becomes {{id}}. */
+function withPathVariables(url: string, variables: ImportedVariable[]): string {
+  const [, base, rest] = /^([^?#]*)(.*)$/s.exec(url)!;
+  const values = new Map(variables.map((variable) => [variable.name, variable.value]));
+  return base.replace(/\/:([^/:{}]+)/g, (match, name: string) => (values.has(name) ? `/${values.get(name) || `{{${name}}}`}` : match)) + rest;
+}
 
 /** Reads a Postman collection (v2.0 / v2.1) or environment export. Throws when it is neither. */
 export function parsePostman(text: string): PostmanImport {
@@ -84,20 +109,14 @@ export function parsePostman(text: string): PostmanImport {
   }
   if (!isObject(data)) throw new Error('The file is not a Postman export.');
 
-  // Environment export.
-  if (Array.isArray(data.values) && (data._postman_variable_scope === 'environment' || typeof data.name === 'string')) {
+  // Environment or globals export.
+  const globals = data._postman_variable_scope === 'globals';
+  if (Array.isArray(data.values) && (globals || data._postman_variable_scope === 'environment' || typeof data.name === 'string')) {
     return {
       kind: 'environment',
-      name: str(data.name).trim() || 'Imported environment',
-      variables: list(data.values)
-        .filter(isObject)
-        .filter((row) => str(row.key))
-        .map((row) => ({
-          name: str(row.key).replace(/[{}\r\n]/g, ''),
-          value: str(row.value),
-          enabled: row.enabled !== false,
-          secret: row.type === 'secret',
-        })),
+      name: str(data.name).trim() || (globals ? 'Postman globals' : 'Imported environment'),
+      variables: readVariables(data.values),
+      ...(globals ? { globals } : {}),
       warnings: [],
     };
   }
@@ -180,7 +199,8 @@ export function parsePostman(text: string): PostmanImport {
     if (typeof value === 'string') return { url: value, disabledQuery: [] };
     if (!isObject(value)) return { url: '', disabledQuery: [] };
     const disabledQuery = readRows(value.query).filter((row) => !row.enabled);
-    if (typeof value.raw === 'string') return { url: value.raw, disabledQuery };
+    const pathVariables = readVariables(value.variable);
+    if (typeof value.raw === 'string') return { url: withPathVariables(value.raw, pathVariables), disabledQuery };
     const host = Array.isArray(value.host) ? value.host.map(str).join('.') : str(value.host);
     const path = Array.isArray(value.path) ? value.path.map(str).join('/') : str(value.path);
     const query = readRows(value.query)
@@ -190,7 +210,7 @@ export function parsePostman(text: string): PostmanImport {
     const protocol = str(value.protocol);
     const port = str(value.port);
     const url = `${protocol ? `${protocol}://` : ''}${host}${port ? `:${port}` : ''}${path ? `/${path.replace(/^\//, '')}` : ''}${query ? `?${query}` : ''}`;
-    return { url, disabledQuery };
+    return { url: withPathVariables(url, pathVariables), disabledQuery };
   };
 
   const readRequest = (value: unknown, name: string): HttpRequestDraft => {
@@ -266,8 +286,12 @@ export function parsePostman(text: string): PostmanImport {
   };
 
 
+  const variables = readVariables(data.variable);
+
   const readItems = (items: unknown[]): HttpImportItem[] =>
     items.filter(isObject).map((item) => {
+      // Folders have no variables of their own here: the collection gets them.
+      for (const variable of readVariables(item.variable)) if (!variables.some((row) => row.name === variable.name)) variables.push(variable);
       const name = str(item.name).trim().slice(0, 200) || 'Untitled';
       const events = readPostmanEvents(item.event);
       if (events.otherScripts) warnings.add('Test scripts were left out (checks are set in each request\'s Tests tab).');
@@ -314,15 +338,7 @@ export function parsePostman(text: string): PostmanImport {
     items,
     auth: collectionAuth,
     script: collectionEvents.preRequest,
-    variables: list(data.variable)
-      .filter(isObject)
-      .filter((row) => str(row.key))
-      .map((row) => ({
-        name: str(row.key).replace(/[{}\r\n]/g, ''),
-        value: str(row.value),
-        enabled: row.disabled !== true,
-        secret: row.type === 'secret',
-      })),
+    variables,
     requests,
     folders,
     warnings: [...warnings],

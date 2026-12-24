@@ -9,6 +9,7 @@ import type {
   HttpTlsProtocol,
 } from '@tiger-developer-platform/contracts';
 
+import { fillGenerated, generatedVariable } from './generated.ts';
 import { createGraphql, graphqlBody, type GraphqlDraft } from './graphql.ts';
 import { createExtracts, createTests, type ExtractRow, type TestRow } from './tests.ts';
 
@@ -350,22 +351,36 @@ export function variablesOf(environment: { variables: Array<{ name: string; valu
   return variables;
 }
 
+/** How deep variables may use other variables in their values. */
+const NESTING_LIMIT = 5;
+
 const VARIABLE = /\{\{\s*([^{}\s][^{}]*?)\s*\}\}/g;
 
-/** Replaces {{name}} with the variable's value; unknown names stay as they are. */
+/**
+ * Replaces {{name}} with the variable's value, which may use other variables
+ * ({{base}}/v1); unknown names stay as they are, and so do the built-in ones ({{$guid}}), so a preview does not keep changing.
+ */
 export function resolveVariables(text: string, variables: Variables): string {
   if (!text.includes('{{')) return text;
-  return text.replace(VARIABLE, (match, name: string) =>
-    Object.prototype.hasOwnProperty.call(variables, name) ? variables[name] : match,
-  );
+  let resolved = text;
+  // Limited, since variables can refer to each other in a circle.
+  for (let depth = 0; depth < NESTING_LIMIT && resolved.includes('{{'); depth += 1) {
+    const next = resolved.replace(VARIABLE, (match, name: string) => (Object.prototype.hasOwnProperty.call(variables, name) ? variables[name] : match));
+    if (next === resolved) break;
+    resolved = next;
+  }
+  return resolved;
 }
+
+/** The text as sent: its variables, then the built-in ones, which get new values on every call. */
+export const fillVariables = (text: string, variables: Variables): string => fillGenerated(resolveVariables(text, variables));
 
 /** Names of the {{variables}} a text uses, in order of first use. */
 export function variableNames(text: string): string[] {
   return [...new Set([...text.matchAll(VARIABLE)].map((match) => match[1]))];
 }
 
-/** Variables the request uses that the environment does not define. */
+/** Variables the request uses that neither the environment defines nor the app generates. */
 export function unresolvedVariables(draft: HttpRequestDraft, variables: Variables): string[] {
   const texts = [
     draft.url,
@@ -384,8 +399,9 @@ export function unresolvedVariables(draft: HttpRequestDraft, variables: Variable
     ...(draft.auth.type === 'apikey' ? [draft.auth.keyName, draft.auth.keyValue] : []),
     ...(draft.auth.type === 'oauth2' ? oauthTexts(draft.auth) : []),
   ];
-  return [...new Set(texts.flatMap(variableNames))].filter(
-    (name) => !Object.prototype.hasOwnProperty.call(variables, name),
+  // Names left after filling in: those of the text and of the values it uses.
+  return [...new Set(texts.flatMap((text) => variableNames(resolveVariables(text, variables))))].filter(
+    (name) => !Object.prototype.hasOwnProperty.call(variables, name) && !generatedVariable(name),
   );
 }
 
@@ -420,9 +436,9 @@ export function oauthConfig(auth: RequestAuth, insecure = false): HttpOAuthConfi
   };
 }
 
-/** The request with every {{variable}} replaced. */
-export function applyVariables(draft: HttpRequestDraft, variables: Variables): HttpRequestDraft {
-  const resolve = (text: string) => resolveVariables(text, variables);
+/** The request with every {{variable}} replaced; `fill` says how. */
+export function applyVariables(draft: HttpRequestDraft, variables: Variables, fill = resolveVariables): HttpRequestDraft {
+  const resolve = (text: string) => fill(text, variables);
   const resolveRows = (rows: KeyValue[]) => rows.map((row) => ({ ...row, name: resolve(row.name), value: resolve(row.value) }));
   return {
     ...draft,
@@ -633,7 +649,7 @@ export function toSendRequest(
   fileContents: Record<string, string> = {},
   oauthOwner: string | null = null,
 ): HttpSendRequest {
-  const draft = applyVariables(withInheritedAuth(source, inheritedAuth), variables);
+  const draft = applyVariables(withInheritedAuth(source, inheritedAuth), variables, fillVariables);
   const oauth =
     draft.auth.type === 'oauth2' && oauthOwner ? { owner: oauthOwner, config: oauthConfig(draft.auth, draft.options.insecure) } : null;
   const multipart = multipartParts(draft, fileContents);

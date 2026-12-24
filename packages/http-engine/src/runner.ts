@@ -1,6 +1,6 @@
 import type { HttpCollectionNode, HttpMethod, HttpSendRequest, HttpSendResponse } from '@tiger-developer-platform/contracts';
 
-import { createRequest, resolveVariables, type HttpRequestDraft, type Variables } from './request.ts';
+import { createRequest, fillVariables, type HttpRequestDraft, type Variables } from './request.ts';
 import { applyScriptRequest, type ScriptLog, type ScriptOutcome, type VariableChanges } from './script.ts';
 import { extractValues, runTests, type ExtractResult, type TestResult, type VariableScope } from './tests.ts';
 
@@ -176,7 +176,7 @@ export async function runCollection(items: RunItem[], options: RunOptions, deps:
         const response = await deps.send(await deps.prepare({ ...item, request }, variables), options.signal);
         step.status = response.status;
         step.totalMs = response.totalMs;
-        step.tests = runTests(request.tests, response, (text) => resolveVariables(text, variables));
+        step.tests = runTests(request.tests, response, (text) => fillVariables(text, variables));
         step.extracts = extractValues(request.extracts, response);
         const values: Record<VariableScope, Record<string, string>> = { collection: {}, environment: {} };
         for (const extract of step.extracts) if (extract.value !== null) values[extract.scope][extract.variable] = extract.value;

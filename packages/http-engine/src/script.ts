@@ -1,6 +1,7 @@
 import type { HttpSendRequest, HttpSendResponse } from '@tiger-developer-platform/contracts';
 import type { QuickJSContext, QuickJSDeferredPromise, QuickJSHandle, QuickJSRuntime, QuickJSWASMModule } from 'quickjs-emscripten-core';
 
+import { generatedVariable } from './generated.ts';
 import { HTTP_METHODS, bodyAllowed, keyValue, paramsFromUrl, withScheme, type HttpRequestDraft, type Variables } from './request.ts';
 import { SCRIPT_PRELUDE } from './script-prelude.ts';
 import type { VariableScope } from './tests.ts';
@@ -251,6 +252,7 @@ async function runOne(
     stateHandle.dispose();
     syncFunction('__host_log', (level, text) => log((['log', 'info', 'warn', 'error', 'debug'].includes(level) ? level : 'log') as ScriptLogLevel, text));
     syncFunction('__host_uuid', () => crypto.randomUUID());
+    syncFunction('__host_generated', (name) => generatedVariable(name)?.generate());
     asyncFunction('__host_crypto', digest);
     asyncFunction('__host_send', async (json) => {
       const spec = JSON.parse(json) as Pick<HttpSendRequest, 'method' | 'url' | 'headers' | 'body'>;

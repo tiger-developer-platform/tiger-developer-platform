@@ -105,9 +105,49 @@ export const toPostmanPreRequestEvent = (script: string) => ({
   script: { type: 'text/javascript', exec: script.replace(/\r\n/g, '\n').split('\n') },
 });
 
+const JSON_BODY = String.raw`(?:pm\.response\.json\(\)|JSON\.parse\(\s*(?:responseBody|pm\.response\.text\(\))\s*\))`;
+const MEMBERS = String.raw`(?:\??\.[A-Za-z_$][\w$]*|(?:\?\.)?\[\s*(?:-?\d+|'[^']*'|"[^"]*")\s*\])*`;
+const DECLARATION = new RegExp(String.raw`\b(?:const|let|var)\s+(\w+)\s*=\s*${JSON_BODY}\s*(?:;|$)`, 'gm');
+const SAVE = new RegExp(
+  String.raw`\b(?:pm\.(environment|collectionVariables|globals)\.set|postman\.set(Environment|Global)Variable)\(\s*(['"])([^'"{}\r\n]+)\3\s*,\s*` +
+    String.raw`(?:pm\.response\.headers\.get\(\s*(['"])([^'"]+)\5\s*\)|(${JSON_BODY}|\w+)(${MEMBERS}))\s*,?\s*\)\s*;?`,
+  'g',
+);
+
+/**
+ * The response values a Postman test script saves into variables, such as
+ * pm.environment.set("token", pm.response.json().token), and whether the
+ * script does anything else.
+ */
+export function readPostmanSaves(script: string): { extracts: ExtractRow[]; rest: boolean } {
+  const code = script.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const bodies = new Set<string>();
+  const extracts: Array<Partial<ExtractRow>> = [];
+  const rest = code
+    .replace(DECLARATION, (_match, name: string) => {
+      bodies.add(name);
+      return '';
+    })
+    .replace(SAVE, (match, scope: string | undefined, legacy: string | undefined, _quote, variable: string, _quote2, header: string | undefined, root: string | undefined, members: string | undefined) => {
+      const target = { variable: variable.trim(), scope: scope === 'environment' || legacy === 'Environment' ? ('environment' as const) : ('collection' as const) };
+      if (header !== undefined) {
+        extracts.push({ ...target, source: 'header', path: header });
+        return '';
+      }
+      if (!root || (/^\w+$/.test(root) && !bodies.has(root))) return match;
+      extracts.push({ ...target, source: 'json', path: (members ?? '').replace(/\?\.(?=\[)|\?/g, '').replace(/^\./, '') });
+      return '';
+    });
+  return { extracts: createExtracts(extracts), rest: rest.trim() !== '' };
+}
+
+/** pm.globals is not supported here: Postman's globals are imported into the collection. */
+const withoutGlobals = (script: string) => script.replace(/\bpm\.globals\b/g, 'pm.collectionVariables');
+
 /**
  * Reads a Postman item's events: its pre-request script, the check rows this
- * app wrote, and whether there are other test scripts (which are left out).
+ * app wrote or the values a test script saves, and whether test scripts do
+ * more than that (which is left out).
  */
 export function readPostmanEvents(events: unknown): {
   preRequest: string;
@@ -124,13 +164,15 @@ export function readPostmanEvents(events: unknown): {
     const exec = Array.isArray(script.exec) ? script.exec.filter((line): line is string => typeof line === 'string') : typeof script.exec === 'string' ? script.exec.split('\n') : [];
     if (exec.every((line) => !line.trim())) continue;
     if (event.listen === 'prerequest') {
-      if (event.disabled !== true) preRequest.push(exec.join('\n'));
+      if (event.disabled !== true) preRequest.push(withoutGlobals(exec.join('\n')));
       continue;
     }
     const marker =
       event.listen === 'test' ? exec.find((line) => line.startsWith(MARKER) || line.startsWith(LEGACY_MARKER)) : undefined;
     if (!marker) {
-      otherScripts = true;
+      const saves = event.listen === 'test' && event.disabled !== true ? readPostmanSaves(exec.join('\n')) : { extracts: [], rest: true };
+      extracts = [...extracts, ...saves.extracts];
+      if (saves.rest) otherScripts = true;
       continue;
     }
     try {
