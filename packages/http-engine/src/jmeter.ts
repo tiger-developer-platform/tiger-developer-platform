@@ -1,13 +1,15 @@
-import type { HttpImportItem, LoadPlanConfig, LoadProfile } from '@tiger-developer-platform/contracts';
+import type { HttpCollectionNode, HttpImportItem, LoadPlanConfig, LoadProfile } from '@tiger-developer-platform/contracts';
 
 import { DEFAULT_LOAD_CONFIG, MAX_SECONDS, MAX_THINK_MS, MAX_USERS } from './load.ts';
 import { HTTP_METHODS, newId, paramsFromUrl, urlWithParams, type KeyValue } from './request.ts';
 import { delayStep, requestStep, type ScenarioDefinition, type ScenarioStep } from './scenario.ts';
+import { convertScript, joinScripts, type ConvertedScript } from './jmeter-script.ts';
 import type { ExtractRow, TestOperator, TestRow, ValueSource } from './tests.ts';
 
 /*
- * JMeter test plans (.jmx) converted to a collection of requests, a scenario
- * that sends them in order and a load test config. JMeter has far more
+ * JMeter test plans (.jmx): each thread group is converted to a collection of
+ * requests, a scenario that sends them in order and a load test config, so
+ * that the ones to import can be chosen. JMeter has far more
  * elements than a scenario has; what cannot be converted is listed in
  * `notices` instead of being dropped silently.
  */
@@ -166,17 +168,51 @@ export type JMeterStep =
   | { kind: 'request'; index: number; tests: TestRow[]; extracts: ExtractRow[] }
   | { kind: 'delay'; ms: number };
 
-export interface JMeterImport {
-  /** Name of the test plan. */
+/** A pre-processor script of the plan. */
+export interface JMeterScript {
   name: string;
-  /** The requests, at the top of a new collection, in the order they run. */
+  /** Where it was put: "collection", "folder …" or "request …". */
+  place: string;
+  /** Why it could not be converted: it is kept there as comments (null: converted). */
+  problem: string | null;
+  code: string;
+}
+
+export interface JMeterImport {
+  /** Name of the thread group (of the test plan, when it has only one). */
+  name: string;
+  /** Name of the test plan. */
+  planName: string;
+  /** What is in the new collection: requests, and folders for the controllers that have scripts. */
+  items: HttpImportItem[];
+  /** Pre-request script of the collection. */
+  script: string;
+  /** The requests of `items`, in the order they run. */
   requests: HttpImportItem[];
+  scripts: JMeterScript[];
   steps: JMeterStep[];
   /** User defined variables, as scenario variables. */
   variables: KeyValue[];
   config: LoadPlanConfig;
   /** What was not converted, or converted only in part. */
   notices: string[];
+}
+
+export interface JMeterGroup {
+  name: string;
+  /** False when it is disabled in JMeter. */
+  enabled: boolean;
+  /** Null when it cannot be imported. */
+  imported: JMeterImport | null;
+  /** Why it cannot be imported. */
+  problem: string | null;
+}
+
+export interface JMeterPlan {
+  /** Name of the test plan. */
+  name: string;
+  /** Its thread groups, in order. */
+  groups: JMeterGroup[];
 }
 
 interface HttpDefaults {
@@ -221,10 +257,16 @@ const CONTROLLERS = new Set(['GenericController', 'TransactionController', 'Loop
 /** Controllers whose requests simply run in order (no loops or conditions). */
 const PLAIN_CONTROLLERS = new Set(['GenericController', 'TransactionController', 'CriticalSectionController']);
 
+const PRE_PROCESSORS = new Set(['JSR223PreProcessor', 'BeanShellPreProcessor']);
+
 class Converter {
   readonly notices = new Set<string>();
   readonly functions = new Set<string>();
+  readonly items: HttpImportItem[] = [];
+  /** Where requests are added: `items`, or the children of a folder. */
+  target = this.items;
   readonly requests: HttpImportItem[] = [];
+  readonly scripts: JMeterScript[] = [];
   readonly steps: JMeterStep[] = [];
   readonly variables: KeyValue[] = [];
   thinkTime: { minMs: number; maxMs: number } | null = null;
@@ -248,6 +290,20 @@ class Converter {
     return collectionProp(element, 'HeaderManager.headers').flatMap((header) => {
       const name = prop(header, 'Header.name').trim();
       return name ? [{ id: newId(), name, value: this.text(prop(header, 'Header.value')), enabled: true }] : [];
+    });
+  }
+
+  /** The enabled pre-processor scripts among `nodes`, converted. */
+  preProcessors(nodes: TreeNode[], place: string): Array<{ name: string; converted: ConvertedScript }> {
+    return nodes.filter((node) => enabled(node) && PRE_PROCESSORS.has(node.element.name)).flatMap((node) => {
+      const { element } = node;
+      const script = prop(element, 'script');
+      const file = prop(element, 'filename').trim();
+      if (!script.trim() && !file) return [];
+      const language = element.name === 'BeanShellPreProcessor' ? 'beanshell' : prop(element, 'scriptLanguage');
+      const converted = convertScript({ name: nameOf(node), language, script, file });
+      this.scripts.push({ name: nameOf(node), place, problem: converted.problem, code: converted.code });
+      return [{ name: nameOf(node), converted }];
     });
   }
 
@@ -293,8 +349,20 @@ class Converter {
         if (!PLAIN_CONTROLLERS.has(element.name)) {
           this.notices.add(`${element.name.replace(/Controller$|Control$/, '')} controller "${nameOf(node)}": its requests run once each, in order.`);
         }
-        this.walk(node.children, this.scopeOf(node.children, scope, 'controller'));
-      } else if (/Sampler$|^JSR223|^BeanShell|^JDBC/.test(element.name) && !element.name.startsWith('HTTP')) {
+        const inner = this.scopeOf(node.children, scope, 'controller');
+        // A script of a controller runs before each request in it: the controller becomes a folder that has it.
+        const script = joinScripts(this.preProcessors(node.children, `folder "${nameOf(node)}"`));
+        const outer = this.target;
+        if (script) {
+          const folder = { kind: 'folder' as const, name: nameOf(node), script, children: [] };
+          outer.push(folder);
+          this.target = folder.children;
+        }
+        this.walk(node.children, inner);
+        this.target = outer;
+      } else if (/^(?:JSR223|BeanShell)(?:PostProcessor|Assertion|Listener)$/.test(element.name)) {
+        this.notices.add(`${nameOf(node)} (${element.name}) was not converted: it runs after the response, where the app has checks and value saves instead of scripts.`);
+      } else if (!PRE_PROCESSORS.has(element.name) && /Sampler$|^JSR223|^BeanShell|^JDBC/.test(element.name) && !element.name.startsWith('HTTP')) {
         this.notices.add(`${nameOf(node)} (${element.name}) was skipped: only HTTP requests are converted.`);
       }
     }
@@ -404,15 +472,21 @@ class Converter {
         pause = Math.round((range.minMs + range.maxMs) / 2);
       } else if (item.name === 'RegexExtractor' || item.name === 'BoundaryExtractor' || item.name === 'XPathExtractor' || item.name === 'XPath2Extractor' || item.name === 'HtmlExtractor') {
         notices.add(`${item.name.replace(/([a-z])([A-Z])/g, '$1 $2')} "${nameOf(child)}" was not converted: add a value save on the step (JSON path, header or body).`);
+      } else if (PRE_PROCESSORS.has(item.name)) {
+        // Converted below.
       } else if (item.name.startsWith('JSR223') || item.name.startsWith('BeanShell')) {
-        notices.add(`Script "${nameOf(child)}" was not converted: write it as a pre-request script.`);
+        notices.add(`Script "${nameOf(child)}" was not converted: it runs after the response, where the app has checks and value saves instead of scripts.`);
       } else if (item.name !== 'HeaderManager' && /Assertion$/.test(item.name)) {
         notices.add(`${nameOf(child)} (${item.name}) was not converted.`);
       }
     }
     // A timer of the request pauses before it.
     if (pause !== null && pause > 0) this.steps.push({ kind: 'delay', ms: Math.min(60_000, pause) });
-    this.requests.push({ kind: 'request', name: nameOf(node), request });
+    const script = joinScripts(this.preProcessors(node.children, `request "${nameOf(node)}"`));
+    if (script) request.preRequestScript = script;
+    const item: HttpImportItem = { kind: 'request', name: nameOf(node), request };
+    this.target.push(item);
+    this.requests.push(item);
     this.steps.push({ kind: 'request', index: this.requests.length - 1, tests, extracts });
   }
 
@@ -503,44 +577,31 @@ function profileOf(group: XmlElement, notices: Set<string>, name: string): LoadP
 
 const THREAD_GROUPS = new Set(['ThreadGroup', 'SetupThreadGroup', 'PostThreadGroup', 'kg.apc.jmeter.threads.UltimateThreadGroup', 'com.blazemeter.jmeter.threads.concurrency.ConcurrencyThreadGroup', 'com.blazemeter.jmeter.threads.arrivals.ArrivalsThreadGroup']);
 
-/** Converts a JMeter test plan; throws when the file is not one. */
-export function convertJMeter(source: string): JMeterImport {
-  const document = parseXml(source);
-  const planRoot = document.children.find((child) => child.name === 'jmeterTestPlan');
-  const topTree = planRoot?.children.find((child) => child.name === 'hashTree');
-  if (!planRoot || !topTree) throw new Error('This is not a JMeter test plan (.jmx).');
-  const [plan] = readTree(topTree);
-  if (!plan || plan.element.name !== 'TestPlan') throw new Error('The test plan is empty.');
-
+/** Converts one thread group, with the config elements and scripts of the plan that apply to it. */
+function convertGroup(plan: TreeNode, planName: string, group: TreeNode, name: string): JMeterImport {
   const converter = new Converter();
   converter.readVariables(elementProp(plan.element, 'TestPlan.user_defined_variables'));
   const planScope = converter.scopeOf(plan.children, { defaults: { protocol: '', domain: '', port: '', path: '' }, headers: [] }, 'plan');
-
-  const groups = plan.children.filter((node) => enabled(node) && THREAD_GROUPS.has(node.element.name));
-  const group = groups.find((node) => node.element.name === 'ThreadGroup') ?? null;
-  if (!group) {
-    throw new Error(groups.length ? 'The test plan has no standard Thread Group: only those are converted.' : 'The test plan has no enabled Thread Group.');
-  }
-  for (const other of groups) {
-    if (other === group) continue;
-    converter.notices.add(
-      other.element.name === 'ThreadGroup'
-        ? `Only the first thread group was imported; "${nameOf(other)}" was left out.`
-        : `${other.element.name.split('.').pop()} "${nameOf(other)}" was left out.`,
-    );
-  }
-
-  converter.walk(group.children, converter.scopeOf(group.children, planScope, 'group'));
-  if (!converter.requests.length) throw new Error(`"${nameOf(group)}" has no enabled HTTP request.`);
+  const groupScope = converter.scopeOf(group.children, planScope, 'group');
+  const script = joinScripts([...converter.preProcessors(plan.children, 'collection'), ...converter.preProcessors(group.children, 'collection')]);
+  converter.walk(group.children, groupScope);
+  if (!converter.requests.length) throw new Error('It has no enabled HTTP request.');
   if (converter.functions.size) {
     converter.notices.add(`These JMeter functions are not evaluated: ${[...converter.functions].sort().join(', ')}. Replace them with variables or a pre-request script.`);
+  }
+  for (const item of converter.scripts) {
+    if (item.problem !== null) converter.notices.add(`Script "${item.name}" could not be converted (${item.problem}). It was kept as comments in the pre-request script of the ${item.place}: variables it sets stay empty until you rewrite it.`);
   }
 
   const profile = profileOf(group.element, converter.notices, nameOf(group));
   const think = converter.thinkTime ?? { minMs: 0, maxMs: 0 };
   return {
-    name: nameOf(plan) === 'TestPlan' ? 'JMeter test plan' : nameOf(plan),
+    name,
+    planName,
+    items: converter.items,
+    script,
     requests: converter.requests,
+    scripts: converter.scripts,
     steps: converter.steps,
     variables: converter.variables,
     config: {
@@ -553,6 +614,49 @@ export function convertJMeter(source: string): JMeterImport {
   };
 }
 
+/** Converts a JMeter test plan; throws when the file is not one or has nothing to import. */
+export function convertJMeter(source: string): JMeterPlan {
+  const document = parseXml(source);
+  const planRoot = document.children.find((child) => child.name === 'jmeterTestPlan');
+  const topTree = planRoot?.children.find((child) => child.name === 'hashTree');
+  if (!planRoot || !topTree) throw new Error('This is not a JMeter test plan (.jmx).');
+  const [plan] = readTree(topTree);
+  if (!plan || plan.element.name !== 'TestPlan') throw new Error('The test plan is empty.');
+  const planName = nameOf(plan) === 'TestPlan' ? 'JMeter test plan' : nameOf(plan);
+
+  const nodes = plan.children.filter((node) => THREAD_GROUPS.has(node.element.name));
+  if (!nodes.length) throw new Error('The test plan has no Thread Group.');
+  const names = new Map<string, number>();
+  const groups = nodes.map((node): JMeterGroup => {
+    const count = (names.get(nameOf(node)) ?? 0) + 1;
+    names.set(nameOf(node), count);
+    const name = count > 1 ? `${nameOf(node)} (${count})` : nameOf(node);
+    const group = { name, enabled: enabled(node) };
+    if (node.element.name !== 'ThreadGroup') {
+      return { ...group, imported: null, problem: `It is a ${node.element.name.split('.').pop()}: only standard Thread Groups are converted.` };
+    }
+    try {
+      return { ...group, imported: convertGroup(plan, planName, node, nodes.length === 1 ? planName : name), problem: null };
+    } catch (error) {
+      return { ...group, imported: null, problem: error instanceof Error ? error.message : String(error) };
+    }
+  });
+  if (!groups.some((group) => group.imported)) {
+    throw new Error(`Nothing can be imported. ${groups.map((group) => `"${group.name}": ${group.problem}`).join(' ')}`);
+  }
+  return { name: planName, groups };
+}
+
+/** Ids of a new collection's requests in the order of `requests`: depth first, as they were imported. */
+export function importedRequestIds(nodes: HttpCollectionNode[], collectionId: string): string[] {
+  const under = (parentId: string | null): string[] =>
+    nodes
+      .filter((node) => node.collectionId === collectionId && node.parentId === parentId)
+      .sort((a, b) => a.position - b.position)
+      .flatMap((node) => (node.kind === 'folder' ? under(node.id) : [node.id]));
+  return under(null);
+}
+
 /** The scenario of an import, once its requests are saved (`nodeIds` in the order of `requests`). */
 export function jmeterScenario(imported: JMeterImport, nodeIds: string[]): ScenarioDefinition {
   const steps: ScenarioStep[] = imported.steps.flatMap((step): ScenarioStep[] => {
@@ -561,7 +665,7 @@ export function jmeterScenario(imported: JMeterImport, nodeIds: string[]): Scena
     return nodeId ? [requestStep(nodeId, { tests: step.tests, extracts: step.extracts })] : [];
   });
   return {
-    description: `Imported from the JMeter test plan "${imported.name}".`,
+    description: `Imported from the JMeter test plan "${imported.planName}"${imported.name === imported.planName ? '' : `, thread group "${imported.name}"`}.`,
     variables: imported.variables,
     steps,
     iterations: 1,

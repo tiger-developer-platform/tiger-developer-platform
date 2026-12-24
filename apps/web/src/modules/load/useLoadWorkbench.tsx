@@ -1,6 +1,6 @@
 import type { LoadPlan, LoadRunDetail } from '@tiger-developer-platform/contracts';
 import { DEFAULT_LOAD_CONFIG } from '@tiger-developer-platform/http-engine/load';
-import { jmeterScenario, type JMeterImport } from '@tiger-developer-platform/http-engine/jmeter';
+import { importedRequestIds, jmeterScenario, type JMeterImport } from '@tiger-developer-platform/http-engine/jmeter';
 import { createLoadBundle, loadBundleProblem } from '@tiger-developer-platform/http-engine/load-bundle';
 import { runOutcome } from '@tiger-developer-platform/http-engine/load-report';
 import { createDefinition, definitionJson } from '@tiger-developer-platform/http-engine/scenario';
@@ -224,29 +224,42 @@ export function useLoadWorkbench(shell: ShellApi<LoadPlanTab>): ModuleWorkbench<
     }
   };
 
-  /** Saves a converted JMeter test plan: its requests as a collection, a scenario and a load test. */
-  const importJMeter = async (imported: JMeterImport): Promise<boolean> => {
+  /**
+   * Saves converted JMeter thread groups, each as a collection with its
+   * requests, a scenario and a load test. Resolves to how many were saved: it
+   * stops at the first that fails.
+   */
+  const importJMeter = async (groups: JMeterImport[]): Promise<number> => {
+    const saved: LoadPlan[] = [];
     let created = false;
+    let problem: unknown = null;
     try {
-      const collection = await loadApi.importCollection({ name: imported.name, items: imported.requests });
-      created = true;
-      const tree = await loadApi.collections();
-      // The requests are at the top of the new collection, in the order they were sent.
-      const nodeIds = tree.nodes
-        .filter((node) => node.collectionId === collection.id && node.parentId === null && node.kind === 'request')
-        .sort((a, b) => a.position - b.position)
-        .map((node) => node.id);
-      const scenario = await loadApi.createScenario({ name: imported.name, definition: definitionJson(jmeterScenario(imported, nodeIds)) });
-      const plan = await loadApi.createPlan({ name: `${imported.name} load test`, scenarioId: scenario.id, config: imported.config as unknown as Record<string, unknown> });
-      notifyDataChanged('http:collections', 'http:scenarios');
-      await Promise.all([reload(), catalog.reload()]);
-      open(plan);
-      return true;
+      for (const imported of groups) {
+        created = false;
+        saved.push(await saveJMeterGroup(imported, () => (created = true)));
+      }
     } catch (failure) {
-      if (created) notifyDataChanged('http:collections', 'http:scenarios');
-      void alertDialog(errorMessage(failure, created ? 'The import stopped partway: check the new collection in the HTTP client.' : 'The test plan could not be imported.'));
-      return false;
+      problem = failure;
     }
+    if (saved.length || created) notifyDataChanged('http:collections', 'http:scenarios');
+    if (saved.length) {
+      await Promise.all([reload(), catalog.reload()]).catch(() => undefined);
+      open(saved[0]);
+    }
+    if (problem) {
+      const name = groups[saved.length].name;
+      void alertDialog(errorMessage(problem, created ? `The import of "${name}" stopped partway: check its new collection in the HTTP client.` : `"${name}" could not be imported.`));
+    }
+    return saved.length;
+  };
+
+  const saveJMeterGroup = async (imported: JMeterImport, onCreated: () => void): Promise<LoadPlan> => {
+    const collection = await loadApi.importCollection({ name: imported.name, items: imported.items, script: imported.script });
+    onCreated();
+    const tree = await loadApi.collections();
+    const nodeIds = importedRequestIds(tree.nodes, collection.id);
+    const scenario = await loadApi.createScenario({ name: imported.name, definition: definitionJson(jmeterScenario(imported, nodeIds)) });
+    return loadApi.createPlan({ name: `${imported.name} load test`, scenarioId: scenario.id, config: imported.config as unknown as Record<string, unknown> });
   };
 
   const closeTabsOf = (planId: string) => {

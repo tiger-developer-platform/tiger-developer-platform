@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import type { LoadRunDetail } from '@tiger-developer-platform/contracts';
+import type { HttpCollectionNode, LoadRunDetail } from '@tiger-developer-platform/contracts';
 
-import { convertJMeter, jmeterScenario, parseXml } from './jmeter.ts';
+import { convertJMeter as convertPlan, importedRequestIds, jmeterScenario, parseXml } from './jmeter.ts';
 import { createLoadConfig } from './load.ts';
 import { failedRate, loadHtmlReport, loadJunitReport, loadReportFileName } from './load-report.ts';
 import { carriedFields, createRequest, resolveVariables } from './request.ts';
+
+/** The first thread group of a plan. */
+const convertJMeter = (source: string) => convertPlan(source).groups[0].imported!;
 
 const PLAN = `<?xml version="1.0" encoding="UTF-8"?>
 <jmeterTestPlan version="1.2" properties="5.0" jmeter="5.6.3">
@@ -154,7 +157,8 @@ describe('JMeter import', () => {
   const imported = convertJMeter(PLAN);
 
   it('converts the requests with defaults, headers and bodies', () => {
-    assert.equal(imported.name, 'Shop API');
+    assert.equal(imported.planName, 'Shop API');
+    assert.equal(imported.name, 'Shoppers');
     assert.deepEqual(
       imported.requests.map((item) => item.name),
       ['Log in', 'Search & list'],
@@ -223,7 +227,6 @@ describe('JMeter import', () => {
     assert.match(notices, /users\.csv \(user,password\)/);
     assert.match(notices, /Regex Extractor "Session"/);
     assert.match(notices, /__RandomString/);
-    assert.match(notices, /"Admins" was left out/);
     assert.doesNotMatch(notices, /Transaction/);
   });
 
@@ -364,5 +367,58 @@ describe('load reports', () => {
     assert.doesNotMatch(page, /<script|https?:\/\/(?!www\.w3)/);
     assert.equal(failedRate(stats), 2);
     assert.match(loadReportFileName(run, 'html'), /^Checkout flow load test \d{4}-\d\d-\d\d \d{4}\.html$/);
+  });
+});
+
+describe('JMeter thread groups and scripts', () => {
+  const sampler = (name: string, children = '') =>
+    `<HTTPSamplerProxy testname="${name}"><stringProp name="HTTPSampler.domain">x.test</stringProp><stringProp name="HTTPSampler.method">GET</stringProp></HTTPSamplerProxy><hashTree>${children}</hashTree>`;
+  const script = (name: string, code: string, attributes = '') =>
+    `<JSR223PreProcessor testname="${name}"${attributes}><stringProp name="scriptLanguage">groovy</stringProp><stringProp name="script">${code}</stringProp></JSR223PreProcessor><hashTree/>`;
+  const plan = convertPlan(`<jmeterTestPlan><hashTree><TestPlan testname="Test Plan"/><hashTree>
+    ${script('Everywhere', 'vars.put(&quot;all&quot;, &quot;1&quot;)')}
+    <ThreadGroup testname="Sms"/><hashTree>
+      ${script('Ids', 'vars.put(&quot;id&quot;, UUID.randomUUID().toString())')}
+      ${script('Off', 'nonsense(', ' enabled="false"')}
+      ${sampler('One')}
+      <RandomController testname="Pick"/><hashTree>${script('Hard', 'props.get(&quot;x&quot;)')}${sampler('Two')}${sampler('Three')}</hashTree>
+      ${sampler('Four', script('Own', 'vars.put(&quot;own&quot;, &quot;1&quot;)'))}
+    </hashTree>
+    <ThreadGroup testname="Email"/><hashTree>${sampler('Mail')}</hashTree>
+    <ThreadGroup testname="Email" enabled="false"/><hashTree>${sampler('Old mail')}</hashTree>
+    <ThreadGroup testname="invalid"/><hashTree/>
+    <SetupThreadGroup testname="setup"/><hashTree>${sampler('Init')}</hashTree>
+  </hashTree></hashTree></jmeterTestPlan>`);
+  const [sms, email, old, invalid, setup] = plan.groups;
+
+  it('gives every thread group on its own', () => {
+    assert.deepEqual(
+      plan.groups.map((group) => [group.name, group.enabled, group.imported?.requests.length ?? null]),
+      [['Sms', true, 4], ['Email', true, 1], ['Email (2)', false, 1], ['invalid', true, null], ['setup', true, null]],
+    );
+    assert.match(invalid.problem!, /no enabled HTTP request/);
+    assert.match(setup.problem!, /SetupThreadGroup/);
+    assert.equal(old.imported!.name, 'Email (2)');
+    // Nothing of one group is in another.
+    assert.equal(email.imported!.scripts.length, 1);
+    assert.doesNotMatch(email.imported!.notices.join('\n'), /Hard|Sms/);
+    assert.match(jmeterScenario(email.imported!, ['n']).description, /"Test Plan", thread group "Email"/);
+  });
+
+  it('puts scripts where they ran in JMeter', () => {
+    const imported = sms.imported!;
+    assert.match(imported.script, /setVar\('all', '1'\)[\s\S]*setVar\('id', crypto\.randomUUID\(\)\)/);
+    assert.doesNotMatch(imported.script, /nonsense/);
+    assert.deepEqual(imported.items.map((item) => [item.kind, item.name]), [['request', 'One'], ['folder', 'Pick'], ['request', 'Four']]);
+    assert.match(imported.items[1].script!, /^\/\/ JMeter: Hard\n\/\/ NOT CONVERTED/);
+    assert.match(createRequest(imported.items[2].request).preRequestScript, /setVar\('own', '1'\)/);
+    assert.deepEqual(imported.scripts.map((item) => [item.name, item.problem === null]), [['Everywhere', true], ['Ids', true], ['Hard', false], ['Own', true]]);
+    assert.match(imported.notices.join('\n'), /"Hard" could not be converted[\s\S]*folder "Pick"/);
+  });
+
+  it('finds the saved requests in the order they run', () => {
+    const node = (id: string, kind: 'folder' | 'request', parentId: string | null, position: number, collectionId = 'c') => ({ id, kind, parentId, position, collectionId }) as HttpCollectionNode;
+    const nodes = [node('four', 'request', null, 2), node('three', 'request', 'pick', 1), node('one', 'request', null, 0), node('pick', 'folder', null, 1), node('two', 'request', 'pick', 0), node('other', 'request', null, 0, 'd')];
+    assert.deepEqual(importedRequestIds(nodes, 'c'), ['one', 'two', 'three', 'four']);
   });
 });
