@@ -1,6 +1,6 @@
 {
   "name": "@tiger-developer-platform/contracts",
-  "version": "0.0.19",
+  "version": "0.0.20",
   "private": true,
   "description": "API types shared by the web UI and the local service (types only, no runtime code).",
   "types": "./src/index.d.ts",
