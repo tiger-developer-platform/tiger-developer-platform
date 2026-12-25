@@ -47,6 +47,7 @@ import {
   autocompletion,
   snippet,
   snippetCompletion,
+  type CompletionContext,
   type CompletionSource,
 } from '@codemirror/autocomplete';
 import type { CompletionMetadata, DatabaseType } from '@tiger-developer-platform/contracts';
@@ -408,7 +409,12 @@ function languageExtension(
 ) {
   // MongoDB: mongosh commands are JavaScript; SQL completion does not apply.
   if (databaseType === 'mongodb') {
-    return [javascript(), javascriptLanguage.data.of({ autocomplete: mongo })];
+    return [
+      javascript(),
+      javascriptLanguage.data.of({ autocomplete: mongo }),
+      // Not in names such as `db.users.del…` or `$set`: "del" would come before deleteOne.
+      javascriptLanguage.data.of({ autocomplete: (context: CompletionContext) => (context.matchBefore(/[.$]\w*/) ? null : snippets(context)) }),
+    ];
   }
   const dialect = databaseType ? dialects[databaseType] : StandardSQL;
   return [
