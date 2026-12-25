@@ -3,7 +3,7 @@ import { HttpException } from '@nestjs/common';
 import type { AiModel } from '@tiger-developer-platform/contracts';
 import { fetch as undiciFetch } from 'undici';
 
-import { type AiAnswer, type AiChatAnswer, type AiChatQuestion, type AiClient, type AiClientOptions, type AiQuestion, failures } from './ai-client';
+import { type AiAnswer, type AiChatAnswer, type AiChatQuestion, type AiChatTool, type AiClient, type AiClientOptions, type AiQuestion, failures, MAX_TOOL_ROUNDS } from './ai-client';
 
 const NAME = 'Anthropic';
 const TIMEOUT_MS = 180_000;
@@ -68,7 +68,33 @@ export class AnthropicClient implements AiClient {
     return { text: answer?.text ?? '', ...served(message) };
   }
 
-  async chat({ system, turns }: AiChatQuestion, signal: AbortSignal, onText: (text: string) => void): Promise<AiChatAnswer> {
+  async chat({ system, turns, tools }: AiChatQuestion, signal: AbortSignal, onText: (text: string) => void): Promise<AiChatAnswer> {
+    const messages: Anthropic.Beta.BetaMessageParam[] = turns.map(({ role, text, images }) => ({
+      role,
+      content: images?.length
+        ? [...images.map(({ mime, data }) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: mime, data } })), { type: 'text' as const, text }]
+        : text,
+    }));
+    const usage = { inputTokens: 0, outputTokens: 0 };
+    for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
+      const message = await this.stream(system, messages, tools?.list ?? [], signal, onText);
+      const { model: answered, inputTokens, outputTokens } = served(message);
+      usage.inputTokens += inputTokens;
+      usage.outputTokens += outputTokens;
+      const reason = message.stop_reason;
+      if (reason !== 'tool_use' || !tools) return { end: reason === 'refusal' ? 'declined' : reason === 'end_turn' ? 'done' : 'cut', model: answered, ...usage };
+      const content = sendBack(message.content);
+      const calls = content.filter((block) => block.type === 'tool_use');
+      const results = await Promise.all(calls.map(({ name, input }) => tools.run(name, input)));
+      messages.push(
+        { role: 'assistant', content: content as Anthropic.Beta.BetaContentBlockParam[] },
+        { role: 'user', content: results.map(({ text, failed }, index) => ({ type: 'tool_result', tool_use_id: calls[index].id, content: text || '(empty)', is_error: failed })) },
+      );
+    }
+    throw failures.rounds();
+  }
+
+  private async stream(system: string, messages: Anthropic.Beta.BetaMessageParam[], tools: AiChatTool[], signal: AbortSignal, onText: (text: string) => void): Promise<Anthropic.Beta.BetaMessage> {
     const { model } = this.options;
     try {
       const stream = this.client.beta.messages.stream(
@@ -79,20 +105,14 @@ export class AnthropicClient implements AiClient {
           // Each question sends the conversation again; the part already read costs less.
           cache_control: { type: 'ephemeral' },
           output_config: { effort: 'medium' },
-          messages: turns.map(({ role, text, images }) => ({
-            role,
-            content: images?.length
-              ? [...images.map(({ mime, data }) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: mime, data } })), { type: 'text' as const, text }]
-              : text,
-          })),
+          messages,
+          ...(tools.length ? { tools: tools.map(({ name, description, schema }) => ({ name, description, input_schema: schema as Anthropic.Beta.BetaTool.InputSchema })) } : {}),
           ...(WITH_FALLBACK.has(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
         },
         { signal },
       );
       stream.on('text', onText);
-      const message = await stream.finalMessage();
-      const end = message.stop_reason === 'refusal' ? 'declined' : message.stop_reason === 'end_turn' ? 'done' : 'cut';
-      return { end, ...served(message) };
+      return await stream.finalMessage();
     } catch (error) {
       throw readable(error);
     }
@@ -116,4 +136,10 @@ function readable(error: unknown): HttpException {
   if (error instanceof Anthropic.APIConnectionError) return failures.unreachable(NAME, error.cause instanceof Error ? error.cause.message : '');
   if (error instanceof Anthropic.APIError) return failures.other(NAME, error.status, error.apiMessage ?? '');
   return failures.other(NAME, undefined, error instanceof Error ? error.message : String(error));
+}
+
+/** An answer to send with the results of its calls. The calls and thoughts of a model that declined midway are left out. */
+function sendBack(content: Anthropic.Beta.BetaContentBlock[]): Anthropic.Beta.BetaContentBlock[] {
+  const last = content.findLastIndex((block) => block.type === 'fallback');
+  return content.filter((block, index) => index >= last || !['tool_use', 'thinking', 'redacted_thinking'].includes(block.type));
 }

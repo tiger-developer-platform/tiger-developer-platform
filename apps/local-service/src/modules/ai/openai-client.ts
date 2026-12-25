@@ -1,8 +1,9 @@
 import { BadRequestException, HttpException } from '@nestjs/common';
 import type { AiModel } from '@tiger-developer-platform/contracts';
+import { randomUUID } from 'node:crypto';
 import { fetch as undiciFetch, type Response } from 'undici';
 
-import { type AiAnswer, type AiChatAnswer, type AiChatQuestion, type AiClient, type AiClientOptions, type AiQuestion, failures } from './ai-client';
+import { type AiAnswer, type AiChatAnswer, type AiChatQuestion, type AiClient, type AiClientOptions, type AiQuestion, type AiToolResult, failures, MAX_TOOL_ROUNDS } from './ai-client';
 
 /** Below undici's own limit of 300 s for the first byte; local models can take minutes. */
 const TIMEOUT_MS = 290_000;
@@ -19,6 +20,12 @@ type Json = Record<string, unknown>;
 const record = (value: unknown): Json => (value && typeof value === 'object' && !Array.isArray(value) ? (value as Json) : {});
 const text = (value: unknown) => (typeof value === 'string' ? value : '');
 const count = (value: unknown) => (typeof value === 'number' ? value : 0);
+
+interface ToolCall extends Json {
+  id: string;
+  type: 'function';
+  function: { name: string; arguments: string };
+}
 
 /** An error answer of the API. */
 class ApiError extends Error {
@@ -111,23 +118,39 @@ export class OpenAiClient implements AiClient {
     };
   }
 
-  async chat({ system, turns }: AiChatQuestion, signal: AbortSignal, onText: (text: string) => void): Promise<AiChatAnswer> {
-    const { model } = this.options;
-    const body = {
-      model,
-      messages: [
-        { role: 'system', content: system },
-        ...turns.map(({ role, text: content, images }) => ({
-          role,
-          // Plain text where possible: not every server takes a list of parts.
-          content: images?.length
-            ? [...images.map(({ mime, data }) => ({ type: 'image_url', image_url: { url: `data:${mime};base64,${data}` } })), { type: 'text', text: content }]
-            : content,
-        })),
-      ],
-      stream: true,
-    };
+  async chat({ system, turns, tools }: AiChatQuestion, signal: AbortSignal, onText: (text: string) => void): Promise<AiChatAnswer> {
+    const messages: Json[] = [
+      { role: 'system', content: system },
+      ...turns.map(({ role, text: content, images }) => ({
+        role,
+        // Plain text where possible: not every server takes a list of parts.
+        content: images?.length
+          ? [...images.map(({ mime, data }) => ({ type: 'image_url', image_url: { url: `data:${mime};base64,${data}` } })), { type: 'text', text: content }]
+          : content,
+      })),
+    ];
+    const list = tools?.list.map(({ name, description, schema }) => ({ type: 'function', function: { name, description, parameters: schema } })) ?? [];
+    const usage = { inputTokens: 0, outputTokens: 0 };
+    for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
+      const { calls, reply, ...answer } = await this.round({ messages, ...(list.length ? { tools: list } : {}) }, signal, onText);
+      usage.inputTokens += answer.inputTokens;
+      usage.outputTokens += answer.outputTokens;
+      if (!calls.length || !tools || answer.end !== 'done') return { ...answer, ...usage };
+      const results = await Promise.all(calls.map((call) => runCall(call, tools.run)));
+      messages.push({ role: 'assistant', ...reply, tool_calls: calls }, ...results.map(({ text: content }, index) => ({ role: 'tool', tool_call_id: calls[index].id, content: content || '(empty)' })));
+    }
+    throw failures.rounds();
+  }
+
+  /** One answer of the model: text, calls of tools, or both. */
+  private async round(question: Json, signal: AbortSignal, onText: (text: string) => void): Promise<AiChatAnswer & { calls: ToolCall[]; reply: Json }> {
+    const { model, provider } = this.options;
+    const body = { model, ...question, stream: true };
     const answer: AiChatAnswer = { end: 'done', model, inputTokens: 0, outputTokens: 0 };
+    const calls: ToolCall[] = [];
+    let said = '';
+    let reasoning = '';
+    const details: unknown[] = [];
     // Long answers are fine as long as something keeps coming.
     const silence = new AbortController();
     const timer = setTimeout(() => silence.abort(new DOMException('', 'TimeoutError')), TIMEOUT_MS);
@@ -143,6 +166,10 @@ export class OpenAiClient implements AiClient {
       const message = record(choice.delta ?? choice.message);
       const part = contentText(message.content);
       if (part) onText(part);
+      said += part;
+      reasoning += text(message.reasoning_content);
+      if (Array.isArray(message.reasoning_details)) details.push(...(message.reasoning_details as unknown[]));
+      if (Array.isArray(message.tool_calls)) for (const piece of message.tool_calls) addCallPiece(calls, record(piece));
       const reason = text(choice.finish_reason);
       if (reason) finished = true;
       if (reason === 'content_filter' || text(message.refusal)) answer.end = 'declined';
@@ -174,7 +201,9 @@ export class OpenAiClient implements AiClient {
         }
       }
       if (!finished) throw failures.unfinished(this.name);
-      return answer;
+      // These two want the model's reasoning back with its calls.
+      const reply = { content: said || null, ...(provider.id === 'deepseek' ? { reasoning_content: reasoning } : {}), ...(provider.id === 'openrouter' && details.length ? { reasoning_details: details } : {}) };
+      return { ...answer, calls: calls.filter(Boolean), reply };
     } catch (error) {
       return this.fail(error, signal);
     } finally {
@@ -250,6 +279,28 @@ export class OpenAiClient implements AiClient {
     const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error;
     throw failures.unreachable(this.name, cause instanceof Error ? cause.message || text((cause as NodeJS.ErrnoException).code) : String(cause));
   }
+}
+
+/** Adds a streamed piece to the call it belongs to. Fields such as Gemini's signatures are kept and sent back. */
+function addCallPiece(calls: ToolCall[], piece: Json): void {
+  const { index, id, function: part, type: _type, ...more } = piece;
+  // Not every server numbers its calls.
+  const at = typeof index === 'number' ? index : id && calls.at(-1)?.id !== id ? calls.length : Math.max(0, calls.length - 1);
+  const call = (calls[at] ??= { id: text(id) || randomUUID(), type: 'function', function: { name: '', arguments: '' } });
+  const { name, arguments: input } = record(part);
+  if (!call.function.name) call.function.name = text(name);
+  call.function.arguments += typeof input === 'string' ? input : input ? JSON.stringify(input) : '';
+  Object.assign(call, more);
+}
+
+function runCall({ function: { name, arguments: json } }: ToolCall, run: (name: string, input: unknown) => Promise<AiToolResult>): Promise<AiToolResult> {
+  let input: unknown;
+  try {
+    input = json.trim() ? JSON.parse(json) : {};
+  } catch {
+    return Promise.resolve({ text: 'The input is not valid JSON.', failed: true });
+  }
+  return run(name, input);
 }
 
 /** The data of each server-sent event. */

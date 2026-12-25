@@ -1817,8 +1817,29 @@ export interface AiChatMessage {
   /** Answers: "stopped" by the user, "cut" at the model's length limit, or "failed" (see `error`). */
   status: 'done' | 'stopped' | 'cut' | 'failed';
   error: string | null;
+  /** Answers: the tools of MCP servers that were called, in order. */
+  tools: AiChatToolCall[];
   createdAt: string;
 }
+
+/** A tool of an MCP server the model called while it answered. */
+export interface AiChatToolCall {
+  id: string;
+  /** Name of the server. */
+  server: string;
+  tool: string;
+  /** What the model passes, as indented JSON. */
+  input: string;
+  /** "asking" waits for the user (POST /ai/chats/:id/tools/:callId). */
+  status: 'asking' | 'running' | 'done' | 'failed' | 'declined' | 'stopped';
+  /** What the tool returned, as the model gets it. */
+  result: string;
+  /** Where the call was made: characters of the answer's text before it. */
+  position: number;
+}
+
+/** "always" also lets this tool run without asking from now on. */
+export type AiToolDecision = 'allow' | 'always' | 'decline';
 
 export interface AiChatDetail extends AiChat {
   messages: AiChatMessage[];
@@ -1832,13 +1853,59 @@ export interface SendAiChatPayload {
   model: string;
   /** Asks again: this question and everything after it are replaced. */
   replaceFrom?: string;
+  /** Ids of the MCP servers whose tools the model may use for this answer. */
+  mcpServers?: string[];
 }
 
 /** NDJSON events of an answer. Problems before the first one are normal error responses. */
 export type AiChatEvent =
   | { type: 'start'; chat: AiChat; question: AiChatMessage }
   | { type: 'text'; text: string }
+  /** A tool call that is new or changed (by its id). */
+  | { type: 'tool'; call: AiChatToolCall }
   | { type: 'end'; chat: AiChat; answer: AiChatMessage };
+
+/** "ask": the user confirms each call (default); "allow": runs without asking; "off": the model does not get it. */
+export type McpToolPolicy = 'ask' | 'allow' | 'off';
+
+export interface McpTool {
+  name: string;
+  title: string;
+  description: string;
+  /** The server says that it changes nothing. */
+  readOnly: boolean;
+}
+
+/** A Model Context Protocol server the AI chat can use. */
+export interface McpServer {
+  id: string;
+  name: string;
+  /** "stdio" starts a program on this computer; "http" reaches a server at an address. */
+  transport: 'stdio' | 'http';
+  command: string;
+  args: string[];
+  url: string;
+  /** Environment variables (stdio) or headers (http) that are saved; their values stay in the service. */
+  valueNames: string[];
+  enabled: boolean;
+  /** Tools with another policy than "ask". */
+  policies: Record<string, McpToolPolicy>;
+  state: 'off' | 'connecting' | 'connected' | 'failed';
+  error: string | null;
+  /** As last read; empty until the first connection. */
+  tools: McpTool[];
+}
+
+export interface SaveMcpServerPayload {
+  name: string;
+  transport: McpServer['transport'];
+  command: string;
+  args: string[];
+  url: string;
+  /** All environment variables or headers; without a value the saved one is kept. */
+  values: Array<{ name: string; value?: string }>;
+  enabled: boolean;
+}
 
 export type AiRequestChangeKind =
   | 'method'

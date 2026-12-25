@@ -1,8 +1,9 @@
-import type { AiChat, AiChatMessage, SendAiChatPayload } from '@tiger-developer-platform/contracts';
+import type { AiChat, AiChatMessage, AiChatToolCall, SendAiChatPayload } from '@tiger-developer-platform/contracts';
 import { useSyncExternalStore } from 'react';
 
 import { errorMessage } from '../../../core/api/client';
 import { chatApi } from '../api';
+import { withCall } from './toolSteps';
 
 /**
  * Messages of the chats used in this window. They are kept outside React, so
@@ -12,7 +13,7 @@ export interface ChatState {
   /** Null until they are loaded. */
   messages: AiChatMessage[] | null;
   error: string | null;
-  answering: { text: string; stopping: boolean } | null;
+  answering: { text: string; tools: AiChatToolCall[]; stopping: boolean } | null;
 }
 
 const EMPTY: ChatState = { messages: null, error: null, answering: null };
@@ -75,15 +76,16 @@ export async function loadChat(chatId: string): Promise<void> {
  */
 export async function ask(chatId: string, payload: SendAiChatPayload, onStart: (chat: AiChat) => void): Promise<void> {
   if (isAnswering(chatId)) return;
-  patch(chatId, { answering: { text: '', stopping: false } });
+  patch(chatId, { answering: { text: '', tools: [], stopping: false } });
   let text = '';
+  let tools: AiChatToolCall[] = [];
   let timer: ReturnType<typeof setTimeout> | null = null;
   let started = false;
   let ended = false;
   const draw = () => {
     timer = null;
     const { answering } = stateOf(chatId);
-    if (answering) patch(chatId, { answering: { ...answering, text } });
+    if (answering) patch(chatId, { answering: { ...answering, text, tools } });
   };
   const end = (answer: AiChatMessage) => {
     ended = true;
@@ -102,6 +104,9 @@ export async function ask(chatId: string, payload: SendAiChatPayload, onStart: (
         announce({ chatId });
       } else if (event.type === 'text') {
         text += event.text;
+        timer ??= setTimeout(draw, DRAW_MS);
+      } else if (event.type === 'tool') {
+        tools = withCall(tools, event.call);
         timer ??= setTimeout(draw, DRAW_MS);
       } else {
         end(event.answer);
@@ -126,6 +131,7 @@ export async function ask(chatId: string, payload: SendAiChatPayload, onStart: (
     outputTokens: 0,
     status: 'failed',
     error: 'The connection was lost before the answer was complete.',
+    tools: tools.map((call) => (call.status === 'asking' || call.status === 'running' ? { ...call, status: 'stopped' } : call)),
     createdAt: new Date().toISOString(),
   });
 }

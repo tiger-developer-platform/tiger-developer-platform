@@ -6,12 +6,14 @@ import * as path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import { HttpProxyService } from '../../http/proxy/http-proxy.service';
-import { type AiAnswer, type AiChatAnswer, type AiChatQuestion, type AiClient, type AiQuestion, failures } from '../ai-client';
+import { type AiAnswer, type AiChatAnswer, type AiChatQuestion, type AiChatTools, type AiClient, type AiQuestion, failures } from '../ai-client';
 import { CopilotRuntimeService } from './copilot-runtime.service';
 
 const NAME = 'GitHub Copilot';
 const ANSWER_TIMEOUT_MS = 180_000;
 const CHAT_TIMEOUT_MS = 15 * 60_000;
+/** A call can wait for the user, who may be away. */
+const CHAT_WITH_TOOLS_TIMEOUT_MS = 12 * 60 * 60_000;
 /** The runtime is a process of its own; it is stopped when it has not been used for a while. */
 const IDLE_MS = 5 * 60_000;
 
@@ -170,13 +172,13 @@ export class CopilotService implements OnModuleDestroy {
     return this.inSession({ model, system, streaming: false }, signal, (session) => this.answer(session, model, question, signal));
   }
 
-  private chat(model: string, { system, turns }: AiChatQuestion, signal: AbortSignal, onText: (text: string) => void): Promise<AiChatAnswer> {
+  private chat(model: string, { system, turns, tools }: AiChatQuestion, signal: AbortSignal, onText: (text: string) => void): Promise<AiChatAnswer> {
     // Sessions are deleted after each answer, so the conversation goes along as text.
     const question = turns.at(-1)?.text ?? '';
     const earlier = turns.slice(0, -1).map(({ role, text }) => `<${role}>\n${text}\n</${role}>`);
     const prompt = earlier.length ? `<conversation_so_far>\n${earlier.join('\n')}\n</conversation_so_far>\n\n${question}` : question;
     const attachments = turns.flatMap((turn) => turn.images ?? []).map(({ mime, data }) => ({ type: 'blob' as const, data, mimeType: mime }));
-    return this.inSession({ model, system, streaming: true }, signal, async (session) => {
+    return this.inSession({ model, system, streaming: true, tools }, signal, async (session) => {
       const usage = this.countUsage(session, model);
       let streamed = false;
       session.on('assistant.message_delta', ({ data }) => {
@@ -184,7 +186,7 @@ export class CopilotService implements OnModuleDestroy {
         streamed = true;
         onText(data.deltaContent);
       });
-      const message = await session.sendAndWait({ prompt, ...(attachments.length ? { attachments } : {}) }, CHAT_TIMEOUT_MS);
+      const message = await session.sendAndWait({ prompt, ...(attachments.length ? { attachments } : {}) }, tools ? CHAT_WITH_TOOLS_TIMEOUT_MS : CHAT_TIMEOUT_MS);
       if (!streamed && message?.data.content) onText(message.data.content);
       return { end: 'done', ...usage };
     });
@@ -192,13 +194,13 @@ export class CopilotService implements OnModuleDestroy {
 
   /** Runs `action` in a new session, which ends with the signal and is deleted afterwards. */
   private async inSession<T>(
-    { model, system, streaming }: { model: string; system: string; streaming: boolean },
+    { model, system, streaming, tools }: { model: string; system: string; streaming: boolean; tools?: AiChatTools },
     signal: AbortSignal,
     action: (session: CopilotSession) => Promise<T>,
   ): Promise<T> {
     try {
       return await this.use(async (client) => {
-        const session = await client.createSession({ ...ISOLATED, model, events: { streaming }, systemMessage: { mode: 'replace', content: system } });
+        const session = await client.createSession({ ...ISOLATED, ...(tools ? { tools: { ...ISOLATED.tools, ...ownTools(tools) } } : {}), model, events: { streaming }, systemMessage: { mode: 'replace', content: system } });
         const onAbort = () => void session.abort().catch(() => undefined);
         signal.addEventListener('abort', onAbort);
         try {
@@ -331,6 +333,22 @@ export class CopilotService implements OnModuleDestroy {
     return protocol === 'https:' ? `HTTPS ${hostname}:${port || 443}` : `PROXY ${hostname}:${port || 80}`;
   }
 }
+
+/** Only the chat's tools. The app asks the user before each call, so the runtime does not. */
+const ownTools = ({ list, run }: AiChatTools) => ({
+  availableTools: list.map(({ name }) => `custom:${name}`),
+  definitions: list.map(({ name, description, schema }) => ({
+    name,
+    description,
+    parameters: schema,
+    skipPermission: true,
+    defer: 'never' as const,
+    handler: async (input: unknown) => {
+      const { text, failed } = await run(name, input);
+      return { textResultForLlm: text || '(empty)', resultType: failed ? ('failure' as const) : ('success' as const) };
+    },
+  })),
+});
 
 const responds = (client: CopilotClient) =>
   Promise.race([client.ping().then(() => true, () => false), delay(3000, false, { ref: false })]);

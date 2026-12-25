@@ -1,13 +1,14 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, type OnModuleDestroy } from '@nestjs/common';
-import type { AiChat, AiChatAttachment, AiChatDetail, AiChatEvent, AiChatMessage, AiProviderId, SendAiChatPayload } from '@tiger-developer-platform/contracts';
+import type { AiChat, AiChatAttachment, AiChatDetail, AiChatEvent, AiChatMessage, AiChatToolCall, AiProviderId, AiToolDecision, SendAiChatPayload } from '@tiger-developer-platform/contracts';
 import { randomUUID } from 'node:crypto';
 
 import { StorageService } from '../../../core/storage/storage.service';
 import { foldText } from '../../notes/note-content';
-import type { AiChatTurn } from '../ai-client';
+import type { AiChatTools, AiChatTurn } from '../ai-client';
 import { AiService } from '../ai.service';
 import { AiSettingsService } from '../ai-settings.service';
-import { CHAT_SYSTEM_PROMPT, questionText } from './chat-prompt';
+import { McpService } from '../mcp/mcp.service';
+import { earlierResults, questionText, systemPrompt } from './chat-prompt';
 
 interface ChatRow {
   id: string;
@@ -29,10 +30,12 @@ interface MessageRow {
   output_tokens: number;
   status: AiChatMessage['status'];
   error: string | null;
+  tools_json: string;
   created_at: string;
 }
 
 const TITLE_LENGTH = 60;
+const TOOL_PROBLEM = /tool|function/i;
 const IMAGE_PROBLEM = /image|vision|modal|returned an error \((400|404|415|422)\)/i;
 
 const toChat = (row: ChatRow): AiChat => ({
@@ -54,6 +57,7 @@ const toMessage = (row: MessageRow): AiChatMessage => ({
   outputTokens: row.output_tokens,
   status: row.status,
   error: row.error,
+  tools: JSON.parse(row.tools_json) as AiChatToolCall[],
   createdAt: row.created_at,
 });
 
@@ -63,11 +67,14 @@ export class ChatService implements OnModuleDestroy {
   private readonly logger = new Logger(ChatService.name);
   /** Chats being answered. */
   private readonly answering = new Map<string, AbortController>();
+  /** Tool calls that wait for the user, by "chat/call". */
+  private readonly asked = new Map<string, (decision: AiToolDecision) => void>();
 
   constructor(
     private readonly storage: StorageService,
     private readonly settings: AiSettingsService,
     private readonly ai: AiService,
+    private readonly mcp: McpService,
   ) {}
 
   onModuleDestroy(): void {
@@ -108,6 +115,12 @@ export class ChatService implements OnModuleDestroy {
     this.answering.get(id)?.abort();
   }
 
+  decide(id: string, callId: string, decision: AiToolDecision): void {
+    const answer = this.asked.get(`${id}/${callId}`);
+    if (!answer) throw new NotFoundException('This call no longer waits for an answer.');
+    answer(decision);
+  }
+
   delete(id: string): void {
     this.stop(id);
     this.db.prepare('DELETE FROM ai_chats WHERE id = ?').run(id);
@@ -138,30 +151,94 @@ export class ChatService implements OnModuleDestroy {
         outputTokens: 0,
         status: 'done',
         error: null,
+        tools: [],
       };
       const turns = toTurns(this.messages(id));
+      let tools: AiChatTools | undefined;
       try {
-        const { end, ...served } = await client.chat({ system: CHAT_SYSTEM_PROMPT, turns }, stop.signal, (text) => {
-          if (stop.signal.aborted) return;
+        if (payload.mcpServers?.length) {
+          tools = await this.toolsFor(id, payload.mcpServers, answer, emit, stop.signal).catch((error: Error) => {
+            throw new Error(`${error.message}\nTo ask without it, turn the server off with the MCP button below the message.`);
+          });
+        }
+        const { end, ...served } = await client.chat({ system: systemPrompt(tools !== undefined), turns, tools }, stop.signal, (part) => {
+          if (stop.signal.aborted || !part) return;
+          // What follows a tool call is a paragraph of its own.
+          const text = answer.text && answer.tools.at(-1)?.position === answer.text.length ? `\n\n${part}` : part;
           answer.text += text;
           emit({ type: 'text', text });
         });
         Object.assign(answer, served);
         if (end === 'cut') answer.status = 'cut';
         if (end === 'declined') Object.assign(answer, { text: '', status: 'failed', error: 'The model declined to answer this.' });
-        else if (!answer.text.trim()) Object.assign(answer, { status: 'failed', error: 'The model sent an empty answer. Try again, or choose another model.' });
+        else if (!answer.text.trim() && !answer.tools.length) Object.assign(answer, { status: 'failed', error: 'The model sent an empty answer. Try again, or choose another model.' });
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         // Providers word this differently, and some only say that the request is wrong.
         const hint = turns.some((turn) => turn.images?.length) && IMAGE_PROBLEM.test(message) ? ' This chat has an image, which not every model can read. Choose another model, or ask without it.' : '';
-        if (!stop.signal.aborted) Object.assign(answer, { status: 'failed', error: message + hint });
+        const toolHint = tools && !answer.tools.length && TOOL_PROBLEM.test(message) ? ' Not every model can use tools. Choose another model, or turn off the MCP servers for this chat.' : '';
+        if (!stop.signal.aborted) Object.assign(answer, { status: 'failed', error: message + (toolHint || hint) });
       }
       if (stop.signal.aborted) Object.assign(answer, { status: 'stopped', error: null });
+      for (const call of answer.tools) if (call.status === 'asking' || call.status === 'running') call.status = 'stopped';
       this.saveAnswer(chat, answer, emit);
     } finally {
       signal.removeEventListener('abort', onAbort);
       this.answering.delete(id);
     }
+  }
+
+  /** The tools of the chosen servers, which run once the user allows it. */
+  private async toolsFor(
+    chatId: string,
+    servers: string[],
+    answer: Pick<AiChatMessage, 'text' | 'tools'>,
+    emit: (event: AiChatEvent) => void,
+    signal: AbortSignal,
+  ): Promise<AiChatTools | undefined> {
+    const offered = await this.mcp.tools(servers, signal);
+    if (!offered.length) return undefined;
+    const run: AiChatTools['run'] = async (name, input) => {
+      signal.throwIfAborted();
+      const target = offered.find((tool) => tool.name === name);
+      if (!target) return { text: `There is no tool named "${name}".`, failed: true };
+      if (!input || typeof input !== 'object' || Array.isArray(input)) return { text: 'The input must be a JSON object.', failed: true };
+      const { serverId, server, tool } = target;
+      const call: AiChatToolCall = { id: randomUUID(), server, tool, input: JSON.stringify(input, null, 2), status: 'asking', result: '', position: answer.text.length };
+      const change = (patch: Partial<AiChatToolCall>) => {
+        Object.assign(call, patch);
+        if (!signal.aborted) emit({ type: 'tool', call: { ...call } });
+      };
+      answer.tools.push(call);
+      if (this.mcp.policy(serverId, tool) !== 'allow') {
+        const asked = this.ask(`${chatId}/${call.id}`, signal);
+        change({});
+        const decision = await asked;
+        if (decision === 'decline') {
+          change({ status: 'declined' });
+          return { text: 'The user declined this call. Do not try it again.', failed: true };
+        }
+        if (decision === 'always') this.mcp.setPolicy(serverId, tool, 'allow');
+      }
+      change({ status: 'running' });
+      const { text, failed } = await this.mcp.call(serverId, tool, input as Record<string, unknown>, signal);
+      change({ status: failed ? 'failed' : 'done', result: text });
+      return { text, failed };
+    };
+    return { list: offered, run };
+  }
+
+  private ask(key: string, signal: AbortSignal): Promise<AiToolDecision> {
+    return new Promise<AiToolDecision>((resolve, reject) => {
+      const onAbort = () => reject(signal.reason as Error);
+      signal.addEventListener('abort', onAbort, { once: true });
+      this.asked.set(key, (decision) => {
+        signal.removeEventListener('abort', onAbort);
+        // Once only.
+        this.asked.delete(key);
+        resolve(decision);
+      });
+    }).finally(() => this.asked.delete(key));
   }
 
   private saveQuestion(id: string, { text, attachments, provider, model, replaceFrom }: SendAiChatPayload): AiChatMessage {
@@ -188,6 +265,7 @@ export class ChatService implements OnModuleDestroy {
         outputTokens: 0,
         status: 'done',
         error: null,
+        tools: [],
       });
     })();
   }
@@ -215,8 +293,8 @@ export class ChatService implements OnModuleDestroy {
     const saved: AiChatMessage = { ...message, id: randomUUID(), createdAt: new Date().toISOString() };
     this.db
       .prepare(
-        `INSERT INTO ai_chat_messages (id, chat_id, role, text, search_text, attachments_json, provider, model, input_tokens, output_tokens, status, error, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO ai_chat_messages (id, chat_id, role, text, search_text, attachments_json, provider, model, input_tokens, output_tokens, status, error, tools_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         saved.id,
@@ -231,6 +309,7 @@ export class ChatService implements OnModuleDestroy {
         saved.outputTokens,
         saved.status,
         saved.error,
+        JSON.stringify(saved.tools),
         saved.createdAt,
       );
     return saved;
@@ -255,8 +334,10 @@ function titleOf(text: string, attachments: AiChatAttachment[]): string {
 /** The conversation for the provider: alternating turns, without answers that never came. */
 export function toTurns(messages: AiChatMessage[]): AiChatTurn[] {
   const turns: AiChatTurn[] = [];
+  let results = '';
   for (const message of messages) {
-    const text = message.role === 'user' ? questionText(message) : message.text;
+    const text = message.role === 'user' ? [results, questionText(message)].filter(Boolean).join('\n\n') : message.text;
+    results = message.role === 'assistant' ? earlierResults(message.tools) : '';
     if (!text.trim()) continue;
     const last = turns.at(-1);
     const images = message.attachments.flatMap(({ kind, image }) => (kind === 'image' && image ? [image] : []));

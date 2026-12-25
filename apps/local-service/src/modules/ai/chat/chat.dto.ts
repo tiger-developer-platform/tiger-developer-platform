@@ -1,4 +1,4 @@
-import type { AiChatAttachment, AiChatImage, AiProviderId, DatabaseType } from '@tiger-developer-platform/contracts';
+import type { AiChatAttachment, AiChatImage, AiProviderId, AiToolDecision, DatabaseType } from '@tiger-developer-platform/contracts';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsDefined, IsIn, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, MaxLength, ValidateIf, ValidateNested } from 'class-validator';
 
@@ -75,6 +75,17 @@ export class SendChatDto {
   @IsOptional()
   @IsUUID()
   replaceFrom?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @IsUUID(undefined, { each: true })
+  mcpServers?: string[];
+}
+
+export class DecideToolDto {
+  @IsIn(['allow', 'always', 'decline'])
+  decision!: AiToolDecision;
 }
 
 export class RenameChatDto {

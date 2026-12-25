@@ -1,4 +1,4 @@
-import type { AiChat, AiChatDetail, AiChatEvent, SendAiChatPayload } from '@tiger-developer-platform/contracts';
+import type { AiChat, AiChatDetail, AiChatEvent, AiToolDecision, SendAiChatPayload } from '@tiger-developer-platform/contracts';
 
 import { jsonBody, request, requestStream } from '../../core/api/client';
 
@@ -11,4 +11,6 @@ export const chatApi = {
   send: (id: string, payload: SendAiChatPayload, onEvent: (event: AiChatEvent) => void) =>
     requestStream<AiChatEvent>(`/ai/chats/${id}/messages`, { method: 'POST', ...jsonBody(payload) }, onEvent),
   stop: (id: string) => request<void>(`/ai/chats/${id}/stop`, { method: 'POST' }),
+  /** Answers a tool call that waits for the user. */
+  decide: (id: string, callId: string, decision: AiToolDecision) => request<void>(`/ai/chats/${id}/tools/${callId}`, { method: 'POST', ...jsonBody({ decision }) }),
 };

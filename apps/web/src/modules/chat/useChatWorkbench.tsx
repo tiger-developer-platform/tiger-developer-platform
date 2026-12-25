@@ -91,7 +91,7 @@ export function useChatWorkbench(shell: ShellApi<ChatTab>): ModuleWorkbench<Chat
       return { label: title, title, tooltip: title, icon: <MessageSquareText size={13} className="text-blue-400" />, renamable: tab.saved };
     },
     renderTab: (tab) => (
-      <LazyChatView key={tab.chatId} tab={tab} chat={chatOf(tab)} onChange={(change) => store.updateTab<ChatTab>(tab.id, change)} onOpenSettings={() => shell.openSettings('ai')} />
+      <LazyChatView key={tab.chatId} tab={tab} chat={chatOf(tab)} onChange={(change) => store.updateTab<ChatTab>(tab.id, change)} onOpenSettings={() => shell.openSettings('ai')} onOpenMcpSettings={() => shell.openSettings('mcp')} />
     ),
     tabMenu: (tab) => {
       const chat = chatOf(tab);

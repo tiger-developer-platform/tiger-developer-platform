@@ -3,9 +3,11 @@ import { memo } from 'react';
 
 import { AlertTriangle, NotebookText, Pencil, RefreshCw } from '../../../core/icons';
 import { providerLabel } from '../lib/models';
+import { answerParts } from '../lib/toolSteps';
 import AttachmentChips from './AttachmentChips';
 import CopyButton from './CopyButton';
 import Markdown, { type CodeHandlers } from './Markdown';
+import ToolCalls from './ToolCalls';
 
 interface MessageViewProps {
   message: AiChatMessage;
@@ -43,11 +45,13 @@ function MessageView({ message, providers, handlers, onEdit, onRetry, onSaveNote
   const tokens = message.inputTokens + message.outputTokens;
   return (
     <div>
-      {message.text && <Markdown text={message.text} handlers={handlers} />}
+      {answerParts(message.text, message.tools).map((part, index) =>
+        part.kind === 'text' ? <Markdown key={index} text={part.text} handlers={handlers} /> : <ToolCalls key={index} calls={part.calls} />,
+      )}
       {message.status === 'failed' && (
         <p role="alert" className="mt-2 flex items-start gap-2 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs leading-relaxed text-red-300">
           <AlertTriangle size={13} className="mt-0.5 shrink-0" />
-          <span className="min-w-0 select-text [overflow-wrap:anywhere]">{message.error}</span>
+          <span className="min-w-0 select-text whitespace-pre-line [overflow-wrap:anywhere]">{message.error}</span>
         </p>
       )}
       {message.status === 'stopped' && <p className="mt-2 text-xs text-(--c-737d8d)">You stopped this answer.</p>}

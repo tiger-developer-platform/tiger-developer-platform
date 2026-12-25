@@ -305,6 +305,14 @@ describe('GitHub Copilot', () => {
       expect(fake.calls).toContain('delete s1');
     });
 
+    it("gives the session only the chat's tools", async () => {
+      const run = (name: string, input: unknown) => Promise.resolve({ text: `${name} ${JSON.stringify(input)}`, failed: false });
+      const tools = { list: [{ name: 'Local__echo', description: 'Echo', schema: { type: 'object' } }], run };
+      await copilot.client('a').chat({ system: '', turns: [{ role: 'user', text: 'one' }], tools }, new AbortController().signal, () => {});
+      expect(fake.session!.tools).toMatchObject({ availableTools: ['custom:Local__echo'], definitions: [{ name: 'Local__echo', skipPermission: true }] });
+      expect(await fake.session!.tools.definitions[0].handler({ a: 1 })).toEqual({ textResultForLlm: 'Local__echo {"a":1}', resultType: 'success' });
+    });
+
     it('sends the images of the conversation', async () => {
       let sent: unknown;
       fake.send = ({ attachments }) => {

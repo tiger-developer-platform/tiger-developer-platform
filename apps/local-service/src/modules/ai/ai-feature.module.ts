@@ -10,6 +10,8 @@ import { CopilotController } from './copilot/copilot.controller';
 import { CopilotRuntimeService } from './copilot/copilot-runtime.service';
 import { CopilotService } from './copilot/copilot.service';
 import { AiSettingsService } from './ai-settings.service';
+import { McpController } from './mcp/mcp.controller';
+import { McpService } from './mcp/mcp.service';
 
 /**
  * AI assistance with the provider and API key the user chooses. Calls go through the HTTP
@@ -17,7 +19,7 @@ import { AiSettingsService } from './ai-settings.service';
  */
 @Module({
   imports: [CredentialModule, HttpFeatureModule],
-  controllers: [AiController, ChatController, CopilotController],
-  providers: [AiSettingsService, AiService, ChatService, CopilotRuntimeService, CopilotService],
+  controllers: [AiController, ChatController, CopilotController, McpController],
+  providers: [AiSettingsService, AiService, ChatService, CopilotRuntimeService, CopilotService, McpService],
 })
 export class AiFeatureModule {}

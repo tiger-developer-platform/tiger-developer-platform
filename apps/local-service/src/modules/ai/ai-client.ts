@@ -30,7 +30,31 @@ export interface AiChatQuestion {
   system: string;
   /** The conversation, ending with the question. Turns alternate. */
   turns: AiChatTurn[];
+  /** What the model may call while it answers. */
+  tools?: AiChatTools;
 }
+
+export interface AiChatTool {
+  /** Letters, digits, "_" and "-", up to 64. */
+  name: string;
+  description: string;
+  /** JSON schema of the input: an object. */
+  schema: Record<string, unknown>;
+}
+
+export interface AiToolResult {
+  text: string;
+  failed: boolean;
+}
+
+export interface AiChatTools {
+  list: AiChatTool[];
+  /** Runs a call of the model, after the user allowed it. Rejects only when the answer is stopped. */
+  run: (name: string, input: unknown) => Promise<AiToolResult>;
+}
+
+/** How often a model can go on with the results of its calls in one answer. */
+export const MAX_TOOL_ROUNDS = 30;
 
 export interface AiChatAnswer {
   /** "cut": the length limit was reached. After "declined" the text received so far must not be used. */
@@ -46,7 +70,7 @@ export interface AiClient {
   test(): Promise<void>;
   models(): Promise<AiModel[]>;
   ask(question: AiQuestion, signal: AbortSignal): Promise<AiAnswer>;
-  /** Answers in a conversation; `onText` gets the text as it is written. */
+  /** Answers in a conversation, calling tools as often as the model asks; `onText` gets the text as it is written. */
   chat(question: AiChatQuestion, signal: AbortSignal, onText: (text: string) => void): Promise<AiChatAnswer>;
 }
 
@@ -75,6 +99,7 @@ export const failures = {
     ),
   declined: (name: string) => new BadGatewayException(`${name} declined to analyze this request.`),
   unfinished: (name: string) => new BadGatewayException(`${name} did not finish its answer. Try again, or choose another model.`),
+  rounds: () => new BadGatewayException(`The answer was ended after ${MAX_TOOL_ROUNDS} rounds of tool calls. Ask to continue if it is on the right track.`),
   other: (name: string, status: number | undefined, detail: string) =>
     new BadGatewayException(`${name} returned an error${status ? ` (${status})` : ''}: ${detail || 'no details'}`),
 };

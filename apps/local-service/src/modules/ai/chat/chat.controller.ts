@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, P
 import type { AiChat, AiChatDetail, AiChatEvent } from '@tiger-developer-platform/contracts';
 import type { Response } from 'express';
 
-import { RenameChatDto, SendChatDto } from './chat.dto';
+import { DecideToolDto, RenameChatDto, SendChatDto } from './chat.dto';
 import { ChatService } from './chat.service';
 
 @Controller('ai/chats')
@@ -36,6 +36,13 @@ export class ChatController {
   @HttpCode(204)
   stop(@Param('id', ParseUUIDPipe) id: string): void {
     this.chats.stop(id);
+  }
+
+  /** The user's answer to a tool call that waits for it. */
+  @Post(':id/tools/:callId')
+  @HttpCode(204)
+  decide(@Param('id', ParseUUIDPipe) id: string, @Param('callId', ParseUUIDPipe) callId: string, @Body() body: DecideToolDto): void {
+    this.chats.decide(id, callId, body.decision);
   }
 
   /** Answers as an NDJSON stream; the answer stops when the caller goes away. */

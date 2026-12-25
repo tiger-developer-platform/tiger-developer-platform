@@ -1,11 +1,11 @@
-import type { AiChatAttachment, AiSettings } from '@tiger-developer-platform/contracts';
+import type { AiChatAttachment, AiSettings, McpServer } from '@tiger-developer-platform/contracts';
 import { useEffect, useRef, useState } from 'react';
 
 import { chatSources, type ChatSource } from '../../../core/ai/chatLink';
 import { errorMessage } from '../../../core/api/client';
 import { chatPrompts, type ChatPrompt, type PromptTopic } from '../../../core/ai/prompts';
 import ContextMenu from '../../../core/components/ContextMenu';
-import { ArrowUp, ListTodo, Loader2, Plus, Square, X } from '../../../core/icons';
+import { ArrowUp, ListTodo, Loader2, Network, Plus, Square, X } from '../../../core/icons';
 import type { MenuEntry } from '../../../core/lib/menu';
 import { pickFiles } from '../lib/attachFile';
 import { promptMenu, withPrompt } from '../lib/promptMenu';
@@ -32,6 +32,11 @@ interface ComposerProps {
   onSend: () => void;
   onStop: () => void;
   onOpenSettings: () => void;
+  /** MCP servers that are on, and the ids of those this chat does not use. */
+  servers: McpServer[];
+  serversOff: string[];
+  onServersOff: (ids: string[]) => void;
+  onOpenMcpSettings: () => void;
   onError: (message: string) => void;
 }
 
@@ -46,7 +51,7 @@ function sourceMenu(sources: ChatSource[], choose: (source: ChatSource) => void)
   }));
 }
 
-export default function Composer({ settings, model, draft, answering, stopping, tokens, topics, onDraft, onAttach, onFiles, onModel, onSend, onStop, onOpenSettings, onError }: ComposerProps) {
+export default function Composer({ settings, model, draft, answering, stopping, tokens, topics, onDraft, onAttach, onFiles, onModel, onSend, onStop, onOpenSettings, servers, serversOff, onServersOff, onOpenMcpSettings, onError }: ComposerProps) {
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuEntry[] } | null>(null);
   const [attaching, setAttaching] = useState(false);
   const [editingPrompts, setEditingPrompts] = useState<{ initial: ChatPrompt | null } | null>(null);
@@ -84,6 +89,16 @@ export default function Composer({ settings, model, draft, answering, stopping, 
       { label: 'Edit Prompts…', onSelect: () => setEditingPrompts({ initial: null }) },
     ];
   };
+  const used = servers.filter((server) => !serversOff.includes(server.id)).length;
+  const serverItems = (): MenuEntry[] => [
+    ...servers.map(({ id, name }) => ({
+      label: name,
+      checked: !serversOff.includes(id),
+      onSelect: () => onServersOff(serversOff.includes(id) ? serversOff.filter((item) => item !== id) : [...serversOff, id]),
+    })),
+    ...(servers.length ? [{ separator: true as const }] : []),
+    { label: servers.length ? 'MCP Servers…' : 'Add an MCP Server…', onSelect: onOpenMcpSettings },
+  ];
   const openMenu = (button: HTMLElement, items: MenuEntry[]) => {
     const rect = button.getBoundingClientRect();
     setMenu({ x: rect.left, y: rect.top - 4, items });
@@ -149,6 +164,17 @@ export default function Composer({ settings, model, draft, answering, stopping, 
           >
             <ListTodo size={15} />
           </button>
+          <button
+            type="button"
+            onClick={(event) => openMenu(event.currentTarget, serverItems())}
+            title="MCP servers this chat can use"
+            aria-label={`MCP servers: ${used} used`}
+            aria-haspopup="menu"
+            className={`flex shrink-0 items-center gap-1 rounded-md p-1.5 text-[11px] hover:bg-(--c-292e39) hover:text-white ${used ? 'text-blue-400' : 'text-(--c-9ca3af)'}`}
+          >
+            <Network size={15} />
+            {used > 0 && used}
+          </button>
           <ModelPicker settings={settings} value={model} onChange={onModel} onOpenSettings={onOpenSettings} />
           {answering ? (
             <button
@@ -177,7 +203,7 @@ export default function Composer({ settings, model, draft, answering, stopping, 
       </div>
       <p className="mt-1.5 flex gap-3 px-1 text-[10.5px] text-(--c-626b7a)">
         <span className="min-w-0 flex-1">
-          {model && `Goes to ${providerLabel(settings.providers, model.provider)}: this conversation and its attachments, nothing else.`} Answers can be wrong; check SQL before running it.
+          {model && `Goes to ${providerLabel(settings.providers, model.provider)}: ${used ? `this conversation, its attachments, and the MCP tools with what they return` : 'this conversation and its attachments, nothing else'}.`} Answers can be wrong; check SQL before running it.
         </span>
         {tokens > 0 && (
           <span className="shrink-0" title="Tokens read and written in this chat. Each question sends the conversation again.">

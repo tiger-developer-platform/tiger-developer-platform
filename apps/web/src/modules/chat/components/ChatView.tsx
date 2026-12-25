@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { openCurlInClient, openSqlInEditor, saveAsNote, showSqlChanges } from '../../../core/ai/chatLink';
 import { useChatPrompts, type PromptTopic } from '../../../core/ai/prompts';
 import { useAiSettings } from '../../../core/ai/useAiSettings';
+import { useMcpServers } from '../../../core/ai/useMcpServers';
 import { errorMessage } from '../../../core/api/client';
 import { primaryButtonClass } from '../../../core/components/Modal';
 import { Loader2, Sparkles } from '../../../core/icons';
@@ -15,12 +16,15 @@ import { databaseOf, queryTabOf, usedTokens } from '../lib/chatList';
 import { topicsOf, withPrompt } from '../lib/promptMenu';
 import { pickModel, type ChatModel } from '../lib/models';
 import { ask, loadChat, stopAnswer, useChatState } from '../lib/openChats';
+import { answerParts } from '../lib/toolSteps';
+import { chatApi } from '../api';
 import { EMPTY_DRAFT, type ChatDraft, type ChatTab } from '../tabs';
 import '../../../core/highlight.css';
 import '../chat.css';
 import Composer from './Composer';
 import Markdown, { type CodeHandlers } from './Markdown';
 import MessageView from './MessageView';
+import ToolCalls from './ToolCalls';
 
 interface ChatViewProps {
   tab: ChatTab;
@@ -28,6 +32,7 @@ interface ChatViewProps {
   chat: AiChat | null;
   onChange: (change: Partial<ChatTab>) => void;
   onOpenSettings: () => void;
+  onOpenMcpSettings: () => void;
 }
 
 /** Model new chats start with. */
@@ -36,10 +41,12 @@ const LAST_MODEL_KEY = 'tiger.chat.model';
 const FOLLOW_PX = 60;
 const NO_MESSAGES: AiChatMessage[] = [];
 
-export default function ChatView({ tab, chat, onChange, onOpenSettings }: ChatViewProps) {
+export default function ChatView({ tab, chat, onChange, onOpenSettings, onOpenMcpSettings }: ChatViewProps) {
   const { chatId, draft } = tab;
   const { messages: loaded, error, answering } = useChatState(chatId);
   const { settings, error: settingsError } = useAiSettings();
+  const servers = useMcpServers().filter((server) => server.enabled);
+  const used = servers.filter((server) => !tab.mcpOff.includes(server.id));
   const [problem, setProblem] = useState<string | null>(null);
   const messages = loaded ?? NO_MESSAGES;
 
@@ -64,7 +71,7 @@ export default function ChatView({ tab, chat, onChange, onOpenSettings }: ChatVi
     follow.current = true;
     const { text, attachments, replaceFrom } = question;
     try {
-      await ask(chatId, { text, attachments, ...model, ...(replaceFrom ? { replaceFrom } : {}) }, (started) => {
+      await ask(chatId, { text, attachments, ...model, ...(replaceFrom ? { replaceFrom } : {}), ...(used.length ? { mcpServers: used.map((server) => server.id) } : {}) }, (started) => {
         writeStorage(LAST_MODEL_KEY, model);
         onChange({ saved: true, title: started.title });
         onStart();
@@ -163,11 +170,19 @@ export default function ChatView({ tab, chat, onChange, onOpenSettings }: ChatVi
             ))}
             {answering && (
               <div className="select-text">
-                {answering.text && <Markdown text={answering.text} handlers={null} />}
-                <p className="mt-2 flex items-center gap-2 text-xs text-(--c-737d8d)">
-                  <Loader2 size={13} className="animate-spin" />
-                  {answering.stopping ? 'Stopping…' : answering.text ? 'Writing…' : 'Thinking…'}
-                </p>
+                {answerParts(answering.text, answering.tools).map((part, index) =>
+                  part.kind === 'text' ? (
+                    <Markdown key={index} text={part.text} handlers={null} />
+                  ) : (
+                    <ToolCalls key={index} calls={part.calls} onDecide={(callId, decision) => chatApi.decide(chatId, callId, decision)} />
+                  ),
+                )}
+                {(answering.stopping || !answering.tools.some((call) => call.status === 'asking')) && (
+                  <p className="mt-2 flex items-center gap-2 text-xs text-(--c-737d8d)">
+                    <Loader2 size={13} className="animate-spin" />
+                    {answering.stopping ? 'Stopping…' : answering.tools.some((call) => call.status === 'running') ? 'Using tools…' : answering.text ? 'Writing…' : 'Thinking…'}
+                  </p>
+                )}
               </div>
             )}
             {canRetry && messages.at(-1)?.role === 'user' && (
@@ -211,6 +226,10 @@ export default function ChatView({ tab, chat, onChange, onOpenSettings }: ChatVi
             onSend={() => void send(draft, () => onChange({ draft: EMPTY_DRAFT }))}
             onStop={() => stopAnswer(chatId)}
             onOpenSettings={onOpenSettings}
+            servers={servers}
+            serversOff={tab.mcpOff}
+            onServersOff={(mcpOff) => onChange({ mcpOff })}
+            onOpenMcpSettings={onOpenMcpSettings}
             onError={setProblem}
           />
         )
@@ -249,7 +268,7 @@ function Welcome({ onPrompt, topics }: { onPrompt: ((text: string) => void) | nu
       <h2 className="mt-3 text-base font-semibold text-(--c-e5e7eb)">What are you working on?</h2>
       <p className="mt-2 text-xs leading-relaxed text-(--c-858d9b)">
         Ask anything, or attach a query, a table structure, a request, a note, a load test or a file with +. SQL in an answer opens in the editor, and a cURL command in the HTTP client. Nothing runs on its own, and
-        only what you attach is sent.
+        only what you attach is sent. With MCP servers, the model can also use other systems; it asks you first.
       </p>
       {onPrompt && shown.length > 0 && (
         <div className="mt-5 flex flex-wrap justify-center gap-1.5">

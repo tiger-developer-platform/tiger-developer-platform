@@ -585,4 +585,22 @@ export const migrations: Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_ai_chat_messages_chat ON ai_chat_messages(chat_id, position);
     `,
   },
+  {
+    version: 23,
+    description: 'MCP servers for the AI chat, and the tools an answer used',
+    up: `
+      CREATE TABLE IF NOT EXISTS ai_mcp_servers (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        transport TEXT NOT NULL,
+        command TEXT NOT NULL DEFAULT '',
+        args_json TEXT NOT NULL DEFAULT '[]',
+        url TEXT NOT NULL DEFAULT '',
+        values_encrypted TEXT NOT NULL DEFAULT '',
+        policies_json TEXT NOT NULL DEFAULT '{}',
+        enabled INTEGER NOT NULL DEFAULT 1
+      );
+      ALTER TABLE ai_chat_messages ADD COLUMN tools_json TEXT NOT NULL DEFAULT '[]';
+    `,
+  },
 ];

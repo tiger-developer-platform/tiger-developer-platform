@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Key,
   Loader2,
+  Network,
   Pencil,
   Search,
   Settings,
@@ -35,6 +36,7 @@ import {
 } from '../lib/settings';
 import type { SettingsSection } from '../workbench/types';
 import AiSettingsPage from '../ai/AiSettingsPage';
+import McpSettingsPage from '../ai/McpSettingsPage';
 import ShortcutsSettings from './ShortcutsSettings';
 import { hintClass, NumberField, Segmented, sectionTitleClass, Toggle } from './settingsControls';
 import FontCombobox from './FontCombobox';
@@ -65,7 +67,10 @@ const GENERAL_SECTIONS: Array<{ id: string; label: string; icon: ReactNode }> = 
 ];
 
 /** Shared pages that save on their own. */
-const SHARED_PAGES: SettingsSection[] = [{ id: 'ai', label: 'AI assistance', icon: <Sparkles size={15} />, fill: true, Component: AiSettingsPage }];
+const SHARED_PAGES: SettingsSection[] = [
+  { id: 'ai', label: 'AI assistance', icon: <Sparkles size={15} />, fill: true, Component: AiSettingsPage },
+  { id: 'mcp', label: 'MCP servers', icon: <Network size={15} />, fill: true, Component: McpSettingsPage },
+];
 
 const SAMPLES: Record<'sans' | 'mono', string> = {
   sans: 'Customer orders — The quick brown fox 0123456789',

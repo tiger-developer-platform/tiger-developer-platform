@@ -6,7 +6,7 @@ import { useEffect, useRef } from 'react';
  * so they reload it. Modules do not import each other; they share a topic name.
  */
 /** 'http:saved': the HTTP client loaded its saved data again after a change. */
-export type DataTopic = 'http:saved' | 'http:collections' | 'http:scenarios' | 'ai:settings';
+export type DataTopic = 'http:saved' | 'http:collections' | 'http:scenarios' | 'ai:settings' | 'ai:mcp';
 
 const listeners = new Map<DataTopic, Set<() => void>>();
 

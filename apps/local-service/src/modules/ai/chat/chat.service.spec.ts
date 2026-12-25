@@ -6,7 +6,7 @@ import * as path from 'node:path';
 
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import type { AiChatEvent, AiChatMessage, SendAiChatPayload } from '@tiger-developer-platform/contracts';
+import type { AiChatEvent, AiChatMessage, AiToolDecision, SendAiChatPayload } from '@tiger-developer-platform/contracts';
 
 import type { CredentialService } from '../../../core/credentials/credential.service';
 import { StorageService } from '../../../core/storage/storage.service';
@@ -14,6 +14,7 @@ import { HttpProxyService } from '../../http/proxy/http-proxy.service';
 import { AiService } from '../ai.service';
 import { AiSettingsService } from '../ai-settings.service';
 import type { CopilotService } from '../copilot/copilot.service';
+import { McpService } from '../mcp/mcp.service';
 import { SendChatDto } from './chat.dto';
 import { ChatService, toTurns } from './chat.service';
 
@@ -49,6 +50,7 @@ describe('ChatService', () => {
   let storage: StorageService;
   let settings: AiSettingsService;
   let proxy: HttpProxyService;
+  let mcp: McpService;
   let chats: ChatService;
   let server: Server;
   let seen: Body[];
@@ -91,11 +93,13 @@ describe('ChatService', () => {
     settings.save({ enabled: true, provider: 'openai', model: 'gpt-x', apiKey: 'sk-openai', sendBodies: true, confirmSend: true });
     settings.save({ enabled: true, provider: 'anthropic', model: 'claude-opus-5-6', apiKey: 'sk-ant', sendBodies: true, confirmSend: true });
     proxy = new HttpProxyService(storage, credentials);
-    chats = new ChatService(storage, settings, new AiService(settings, proxy, {} as CopilotService));
+    mcp = new McpService(storage, proxy, credentials);
+    chats = new ChatService(storage, settings, new AiService(settings, proxy, {} as CopilotService), mcp);
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     chats.onModuleDestroy();
+    await mcp.onModuleDestroy();
     proxy.onModuleDestroy();
     storage.onModuleDestroy();
     fs.rmSync(directory, { recursive: true, force: true });
@@ -338,11 +342,136 @@ describe('ChatService', () => {
   });
 
   it('sends alternating turns', () => {
-    const message = (role: 'user' | 'assistant', text: string) => ({ role, text, attachments: [] }) as unknown as AiChatMessage;
+    const message = (role: 'user' | 'assistant', text: string) => ({ role, text, attachments: [], tools: [] }) as unknown as AiChatMessage;
     expect(toTurns([message('user', 'a'), message('assistant', ''), message('user', 'b'), message('assistant', 'c'), message('user', 'd')])).toEqual([
       { role: 'user', text: 'a\n\nb' },
       { role: 'assistant', text: 'c' },
       { role: 'user', text: 'd' },
     ]);
+  });
+
+  describe('with an MCP server', () => {
+    let server: string;
+    beforeEach(() => {
+      const file = path.join(__dirname, '../mcp/test-server.mjs');
+      server = mcp.create({ name: 'Local', transport: 'stdio', command: process.execPath, args: [file], url: '', values: [], enabled: true }).id;
+    });
+
+    const calls = (...parts: object[]) => ({ model: 'gpt-served', choices: [{ delta: { tool_calls: parts }, finish_reason: null }] });
+    const FINISH = { choices: [{ delta: {}, finish_reason: 'tool_calls' }] };
+    /** Asks for a tool first and answers with its result after that. */
+    const callThenAnswer = (tool = 'Local__echo', input = '{"text":"hi"}') => {
+      reply = (res, body) => {
+        const result = body.messages.at(-1)!;
+        if (result.role === 'tool') return answerWith(`Got ${result.content}`)(res);
+        events(res, chunk('Let me look.'), calls({ index: 0, id: 'call_1', function: { name: tool, arguments: input.slice(0, 5) } }), calls({ index: 0, function: { arguments: input.slice(5) } }), FINISH, USAGE, '[DONE]');
+        res.end();
+      };
+    };
+    const decide = (decision: AiToolDecision) => (event: AiChatEvent) => {
+      if (event.type === 'tool' && event.call.status === 'asking') chats.decide(CHAT, event.call.id, decision);
+    };
+
+    it('asks before a call, runs it and answers with the result', async () => {
+      callThenAnswer();
+      const { received, answer } = await ask('x', { mcpServers: [server] }, { onEvent: decide('allow') });
+      expect(received.map((event) => (event.type === 'tool' ? event.call.status : event.type))).toEqual(['start', 'text', 'asking', 'running', 'done', 'text', 'end']);
+      expect(answer).toMatchObject({ text: 'Let me look.\n\nGot echo: hi', status: 'done', inputTokens: 24, outputTokens: 6 });
+      expect(answer.tools).toMatchObject([{ server: 'Local', tool: 'echo', input: '{\n  "text": "hi"\n}', status: 'done', result: 'echo: hi', position: 12 }]);
+      expect(chats.get(CHAT).messages[1].tools).toEqual(answer.tools);
+      expect(seen[0].tools).toHaveLength(5);
+      expect(seen[0].messages[0].content).toContain('You have tools of MCP servers');
+      expect(seen[1].messages.at(-2)).toMatchObject({ role: 'assistant', content: 'Let me look.', tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'Local__echo', arguments: '{"text":"hi"}' } }] });
+      expect(seen[1].messages.at(-1)).toEqual({ role: 'tool', tool_call_id: 'call_1', content: 'echo: hi' });
+
+      // The next question knows the results, and has no tools unless they are chosen.
+      reply = answerWith('Ok');
+      await ask('y');
+      expect(seen[2].messages.at(-1)!.content).toContain('echo: hi');
+      expect(seen[2].tools).toBeUndefined();
+      expect(seen[2].messages[0].content).toContain('You cannot run queries');
+    });
+
+    it('does not run a declined call', async () => {
+      callThenAnswer('Local__exit', '{}');
+      const { answer } = await ask('x', { mcpServers: [server] }, { onEvent: decide('decline') });
+      expect(answer.tools).toMatchObject([{ status: 'declined', result: '' }]);
+      expect(answer.text).toContain('The user declined this call');
+    });
+
+    it('asks once for a tool that is always allowed', async () => {
+      callThenAnswer();
+      await ask('x', { mcpServers: [server] }, { onEvent: decide('always') });
+      const { received } = await ask('y', { mcpServers: [server] });
+      expect(received.flatMap((event) => (event.type === 'tool' ? [event.call.status] : []))).toEqual(['running', 'done']);
+      expect(mcp.policy(server, 'env.read')).toBe('ask');
+    });
+
+    it('stops while a call waits for the user or runs', async () => {
+      callThenAnswer();
+      let id = '';
+      const onEvent = (event: AiChatEvent) => {
+        if (event.type !== 'tool') return;
+        id = event.call.id;
+        chats.stop(CHAT);
+      };
+      const { answer } = await ask('x', { mcpServers: [server] }, { onEvent });
+      expect(answer).toMatchObject({ status: 'stopped', tools: [{ status: 'stopped' }] });
+      expect(() => chats.decide(CHAT, id, 'allow')).toThrow('no longer waits');
+      mcp.setPolicy(server, 'wait', 'allow');
+      callThenAnswer('Local__wait', '{}');
+      expect((await ask('x', { mcpServers: [server] }, { onEvent })).answer).toMatchObject({ status: 'stopped', tools: [{ status: 'stopped' }] });
+      expect(seen).toHaveLength(2);
+    });
+
+    it('tells the model about calls that cannot be made', async () => {
+      callThenAnswer('Local__nothing');
+      expect((await ask('x', { mcpServers: [server] })).answer.text).toContain('There is no tool named');
+      callThenAnswer('Local__echo', '{"text":');
+      expect((await ask('x', { mcpServers: [server] })).answer.text).toContain('not valid JSON');
+    });
+
+    it('does not ask the model when a server cannot be reached', async () => {
+      const broken = mcp.create({ name: 'Gone', transport: 'stdio', command: 'no-such-program', args: [], url: '', values: [], enabled: true }).id;
+      expect((await ask('x', { mcpServers: [broken] })).answer).toMatchObject({ status: 'failed', error: expect.stringContaining('was not found') as string });
+      expect(seen).toHaveLength(0);
+    });
+
+    it('ends an answer that calls tools without end', async () => {
+      mcp.setPolicy(server, 'echo', 'allow');
+      reply = (res) => {
+        events(res, calls({ index: 0, id: 'c', function: { name: 'Local__echo', arguments: '{}' } }), FINISH, '[DONE]');
+        res.end();
+      };
+      expect((await ask('x', { mcpServers: [server] })).answer).toMatchObject({ status: 'failed', error: expect.stringContaining('rounds of tool calls') as string });
+      expect(seen).toHaveLength(31);
+    });
+
+    it('calls tools with Anthropic, and leaves out the calls of a model that declined midway', async () => {
+      mcp.setPolicy(server, 'echo', 'allow');
+      const use = (id: string) => ({ type: 'tool_use', id, name: 'Local__echo', input: {} });
+      reply = (res, body) => {
+        if (body.messages.length > 1) return anthropicEvents(res, 'Done', 'end_turn');
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        const send = (type: string, data: object) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
+        send('message_start', { message: { id: 'm', type: 'message', role: 'assistant', model: 'claude-served', content: [], stop_reason: null, usage: { input_tokens: 4, output_tokens: 0 } } });
+        const blocks = [{ type: 'thinking', thinking: '', signature: 's' }, use('old'), { type: 'fallback', from: { model: 'a' }, to: { model: 'b' }, trigger: { type: 'refusal' } }, use('new')];
+        blocks.forEach((content_block, index) => {
+          send('content_block_start', { index, content_block });
+          if (content_block.type === 'tool_use') send('content_block_delta', { index, delta: { type: 'input_json_delta', partial_json: '{"text":"hi"}' } });
+          send('content_block_stop', { index });
+        });
+        send('message_delta', { delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 5 } });
+        send('message_stop', {});
+        res.end();
+      };
+      const { answer } = await ask('x', { provider: 'anthropic', model: 'claude-opus-5-6', mcpServers: [server] });
+      expect(answer).toMatchObject({ text: 'Done', status: 'done', tools: [{ status: 'done', result: 'echo: hi' }] });
+      expect(seen[0].tools).toMatchObject([{ name: 'Local__echo', input_schema: { type: 'object' } }, {}, {}, {}, {}]);
+      const [, turn, results] = seen[1].messages as unknown as Array<{ content: Array<Record<string, unknown>> }>;
+      expect(turn.content.map((block) => block.id ?? block.type)).toEqual(['fallback', 'new']);
+      expect(turn.content[1].input).toEqual({ text: 'hi' });
+      expect(results.content).toMatchObject([{ type: 'tool_result', tool_use_id: 'new', content: 'echo: hi', is_error: false }]);
+    });
   });
 });
