@@ -1,4 +1,4 @@
-import { createExtracts, createTests, describeTest, parseJsonPath, UNARY_OPERATORS, type ExtractRow, type TestRow, type ValueSource } from '@tiger-developer-platform/http-engine/tests';
+import { createExtracts, createTests, describeTest, parseJsonPath, regexOf, UNARY_OPERATORS, type ExtractRow, type TestRow, type ValueSource } from '@tiger-developer-platform/http-engine/tests';
 
 /**
  * Checks and variable saves as a Postman test script. The script runs in
@@ -89,7 +89,15 @@ export function toPostmanTestScript(tests: TestRow[], extracts: ExtractRow[]): s
   for (const row of extracts.filter((item) => item.enabled && item.variable.trim())) {
     let value: string;
     try {
-      value = valueExpression(row.source, row.path);
+      value = row.source === 'header' && row.pattern && !row.path.trim() ? "pm.response.headers.all().map((header) => `${header.key}: ${header.value}`).join('\\n')" : valueExpression(row.source, row.path);
+      if (row.pattern) {
+        // Flags written at the start ("(?i)") are not JavaScript.
+        const pattern = regexOf(row.pattern);
+        const source = `new RegExp(pm.variables.replaceIn(${JSON.stringify(pattern.source)}), ${JSON.stringify(pattern.flags)})`;
+        const target = row.scope === 'collection' ? 'pm.collectionVariables' : 'pm.environment';
+        lines.push(`((value) => { const match = ${source}.exec(typeof value === 'string' ? value : JSON.stringify(value)); if (match) ${target}.set(${JSON.stringify(row.variable.trim())}, (match.length > 1 ? match[1] : match[0]) ?? ''); })(${value});`);
+        continue;
+      }
     } catch {
       continue;
     }

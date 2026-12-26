@@ -80,6 +80,15 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # One file for every platform; the service was built by the step above.
+      - name: Build the command line tool and add it to the draft release
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          node apps/desktop/scripts/build-cli.mjs
+          gh release upload "$GITHUB_REF_NAME" apps/desktop/release/tiger-cli.cjs --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
   publish:
     needs: [check-version, build]
     runs-on: ubuntu-latest

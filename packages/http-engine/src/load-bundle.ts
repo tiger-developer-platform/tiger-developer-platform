@@ -98,7 +98,7 @@ export function loadBundleProblem(bundle: LoadBundle): string | null {
     const request = createRequest(item.node.request);
     const inherited = item.inheritedAuth ? createAuth(item.inheritedAuth) : null;
     if (filesInMemory(withInheritedAuth(request, inherited)).length) {
-      return `"${item.node.name}" sends a file chosen in the browser. Load tests can only send files saved with their path.`;
+      return `"${item.node.name}" sends a file chosen in the browser. Load tests and command line runs can only send files saved with their path.`;
     }
   }
   return null;
@@ -147,7 +147,7 @@ export function bundleDependencies(
       const inherited = bundled?.inherited ?? null;
       const graphqlProblem = item.request.bodyMode === 'graphql' ? graphqlVariablesProblem(item.request.graphql.variables) : null;
       if (graphqlProblem) throw new Error(graphqlProblem);
-      if (filesInMemory(withInheritedAuth(item.request, inherited)).length) throw new Error('Files chosen in the browser cannot be sent in load tests.');
+      if (filesInMemory(withInheritedAuth(item.request, inherited)).length) throw new Error('Files chosen in the browser cannot be sent outside the HTTP client.');
       const owner = item.request.auth.type === 'inherit' ? (bundled?.inheritedOwner ?? null) : `node-${item.node.id}`;
       return toSendRequest(item.request, variables, inherited, {}, owner);
     },

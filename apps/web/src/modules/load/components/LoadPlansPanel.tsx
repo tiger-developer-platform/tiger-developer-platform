@@ -16,6 +16,8 @@ export interface LoadPlansActions {
   importJMeter: () => void;
   rename: (plan: LoadPlan, name: string) => void;
   duplicate: (plan: LoadPlan) => void;
+  /** Saves a file that the command line tool runs. */
+  exportRun: (plan: LoadPlan) => void;
   remove: (plan: LoadPlan) => void;
 }
 
@@ -81,6 +83,7 @@ export default function LoadPlansPanel({ plans, catalog, error, activeId, runnin
         { separator: true },
         { label: 'Rename', shortcut: 'F2', onSelect: () => setRenaming(plan.id) },
         { label: 'Duplicate', onSelect: () => actions.duplicate(plan) },
+        { label: 'Export for Command Line…', onSelect: () => actions.exportRun(plan) },
         { separator: true },
         { label: 'Delete', onSelect: () => actions.remove(plan) },
       ],

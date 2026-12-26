@@ -177,7 +177,7 @@ export async function runCollection(items: RunItem[], options: RunOptions, deps:
         step.status = response.status;
         step.totalMs = response.totalMs;
         step.tests = runTests(request.tests, response, (text) => fillVariables(text, variables));
-        step.extracts = extractValues(request.extracts, response);
+        step.extracts = extractValues(request.extracts, response, (text) => fillVariables(text, variables));
         const values: Record<VariableScope, Record<string, string>> = { collection: {}, environment: {} };
         for (const extract of step.extracts) if (extract.value !== null) values[extract.scope][extract.variable] = extract.value;
         const setCollection = keep('collection', values.collection);

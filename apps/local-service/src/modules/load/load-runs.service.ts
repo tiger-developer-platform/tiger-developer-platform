@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, OnModuleDestroy } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import type { LoadPlanConfig, LoadRunDetail, LoadRunStatus, LoadRunSummary, StartLoadRunPayload } from '@tiger-developer-platform/contracts';
-import type { LoadRunner, LoadRunResult } from '@tiger-developer-platform/http-engine/load-runner';
+import type { LoadRunDetail, LoadRunStatus, LoadRunSummary, StartLoadRunPayload } from '@tiger-developer-platform/contracts';
+import type { LoadRunInfo, LoadRunResult } from '@tiger-developer-platform/http-engine/load-runner';
 
 import { ConnectionsService } from '../database/connections/connections.service';
 import { ConnectionQueryService } from '../database/drivers/connection-query.service';
@@ -11,17 +11,6 @@ import { LoadPlansService, runSummary } from './load-plans.service';
 
 /** Rows a database step of a load test reads at most. */
 const QUERY_MAX_ROWS = 1000;
-
-interface ActiveRun {
-  id: string;
-  planId: string;
-  startedAt: string;
-  started: number;
-  config: LoadPlanConfig;
-  scenarioName: string;
-  environmentName: string | null;
-  runner: LoadRunner;
-}
 
 /** The engine is an ES module; the service is CommonJS, so it is loaded on first use. */
 const engine = () =>
@@ -41,7 +30,9 @@ const engine = () =>
 @Injectable()
 export class LoadRunsService implements OnModuleDestroy {
   private readonly logger = new Logger(LoadRunsService.name);
-  private readonly active = new Map<string, ActiveRun>();
+  private readonly active = new Map<string, LoadRunInfo>();
+  /** Loaded by the first start: there is no run to show before it. */
+  private engine: Awaited<ReturnType<typeof engine>>;
 
   constructor(
     private readonly plans: LoadPlansService,
@@ -61,13 +52,13 @@ export class LoadRunsService implements OnModuleDestroy {
   }
 
   activeRuns(): LoadRunSummary[] {
-    return [...this.active.values()].map((run) => runSummary(this.detail(run, 'running', null, null)));
+    return [...this.active.values()].map((run) => runSummary(this.engine.loadRunDetail(run, 'running', null, null)));
   }
 
   async start(payload: StartLoadRunPayload): Promise<LoadRunDetail> {
     this.plans.get(payload.planId);
     if (this.active.size) throw new ConflictException('A load test is already running. Stop it before starting another.');
-    const { createLoadConfig, readLoadBundle, loadBundleProblem, bundleDependencies, bundleSecrets, LoadRunner, createDefinition } = await engine();
+    const { createLoadConfig, readLoadBundle, loadBundleProblem, bundleDependencies, bundleSecrets, LoadRunner, createDefinition } = (this.engine = await engine());
     const config = createLoadConfig(payload.config);
     const bundle = readLoadBundle(payload.bundle);
     const definition = createDefinition(bundle.definition);
@@ -98,7 +89,7 @@ export class LoadRunsService implements OnModuleDestroy {
     });
 
     if (this.active.size) throw new ConflictException('A load test is already running. Stop it before starting another.');
-    const run: ActiveRun = {
+    const run: LoadRunInfo = {
       id: randomUUID(),
       planId: payload.planId,
       startedAt: new Date().toISOString(),
@@ -114,7 +105,7 @@ export class LoadRunsService implements OnModuleDestroy {
       (result) => this.finish(run, result, null),
       (error: unknown) => this.finish(run, null, error instanceof Error ? error.message : String(error)),
     );
-    return this.detail(run, 'running', null, null);
+    return this.engine.loadRunDetail(run, 'running', null, null);
   }
 
   stop(id: string): void {
@@ -126,21 +117,13 @@ export class LoadRunsService implements OnModuleDestroy {
   /** A run going on, or a saved one; `after` leaves out the seconds already shown. */
   get(id: string, after = 0): LoadRunDetail {
     const active = this.active.get(id);
-    const detail = active ? this.detail(active, 'running', null, null) : this.plans.run(id);
+    const detail = active ? this.engine.loadRunDetail(active, 'running', null, null) : this.plans.run(id);
     return after > 0 ? { ...detail, points: detail.points.filter((point) => point.second > after) } : detail;
   }
 
-  private finish(run: ActiveRun, result: LoadRunResult | null, error: string | null): void {
-    const status: LoadRunStatus = error
-      ? 'error'
-      : result!.outcome === 'aborted'
-        ? 'aborted'
-        : result!.outcome === 'stopped'
-          ? 'stopped'
-          : result!.thresholds.some((threshold) => !threshold.passed)
-            ? 'failed'
-            : 'passed';
-    const detail = this.detail(run, status, result, error);
+  private finish(run: LoadRunInfo, result: LoadRunResult | null, error: string | null): void {
+    const status: LoadRunStatus = error ? 'error' : this.engine.loadRunStatus(result!);
+    const detail = this.engine.loadRunDetail(run, status, result, error);
     try {
       this.plans.saveRun(detail, run.runner.samples.kept);
     } catch (failure) {
@@ -148,33 +131,5 @@ export class LoadRunsService implements OnModuleDestroy {
     }
     this.active.delete(run.id);
     this.logger.log(`Load test ended: ${run.scenarioName} (${status})`);
-  }
-
-  private detail(run: ActiveRun, status: LoadRunStatus, result: LoadRunResult | null, error: string | null): LoadRunDetail {
-    const { metrics } = run.runner;
-    const durationMs = result?.durationMs ?? Date.now() - run.started;
-    const seconds = Math.max(durationMs / 1000, 0.001);
-    const totals = metrics.totals();
-    return {
-      id: run.id,
-      planId: run.planId,
-      status,
-      startedAt: run.startedAt,
-      durationMs,
-      scenarioName: run.scenarioName,
-      environmentName: run.environmentName,
-      peakUsers: run.runner.peakUsers,
-      iterations: metrics.iterations,
-      checks: metrics.checks,
-      failedChecks: metrics.failedChecks,
-      rps: Math.round((totals.count / seconds) * 10) / 10,
-      totals,
-      thresholds: result?.thresholds ?? metrics.evaluate(run.config.thresholds, seconds),
-      error,
-      config: run.config,
-      steps: metrics.stepStats(),
-      points: [...metrics.points],
-      issues: metrics.issueList(),
-    };
   }
 }

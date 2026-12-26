@@ -11,7 +11,8 @@ import type {
 
 import { errorMessage } from '../../core/api/client';
 import { ListChecks, Loader2 } from '../../core/icons';
-import { confirmDialog } from '../../core/lib/dialogs';
+import { alertDialog, confirmDialog } from '../../core/lib/dialogs';
+import { downloadRunFile } from '../../core/lib/runFile';
 import type { MenuEntry } from '../../core/lib/menu';
 import type { TabPresentation } from '../../core/workbench/types';
 import type { TabStore } from '../../core/workbench/useTabStore';
@@ -36,6 +37,7 @@ import {
   type ResolvedRequest,
   type ScenarioStepResult,
 } from '@tiger-developer-platform/http-engine/scenario';
+import { createRunFile } from '@tiger-developer-platform/http-engine/run-file';
 import { moveToCollection } from '@tiger-developer-platform/http-engine/scenario-variables';
 import type { ScriptOutcome } from '@tiger-developer-platform/http-engine/script';
 import type { VariableScope } from '@tiger-developer-platform/http-engine/tests';
@@ -322,6 +324,20 @@ export function useScenarioTabs({
       void scenarios
         .change(() => httpApi.createScenario({ name: `${scenario.name} copy`, definition: scenario.definition }))
         .then((created) => created && open(created)),
+    exportRun: (scenario) => {
+      // An open tab may have changes that are not saved: they are what the user sees.
+      const tab = tabsOf(scenario.id)[0];
+      const definition = tab ? tab.definition : createDefinition(scenario.definition);
+      const choice = definition.environment;
+      const environment = choice === 'none' ? null : choice === 'active' ? environments.active : (environments.environments.find((item) => item.id === choice) ?? null);
+      try {
+        if (!tree) throw new Error('The collections are not loaded yet.');
+        if (choice !== 'none' && choice !== 'active' && !environment) throw new Error('The environment of this scenario was deleted: choose another one.');
+        downloadRunFile(createRunFile({ kind: 'scenario', name: scenario.name, scenarioName: scenario.name, definition, tree, environment }));
+      } catch (failure) {
+        void alertDialog(errorMessage(failure, 'The scenario could not be exported.'));
+      }
+    },
     remove: async (scenario) => {
       if (!(await confirmDialog({ message: `Delete the scenario "${scenario.name}" with its saved runs?`, confirmLabel: 'Delete', danger: true }))) return;
       const deleted = await scenarios.change(() => httpApi.deleteScenario(scenario.id));

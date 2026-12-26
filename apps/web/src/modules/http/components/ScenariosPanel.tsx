@@ -11,6 +11,8 @@ export interface ScenariosActions {
   create: () => Promise<string | null>;
   rename: (scenario: HttpScenario, name: string) => void;
   duplicate: (scenario: HttpScenario) => void;
+  /** Saves a file that the command line tool runs. */
+  exportRun: (scenario: HttpScenario) => void;
   remove: (scenario: HttpScenario) => void;
 }
 
@@ -59,6 +61,7 @@ export default function ScenariosPanel({ scenarios, error, activeId, runningIds,
         { separator: true },
         { label: 'Rename', shortcut: 'F2', onSelect: () => setRenaming(scenario.id) },
         { label: 'Duplicate', onSelect: () => actions.duplicate(scenario) },
+        { label: 'Export for Command Line…', onSelect: () => actions.exportRun(scenario) },
         { separator: true },
         { label: 'Delete', onSelect: () => actions.remove(scenario) },
       ],

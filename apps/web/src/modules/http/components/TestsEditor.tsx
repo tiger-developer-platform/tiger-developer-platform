@@ -202,6 +202,9 @@ export default function TestsEditor({ tests, extracts, onTests, onExtracts, inCo
                 <th className={headClass}>Variable</th>
                 <th className={`${headClass} w-[110px]`}>From</th>
                 <th className={headClass}>{pathHead}</th>
+                <th className={headClass} title="Saves a part of the value: the first group of the pattern, or all of its match">
+                  Regex (optional)
+                </th>
                 {!scenarioStep && <th className={`${headClass} w-[130px]`}>Into</th>}
                 <th className="w-8" />
               </tr>
@@ -246,8 +249,17 @@ export default function TestsEditor({ tests, extracts, onTests, onExtracts, inCo
                       aria-label="Header name or JSON path to save"
                       value={usesPath(row.source) ? row.path : ''}
                       disabled={!usesPath(row.source)}
-                      placeholder={pathPlaceholder(row.source, query)}
+                      placeholder={row.source === 'header' && row.pattern ? 'all headers' : pathPlaceholder(row.source, query)}
                       onChange={(event) => updateExtract(row.id, { path: event.target.value })}
+                      className={cellClass}
+                    />
+                  </td>
+                  <td className="border-l border-(--c-252a33)">
+                    <input
+                      aria-label="Regular expression that picks a part of the value"
+                      value={row.pattern}
+                      placeholder={row.source === 'body' ? 'name="csrf" value="([^"]+)"' : ''}
+                      onChange={(event) => updateExtract(row.id, { pattern: event.target.value })}
                       className={cellClass}
                     />
                   </td>

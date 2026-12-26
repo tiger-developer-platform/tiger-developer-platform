@@ -374,7 +374,7 @@ export async function runScenario(definition: ScenarioDefinition, signal: AbortS
     result.totalMs = output.durationMs;
     result.query = keptQuery(connection.name, query, output);
     result.tests = runTests(step.tests, response, (value) => fillVariables(value, variables), QUERY_SOURCE_LABELS);
-    result.extracts = extractValues(step.extracts, response);
+    result.extracts = extractValues(step.extracts, response, (value) => fillVariables(value, variables));
   };
 
   /** One try of a request step: fills `result`; throws on errors. */
@@ -419,7 +419,7 @@ export async function runScenario(definition: ScenarioDefinition, signal: AbortS
     const tests = [...(step.requestChecks ? request.tests : []), ...step.tests];
     const extracts = [...(step.requestChecks ? request.extracts : []), ...step.extracts];
     result.tests = runTests(tests, response, (value) => fillVariables(value, variables));
-    result.extracts = extractValues(extracts, response);
+    result.extracts = extractValues(extracts, response, (value) => fillVariables(value, variables));
   };
 
   /** Clears what a try wrote, before the next one. */

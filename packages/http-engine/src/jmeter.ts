@@ -4,8 +4,10 @@ import { DEFAULT_LOAD_CONFIG, MAX_SECONDS, MAX_THINK_MS, MAX_USERS } from './loa
 import { HTTP_METHODS, newId, paramsFromUrl, urlWithParams, type KeyValue } from './request.ts';
 import { moveToCollection } from './scenario-variables.ts';
 import { delayStep, requestStep, type ScenarioDefinition, type ScenarioStep } from './scenario.ts';
+import type { DataSetConfig, ScenarioData } from './scenario-data.ts';
 import { convertScript, joinScripts, type ConvertedScript } from './jmeter-script.ts';
-import type { ExtractRow, TestOperator, TestRow, ValueSource } from './tests.ts';
+import { regexOf, type ExtractRow, type TestOperator, type TestRow, type ValueSource } from './tests.ts';
+import { extractorPattern } from './jmeter-regex.ts';
 
 /*
  * JMeter test plans (.jmx): each thread group is converted to a collection of
@@ -195,6 +197,8 @@ export interface JMeterImport {
   /** User defined variables: for the collection (see jmeterCollection), so that its requests can also be sent on their own. */
   variables: KeyValue[];
   config: LoadPlanConfig;
+  /** CSV files the plan reads: they are not in it, so they are chosen in the import. */
+  dataSets: DataSetConfig[];
   /** What was not converted, or converted only in part. */
   notices: string[];
 }
@@ -226,6 +230,8 @@ interface HttpDefaults {
 interface Scope {
   defaults: HttpDefaults;
   headers: KeyValue[];
+  /** Assertions and extractors of the levels above, which JMeter applies to every request under them. */
+  after: TreeNode[];
 }
 
 const test = (source: ValueSource, operator: TestOperator, expected: string, path = ''): TestRow => ({ id: newId(), enabled: true, source, path, operator, expected });
@@ -251,6 +257,8 @@ function timerRange(element: XmlElement): { minMs: number; maxMs: number } {
   }
 }
 
+const AFTER_RESPONSE = /^(?:ResponseAssertion|DurationAssertion|JSONPathAssertion|JSONPostProcessor|RegexExtractor|BoundaryExtractor|XPathExtractor|XPath2Extractor|HtmlExtractor)$/;
+
 const clampMs = (value: number) => Math.min(MAX_THINK_MS, Math.max(0, Math.round(value)));
 
 const CONTROLLERS = new Set(['GenericController', 'TransactionController', 'LoopController', 'IfController', 'WhileController', 'OnceOnlyController', 'ForeachController', 'RandomController', 'InterleaveControl', 'RunTime', 'SwitchController', 'ThroughputController', 'RandomOrderController', 'ModuleController', 'IncludeController', 'CriticalSectionController']);
@@ -270,6 +278,7 @@ class Converter {
   readonly scripts: JMeterScript[] = [];
   readonly steps: JMeterStep[] = [];
   readonly variables: KeyValue[] = [];
+  readonly dataSets: DataSetConfig[] = [];
   thinkTime: { minMs: number; maxMs: number } | null = null;
 
   text(value: string) {
@@ -328,16 +337,30 @@ class Converter {
         this.notices.add(`Timer "${nameOf(node)}" in a controller was used as the think time of every request.`);
         this.thinkTime = timerRange(element);
       } else if (element.name === 'CSVDataSet') {
-        const file = prop(element, 'filename').split(/[\\/]/).pop() || 'the CSV file';
-        const columns = prop(element, 'variableNames').trim();
-        this.notices.add(`CSV Data Set "${nameOf(node)}" reads ${file}${columns ? ` (${columns})` : ''}: attach that file in the scenario's Data tab.`);
+        this.dataSet(node);
       } else if (element.name === 'AuthManager') {
         this.notices.add(`HTTP Authorization Manager "${nameOf(node)}" was not converted: set the auth on the collection.`);
       } else if (element.name === 'DNSCacheManager' || element.name === 'KeystoreConfig') {
         this.notices.add(`${nameOf(node)} was not converted.`);
       }
     }
-    return { defaults, headers };
+    return { defaults, headers, after: [...parent.after, ...nodes.filter((node) => enabled(node) && AFTER_RESPONSE.test(node.element.name))] };
+  }
+
+  dataSet(node: TreeNode) {
+    const element = node.element;
+    const text = (name: string) => prop(element, name).trim();
+    const columns = text('variableNames');
+    const delimiter = prop(element, 'delimiter');
+    this.dataSets.push({
+      name: nameOf(node),
+      fileName: text('filename').split(/[\\/]/).pop() || 'data.csv',
+      columns: columns ? columns.split(',').map((name) => name.trim()) : null,
+      delimiter: delimiter === '\\t' ? '\t' : delimiter || ',',
+      skipFirst: text('ignoreFirstLine') === 'true',
+      quoted: text('quotedData') === 'true',
+      recycle: text('recycle') !== 'false',
+    });
   }
 
   /** Requests, controllers and what they hold, in run order (`scope`: the config elements of their level). */
@@ -462,7 +485,7 @@ class Converter {
     const tests: TestRow[] = [];
     const extracts: ExtractRow[] = [];
     let pause: number | null = null;
-    for (const child of node.children.filter(enabled)) {
+    for (const child of [...scope.after, ...node.children.filter(enabled)]) {
       const item = child.element;
       if (item.name === 'ResponseAssertion') tests.push(...this.responseAssertion(child));
       else if (item.name === 'DurationAssertion') tests.push(test('time', 'lessThan', String(number(prop(item, 'DurationAssertion.duration'), 0))));
@@ -471,7 +494,11 @@ class Converter {
       else if (TIMERS.has(item.name)) {
         const range = timerRange(item);
         pause = Math.round((range.minMs + range.maxMs) / 2);
-      } else if (item.name === 'RegexExtractor' || item.name === 'BoundaryExtractor' || item.name === 'XPathExtractor' || item.name === 'XPath2Extractor' || item.name === 'HtmlExtractor') {
+      } else if (item.name === 'RegexExtractor' || item.name === 'BoundaryExtractor') {
+        extracts.push(...this.patternExtractor(child));
+      } else if (item.name === 'CSVDataSet') {
+        this.dataSet(child);
+      } else if (item.name === 'XPathExtractor' || item.name === 'XPath2Extractor' || item.name === 'HtmlExtractor') {
         notices.add(`${item.name.replace(/([a-z])([A-Z])/g, '$1 $2')} "${nameOf(child)}" was not converted: add a value save on the step (JSON path, header or body).`);
       } else if (PRE_PROCESSORS.has(item.name)) {
         // Converted below.
@@ -508,9 +535,14 @@ class Converter {
       const expected = this.text(pattern.text);
       if (!expected) return [];
       if (source === 'status') return [test('status', not ? 'notEquals' : 'equals', expected)];
+      try {
+        regexOf(expected);
+      } catch {
+        this.notices.add(`Response Assertion "${nameOf(node)}": the pattern ${expected} is not valid in JavaScript; correct its check.`);
+      }
       if (type & 1) {
         if (not) this.notices.add(`Response Assertion "${nameOf(node)}": "not matches" became "does not contain".`);
-        return [not ? test('body', 'notContains', expected) : test('body', 'matches', `^(?:${expected})$`)];
+        return [not ? test('body', 'notContains', expected) : test('body', 'matches', wholeMatch(expected))];
       }
       if (type & 8) return [not ? test('body', 'notEquals', expected) : test('body', 'equals', expected)];
       if (type & 16) return [test('body', not ? 'notContains' : 'contains', expected)];
@@ -529,14 +561,48 @@ class Converter {
     return test('json', invert ? 'notExists' : 'exists', '', path);
   }
 
+  /** A regular expression or boundary extractor. */
+  patternExtractor(node: TreeNode): ExtractRow[] {
+    const element = node.element;
+    const kind = element.name;
+    const text = (name: string) => prop(element, `${kind}.${name}`);
+    const title = `${kind === 'RegexExtractor' ? 'Regular expression' : 'Boundary'} extractor "${nameOf(node)}"`;
+    const skip = (reason: string) => {
+      this.notices.add(`${title} was not converted: ${reason}`);
+      return [];
+    };
+    const variable = text('refname').trim();
+    if (!variable) return skip('it has no variable name.');
+    const field = text('useHeaders').trim();
+    const source = ({ '': 'body', false: 'body', unescaped: 'body', as_document: 'body', true: 'header', code: 'status' } as const)[field];
+    if (!source) return skip(`it reads the ${field === 'URL' ? 'URL' : field.replace(/_/g, ' ')}, not the response.`);
+    if (field === 'unescaped') this.notices.add(`${title} reads the body with its HTML entities decoded in JMeter; here it reads the body as it was received.`);
+    if (field === 'as_document') this.notices.add(`${title} reads documents such as PDF as text in JMeter; here it only reads text responses.`);
+    const matchText = text('match_number').trim();
+    const match = number(matchText, matchText ? 1 : 0);
+    if (match < 0) return skip(`it saves every match (${variable}_1, ${variable}_2, …); a value save keeps one.`);
+    if (match === 0) this.notices.add(`${title} takes a random match in JMeter; here it takes the first one.`);
+    const found = extractorPattern(
+      kind === 'RegexExtractor' ? { regex: this.text(text('regex')), template: text('template') } : { left: this.text(text('lboundary')), right: this.text(text('rboundary')) },
+      Math.max(1, Math.round(match)),
+    );
+    if ('problem' in found) return skip(found.problem);
+    const fallback = text('default');
+    if (fallback) this.notices.add(`${title} sets ${variable} to "${fallback}" when nothing matches; here the variable is left as it was.`);
+    return [{ id: newId(), enabled: true, variable, source, path: '', pattern: found.pattern, scope: 'environment' }];
+  }
+
   jsonExtractor(element: XmlElement): ExtractRow[] {
     const names = prop(element, 'JSONPostProcessor.referenceNames').split(';');
     const paths = prop(element, 'JSONPostProcessor.jsonPathExprs').split(';');
     return names.flatMap((name, index) =>
-      name.trim() && paths[index]?.trim() ? [{ id: newId(), enabled: true, variable: name.trim(), source: 'json' as const, path: jsonPath(paths[index]), scope: 'environment' as const }] : [],
+      name.trim() && paths[index]?.trim() ? [{ id: newId(), enabled: true, variable: name.trim(), source: 'json' as const, path: jsonPath(paths[index]), pattern: '', scope: 'environment' as const }] : [],
     );
   }
 }
+
+/** A pattern that must match all of the text; flags stay at its start. */
+const wholeMatch = (pattern: string) => pattern.replace(/^(\(\?[ims]+\))?([\s\S]*)$/, '$1^(?:$2)$');
 
 /** The text of a form value that is already URL encoded (kept as it is when it is not valid). */
 function decodeFormValue(value: string): string {
@@ -582,7 +648,7 @@ const THREAD_GROUPS = new Set(['ThreadGroup', 'SetupThreadGroup', 'PostThreadGro
 function convertGroup(plan: TreeNode, planName: string, group: TreeNode, name: string): JMeterImport {
   const converter = new Converter();
   converter.readVariables(elementProp(plan.element, 'TestPlan.user_defined_variables'));
-  const planScope = converter.scopeOf(plan.children, { defaults: { protocol: '', domain: '', port: '', path: '' }, headers: [] }, 'plan');
+  const planScope = converter.scopeOf(plan.children, { defaults: { protocol: '', domain: '', port: '', path: '' }, headers: [], after: [] }, 'plan');
   const groupScope = converter.scopeOf(group.children, planScope, 'group');
   const script = joinScripts([...converter.preProcessors(plan.children, 'collection'), ...converter.preProcessors(group.children, 'collection')]);
   converter.walk(group.children, groupScope);
@@ -605,6 +671,7 @@ function convertGroup(plan: TreeNode, planName: string, group: TreeNode, name: s
     scripts: converter.scripts,
     steps: converter.steps,
     variables: converter.variables,
+    dataSets: converter.dataSets,
     config: {
       ...DEFAULT_LOAD_CONFIG,
       profile,
@@ -666,8 +733,8 @@ export const jmeterCollection = (imported: JMeterImport): ImportHttpCollectionPa
   variables: moveToCollection(imported.variables).collection,
 });
 
-/** The scenario of an import, once its requests are saved (`nodeIds` in the order of `requests`). */
-export function jmeterScenario(imported: JMeterImport, nodeIds: string[]): ScenarioDefinition {
+/** The scenario of an import, once its requests are saved (`nodeIds` in the order of `requests`), with the rows of its data sets. */
+export function jmeterScenario(imported: JMeterImport, nodeIds: string[], data: ScenarioData | null = null): ScenarioDefinition {
   const steps: ScenarioStep[] = imported.steps.flatMap((step): ScenarioStep[] => {
     if (step.kind === 'delay') return [delayStep(step.ms)];
     const nodeId = nodeIds[step.index];
@@ -682,6 +749,6 @@ export function jmeterScenario(imported: JMeterImport, nodeIds: string[]): Scena
     delayMs: 0,
     stopOnFailure: false,
     environment: 'none',
-    data: null,
+    data,
   };
 }

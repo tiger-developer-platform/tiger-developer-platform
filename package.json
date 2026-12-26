@@ -15,6 +15,7 @@
     "package:mac": "node apps/desktop/scripts/package.mjs --mac",
     "package:win": "node apps/desktop/scripts/package.mjs --win --x64",
     "package:all": "node apps/desktop/scripts/package-all.mjs",
+    "package:cli": "pnpm --filter local-service... build && node apps/desktop/scripts/build-cli.mjs",
     "vendor:jre": "node apps/desktop/scripts/vendor-jre.mjs"
   },
   "devDependencies": {

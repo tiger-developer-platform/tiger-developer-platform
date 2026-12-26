@@ -388,7 +388,7 @@ export function useHttpWorkbench(shell: ShellApi<HttpModuleTab>): ModuleWorkbenc
       const response = await httpApi.send(toSendRequest(sent, variables, null, contents, oauthOwnerFor(tab)), controller.signal);
       const testResults = runTests(request.tests, response, (text) => fillVariables(text, variables));
       const extractResults = request.extracts.length
-        ? await saveExtracted(collection?.id ?? null, extractValues(request.extracts, response), scriptChanges)
+        ? await saveExtracted(collection?.id ?? null, extractValues(request.extracts, response, (text) => fillVariables(text, variables)), scriptChanges)
         : [];
       update(id, {
         sending: false,

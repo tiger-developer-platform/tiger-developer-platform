@@ -1,4 +1,4 @@
-import type { LoadPlanConfig, LoadPoint, LoadThresholdResult } from '@tiger-developer-platform/contracts';
+import type { LoadPlanConfig, LoadPoint, LoadRunDetail, LoadRunStatus, LoadThresholdResult } from '@tiger-developer-platform/contracts';
 
 import { profileSeconds, usersAt } from './load.ts';
 import { LoadMetrics } from './load-metrics.ts';
@@ -226,4 +226,50 @@ export class LoadRunner {
       abortedBy,
     };
   }
+}
+
+/** What identifies a run in its details. */
+export interface LoadRunInfo {
+  id: string;
+  planId: string;
+  startedAt: string;
+  /** When it started (ms), for the duration while it runs. */
+  started: number;
+  config: LoadPlanConfig;
+  scenarioName: string;
+  environmentName: string | null;
+  runner: LoadRunner;
+}
+
+/** How a finished run is called: failed when it missed a threshold. */
+export const loadRunStatus = (result: LoadRunResult): LoadRunStatus =>
+  result.outcome !== 'completed' ? result.outcome : result.thresholds.some((threshold) => !threshold.passed) ? 'failed' : 'passed';
+
+/** A run as shown and saved, with its numbers so far. */
+export function loadRunDetail(run: LoadRunInfo, status: LoadRunStatus, result: LoadRunResult | null, error: string | null): LoadRunDetail {
+  const { metrics } = run.runner;
+  const durationMs = result?.durationMs ?? Date.now() - run.started;
+  const seconds = Math.max(durationMs / 1000, 0.001);
+  const totals = metrics.totals();
+  return {
+    id: run.id,
+    planId: run.planId,
+    status,
+    startedAt: run.startedAt,
+    durationMs,
+    scenarioName: run.scenarioName,
+    environmentName: run.environmentName,
+    peakUsers: run.runner.peakUsers,
+    iterations: metrics.iterations,
+    checks: metrics.checks,
+    failedChecks: metrics.failedChecks,
+    rps: Math.round((totals.count / seconds) * 10) / 10,
+    totals,
+    thresholds: result?.thresholds ?? metrics.evaluate(run.config.thresholds, seconds),
+    error,
+    config: run.config,
+    steps: metrics.stepStats(),
+    points: [...metrics.points],
+    issues: metrics.issueList(),
+  };
 }

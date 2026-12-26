@@ -40,6 +40,8 @@ export interface ExtractRow {
   variable: string;
   source: Exclude<ValueSource, 'time'>;
   path: string;
+  /** Regular expression that picks a part of the value: its first group, or the whole match ('' for the whole value). */
+  pattern: string;
   scope: VariableScope;
 }
 
@@ -123,6 +125,7 @@ export const extractRow = (partial: Partial<ExtractRow> = {}): ExtractRow => ({
   variable: '',
   source: 'json',
   path: '',
+  pattern: '',
   scope: 'environment',
   ...partial,
 });
@@ -148,6 +151,7 @@ export function createExtracts(value: unknown): ExtractRow[] {
     variable: text(row.variable),
     source: (['status', 'header', 'json', 'body'] as const).find((source) => source === row.source) ?? 'json',
     path: text(row.path),
+    pattern: text(row.pattern),
     scope: row.scope === 'collection' ? 'collection' : 'environment',
   }));
 }
@@ -289,6 +293,16 @@ export function describeTest(row: TestRow, labels: Record<ValueSource, string> =
     : `${subject} ${OPERATOR_LABELS[row.operator]} ${row.expected}`;
 }
 
+/** A regular expression; flags may be written at its start, as in Java: "(?i)token" (i, m and s). */
+export function regexOf(source: string): RegExp {
+  const flags = /^\(\?([ims]+)\)/.exec(source);
+  try {
+    return flags ? new RegExp(source.slice(flags[0].length), [...new Set(flags[1])].join('')) : new RegExp(source);
+  } catch {
+    throw new Error(`"${source}" is not a valid regular expression.`);
+  }
+}
+
 /** Runs the enabled checks; `resolve` fills {{variables}} in the expected values. */
 export function runTests(
   rows: TestRow[],
@@ -335,23 +349,30 @@ export function runTests(
         }
         case 'matches':
           try {
-            return result(new RegExp(row.expected).test(asText(read.value)));
-          } catch {
-            return result(false, `"${row.expected}" is not a valid regular expression.`);
+            return result(regexOf(row.expected).test(asText(read.value)));
+          } catch (error) {
+            return result(false, (error as Error).message);
           }
       }
     });
 }
 
-/** Reads the values the enabled extractions save. */
-export function extractValues(rows: ExtractRow[], response: HttpSendResponse): ExtractResult[] {
+/** Reads the values the enabled extractions save; `resolve` fills {{variables}} in their patterns. */
+export function extractValues(rows: ExtractRow[], response: HttpSendResponse, resolve: (text: string) => string = (value) => value): ExtractResult[] {
   const reader = new ResponseReader(response);
   return rows
     .filter((row) => row.enabled && row.variable.trim())
     .map((row) => {
       const base = { id: row.id, variable: row.variable.trim(), scope: row.scope };
       try {
-        const read = reader.read(row.source, row.path);
+        // Without a name, a pattern searches all headers ("Name: value" lines).
+        const allHeaders = row.source === 'header' && row.pattern && !row.path.trim();
+        const read = allHeaders ? { found: true, value: response.headers.map((header) => `${header.name}: ${header.value}`).join('\n') } : reader.read(row.source, row.path);
+        if (row.pattern && read.found && read.value !== undefined) {
+          const match = regexOf(resolve(row.pattern)).exec(asText(read.value));
+          // A group that took no part in the match is empty.
+          return match ? { ...base, value: (match.length > 1 ? match[1] : match[0]) ?? '', message: null } : { ...base, value: null, message: 'The pattern does not match.' };
+        }
         return read.found && read.value !== undefined
           ? { ...base, value: asText(read.value), message: null }
           : { ...base, value: null, message: 'Not found in the response.' };

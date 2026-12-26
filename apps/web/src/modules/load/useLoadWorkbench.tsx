@@ -1,6 +1,7 @@
 import type { LoadPlan, LoadRunDetail } from '@tiger-developer-platform/contracts';
-import { DEFAULT_LOAD_CONFIG } from '@tiger-developer-platform/http-engine/load';
-import { importedRequestIds, jmeterCollection, jmeterScenario, type JMeterImport } from '@tiger-developer-platform/http-engine/jmeter';
+import { createLoadConfig, DEFAULT_LOAD_CONFIG } from '@tiger-developer-platform/http-engine/load';
+import { createRunFile } from '@tiger-developer-platform/http-engine/run-file';
+import { importedRequestIds, jmeterCollection, jmeterScenario } from '@tiger-developer-platform/http-engine/jmeter';
 import { createLoadBundle, loadBundleProblem } from '@tiger-developer-platform/http-engine/load-bundle';
 import { runOutcome } from '@tiger-developer-platform/http-engine/load-report';
 import { createDefinition, definitionJson } from '@tiger-developer-platform/http-engine/scenario';
@@ -11,10 +12,11 @@ import { ApiError, errorMessage } from '../../core/api/client';
 import { Gauge, Loader2 } from '../../core/icons';
 import { notifyDataChanged } from '../../core/lib/dataChanges';
 import { alertDialog, confirmDialog } from '../../core/lib/dialogs';
+import { downloadRunFile } from '../../core/lib/runFile';
 import type { MenuEntry } from '../../core/lib/menu';
 import type { ModuleWorkbench, ShellApi } from '../../core/workbench/types';
 import { loadApi } from './api';
-import JMeterImportDialog from './components/JMeterImportDialog';
+import JMeterImportDialog, { type JMeterChoice } from './components/JMeterImportDialog';
 import LoadPlansPanel, { type LoadPlansActions } from './components/LoadPlansPanel';
 import LoadPlanView from './components/LoadPlanView';
 import { loadRunAttachment } from './lib/aiReport';
@@ -229,14 +231,14 @@ export function useLoadWorkbench(shell: ShellApi<LoadPlanTab>): ModuleWorkbench<
    * requests, a scenario and a load test. Resolves to how many were saved: it
    * stops at the first that fails.
    */
-  const importJMeter = async (groups: JMeterImport[]): Promise<number> => {
+  const importJMeter = async (groups: JMeterChoice[]): Promise<number> => {
     const saved: LoadPlan[] = [];
     let created = false;
     let problem: unknown = null;
     try {
-      for (const imported of groups) {
+      for (const group of groups) {
         created = false;
-        saved.push(await saveJMeterGroup(imported, () => (created = true)));
+        saved.push(await saveJMeterGroup(group, () => (created = true)));
       }
     } catch (failure) {
       problem = failure;
@@ -247,18 +249,18 @@ export function useLoadWorkbench(shell: ShellApi<LoadPlanTab>): ModuleWorkbench<
       open(saved[0]);
     }
     if (problem) {
-      const name = groups[saved.length].name;
+      const name = groups[saved.length].imported.name;
       void alertDialog(errorMessage(problem, created ? `The import of "${name}" stopped partway: check its new collection in the HTTP client.` : `"${name}" could not be imported.`));
     }
     return saved.length;
   };
 
-  const saveJMeterGroup = async (imported: JMeterImport, onCreated: () => void): Promise<LoadPlan> => {
+  const saveJMeterGroup = async ({ imported, data }: JMeterChoice, onCreated: () => void): Promise<LoadPlan> => {
     const collection = await loadApi.importCollection(jmeterCollection(imported));
     onCreated();
     const tree = await loadApi.collections();
     const nodeIds = importedRequestIds(tree.nodes, collection.id);
-    const scenario = await loadApi.createScenario({ name: imported.name, definition: definitionJson(jmeterScenario(imported, nodeIds)) });
+    const scenario = await loadApi.createScenario({ name: imported.name, definition: definitionJson(jmeterScenario(imported, nodeIds, data)) });
     return loadApi.createPlan({ name: `${imported.name} load test`, scenarioId: scenario.id, config: imported.config as unknown as Record<string, unknown> });
   };
 
@@ -311,6 +313,20 @@ export function useLoadWorkbench(shell: ShellApi<LoadPlanTab>): ModuleWorkbench<
         void alertDialog(errorMessage(failure, 'The load test could not be copied.'));
       }
       await reload();
+    },
+    exportRun: async (plan) => {
+      const tab = store.tabsRef.current.filter(isLoadTab).find((item) => item.planId === plan.id);
+      const config = tab ? tab.config : createLoadConfig(plan.config);
+      try {
+        const [scenarios, tree, environments] = await Promise.all([loadApi.scenarios(), loadApi.collections(), loadApi.environments()]);
+        const scenario = scenarios.find((item) => item.id === (tab ? tab.scenarioId : plan.scenarioId));
+        if (!scenario) throw new Error('Choose the scenario to load test first.');
+        const environment = environments.find((item) => item.id === config.environment) ?? null;
+        if (config.environment !== 'none' && !environment) throw new Error('The environment of this load test was deleted: choose another one.');
+        downloadRunFile(createRunFile({ kind: 'load', name: plan.name, scenarioName: scenario.name, definition: createDefinition(scenario.definition), tree, environment, config }));
+      } catch (failure) {
+        void alertDialog(errorMessage(failure, 'The load test could not be exported.'));
+      }
     },
     remove: async (plan) => {
       if (!(await confirmDialog({ message: `Delete the load test "${plan.name}" with its saved runs?`, confirmLabel: 'Delete', danger: true }))) return;

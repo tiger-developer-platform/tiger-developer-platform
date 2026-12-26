@@ -224,8 +224,7 @@ describe('JMeter import', () => {
 
   it('lists what was not converted', () => {
     const notices = imported.notices.join('\n');
-    assert.match(notices, /users\.csv \(user,password\)/);
-    assert.match(notices, /Regex Extractor "Session"/);
+    assert.match(notices, /Regular expression extractor "Session" was not converted: it has no regular expression/);
     assert.match(notices, /__RandomString/);
     assert.doesNotMatch(notices, /Transaction/);
   });
