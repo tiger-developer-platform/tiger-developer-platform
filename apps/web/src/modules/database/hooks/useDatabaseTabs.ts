@@ -8,7 +8,6 @@ import type {
 import { ApiError, errorMessage } from '../../../core/api/client';
 import type { AppSettings } from '../../../core/hooks/useSettings';
 import { ENVIRONMENTS, type EnvironmentInfo } from '../../../core/lib/environments';
-import { pinnedFirst } from '../../../core/lib/tabOrder';
 import type { TabStore } from '../../../core/workbench/useTabStore';
 import { connectionsApi } from '../api/connections';
 import { queriesApi } from '../api/queries';
@@ -97,7 +96,7 @@ export function useDatabaseTabs(
   settings: AppSettings,
   options: WorkspaceOptions = {},
 ) {
-  const { tabsRef, setTabs, setActiveTabId } = store;
+  const { tabsRef, setTabs, setActiveTabId, addTab } = store;
   const databaseTypeOf = useRef(options.databaseTypeOf);
   const environmentOf = useRef(options.environmentOf);
   const supportsTransactions = useRef(options.supportsTransactions);
@@ -137,12 +136,11 @@ export function useDatabaseTabs(
         ...init,
       });
 
-      setTabs((previous) => [...previous, tab]);
-      setActiveTabId(tab.id);
+      addTab(tab);
 
       return tab.id;
     },
-    [setTabs, tabsRef, defaultManualCommit, setActiveTabId],
+    [tabsRef, defaultManualCommit, addTab],
   );
 
   const openSavedQuery = useCallback(
@@ -211,10 +209,9 @@ export function useDatabaseTabs(
         ...(filters?.length ? { filters } : {}),
       };
 
-      setTabs((previous) => [...previous, tab]);
-      setActiveTabId(tab.id);
+      addTab(tab);
     },
-    [setTabs, tabsRef, setActiveTabId],
+    [setTabs, tabsRef, setActiveTabId, addTab],
   );
 
   const openErTab = useCallback((connectionId: string, schema: string) => {
@@ -230,9 +227,8 @@ export function useDatabaseTabs(
 
     const tab: ErTab = { kind: 'er', id: newId(), connectionId, schema };
 
-    setTabs((previous) => [...previous, tab]);
-    setActiveTabId(tab.id);
-  }, [setTabs, tabsRef, setActiveTabId]);
+    addTab(tab);
+  }, [tabsRef, setActiveTabId, addTab]);
 
   /** The connection's Activity Monitor tab (switches to it if already open). */
   const openActivityTab = useCallback((connectionId: string) => {
@@ -244,16 +240,14 @@ export function useDatabaseTabs(
       return;
     }
     const tab: ActivityTab = { kind: 'activity', id: newId(), connectionId };
-    setTabs((previous) => [...previous, tab]);
-    setActiveTabId(tab.id);
-  }, [setTabs, tabsRef, setActiveTabId]);
+    addTab(tab);
+  }, [tabsRef, setActiveTabId, addTab]);
 
   /** New schema comparison tab; the source is preselected when given. */
   const openCompareTab = useCallback((source: SchemaRef | null = null) => {
     const tab: CompareTab = { kind: 'compare', id: newId(), connectionId: null, source, target: null };
-    setTabs((previous) => [...previous, tab]);
-    setActiveTabId(tab.id);
-  }, [setTabs, setActiveTabId]);
+    addTab(tab);
+  }, [addTab]);
 
   const queryTab = useCallback(
     (tabId: string) =>
@@ -800,15 +794,9 @@ export function useDatabaseTabs(
         schema: source.schema,
         manualCommit: defaultManualCommit(source.connectionId),
       });
-      setTabs((previous) => {
-        const index = previous.findIndex((tab) => tab.id === id);
-        const next = [...previous];
-        next.splice(index + 1, 0, copy);
-        return pinnedFirst(next);
-      });
-      setActiveTabId(copy.id);
+      addTab(copy, { after: id });
     },
-    [setTabs, tabsRef, defaultManualCommit, setActiveTabId],
+    [tabsRef, defaultManualCommit, addTab],
   );
 
   /** Opens a script file, or switches to the tab that already has it. */

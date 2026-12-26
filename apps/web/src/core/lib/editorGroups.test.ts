@@ -5,11 +5,14 @@ import {
   activate,
   afterClose,
   focusGroup,
+  layoutOf,
   moveToGroup,
   parseGroupLayout,
+  parseScopedLayouts,
   resolveGroups,
   SINGLE_GROUP,
   unsplit,
+  withLayout,
   type GroupLayout,
 } from './editorGroups.ts';
 
@@ -97,5 +100,30 @@ describe('editor groups', () => {
       active: ['a', null],
       focused: 0,
     });
+  });
+});
+
+describe('layouts of scopes', () => {
+  const start = { shared: moveToGroup(activate(SINGLE_GROUP, abcd, 'a'), abcd, 'd', 1), scoped: {} };
+
+  it('start from the shared one, without the tabs that are not shown', () => {
+    const view = resolveGroups(tabs('b', 'c'), layoutOf(start, 'http'));
+    assert.deepEqual([view.split, view.activeTabId], [false, 'b']);
+    assert.equal(resolveGroups(tabs('a', 'd'), layoutOf(start, 'database')).split, true);
+    assert.equal(resolveGroups([], layoutOf(start, 'notes')).activeTabId, null);
+  });
+
+  it('change on their own, until the shared one changes', () => {
+    const http = activate(layoutOf(start, 'http'), tabs('b', 'c'), 'c');
+    const changed = withLayout(start, 'http', http);
+    assert.equal(layoutOf(changed, 'http'), http);
+    assert.equal(layoutOf(changed, 'database'), start.shared);
+    assert.equal(withLayout(changed, 'http', http), changed);
+    assert.deepEqual(withLayout(changed, null, SINGLE_GROUP), { shared: SINGLE_GROUP, scoped: {} });
+  });
+
+  it('are read without what is malformed', () => {
+    assert.deepEqual(parseScopedLayouts(null), {});
+    assert.deepEqual(parseScopedLayouts({ http: 5 }), { http: SINGLE_GROUP });
   });
 });

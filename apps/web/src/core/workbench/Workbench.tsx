@@ -14,7 +14,7 @@ import { UpdateIndicator } from '../components/UpdateIndicator';
 import { useAppUpdates } from '../hooks/useAppUpdates';
 import { SettingsContext, useApplyAppearance, useSettings } from '../hooks/useSettings';
 import { readStorage, writeStorage } from '../lib/storage';
-import { Circle, Columns2, PanelLeftClose, PanelLeftOpen, Search, Settings, X, Zap } from '../icons';
+import { Circle, Columns2, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, X, Zap } from '../icons';
 import { isExtraWindow, openAppWindow, startHeartbeat, watchExtraWindows } from '../lib/appWindow';
 import type { Group } from '../lib/editorGroups';
 import { DEFAULT_LAYOUT, setLayout, useLayoutSizes } from '../lib/layout';
@@ -61,6 +61,15 @@ export default function Workbench({ modules, useModules }: WorkbenchProps) {
   const theme = useResolvedTheme(settings.theme);
   useApplyAppearance(settings);
 
+  const [sidebarModule, setSidebarModule] = useState<string | null>(() => readStorage<string | null>(SIDEBAR_KEY, null));
+  useEffect(() => writeStorage(SIDEBAR_KEY, sidebarModule), [sidebarModule]);
+  /**
+   * With this setting, the module of the sidebar is the only one whose tabs are
+   * shown. Not in extra windows, which have just the tabs moved there.
+   */
+  const tabsPerModule = settings.tabsPerModule && !isExtraWindow;
+  const currentModule = modules.find((item) => item.id === sidebarModule) ?? modules[0];
+
   const tabs = useTabStore<BaseTab>({
     kinds: modules.flatMap((module) => module.tabKinds),
     createDefaultTab: (first) => {
@@ -68,14 +77,19 @@ export default function Workbench({ modules, useModules }: WorkbenchProps) {
       if (!module?.createDefaultTab) throw new Error('No module opens a default tab.');
       return module.createDefaultTab(first);
     },
+    scope: tabsPerModule
+      ? {
+          current: currentModule.id,
+          of: (tab) => modules.find((item) => item.tabKinds.some((definition) => definition.kind === tab.kind))?.id ?? modules[0].id,
+          enter: setSidebarModule,
+        }
+      : null,
   });
 
   /** Shortcut from settings ('' = disabled → not shown in the menu). */
   const key = (id: CommandId) => shortcutFor(id, settings.shortcuts) || undefined;
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [sidebarModule, setSidebarModule] = useState<string | null>(() => readStorage<string | null>(SIDEBAR_KEY, null));
-  useEffect(() => writeStorage(SIDEBAR_KEY, sidebarModule), [sidebarModule]);
   const revealSidebar = (moduleId: string) => {
     setSidebarModule(moduleId);
     setSidebarOpen(true);
@@ -180,8 +194,11 @@ export default function Workbench({ modules, useModules }: WorkbenchProps) {
     for (const id of ids) await closeTab(id);
   };
 
-  /** A new tab of the module that owns `beside` (or the first module). */
-  const newTab = (beside?: BaseTab) => (beside ? (ownerOf(beside) ?? primary) : primary).newTab(beside);
+  /** A new tab of the module that owns `beside` (or the first module, or the one whose tabs are shown). */
+  const newTab = (beside?: BaseTab) => {
+    const fallback = tabsPerModule ? contributions[modules.indexOf(currentModule)] : primary;
+    return ((beside && ownerOf(beside)) || fallback).newTab(beside);
+  };
 
   /**
    * Moves the tab to the other group (moving the last tab of a group joins the
@@ -297,8 +314,8 @@ export default function Workbench({ modules, useModules }: WorkbenchProps) {
       },
       {
         label: 'Close All Tabs',
-        disabled: tabsToClose(tabs.tabs, null, 'all').length === 0,
-        onSelect: () => void closeTabs(tabsToClose(tabs.tabs, null, 'all')),
+        disabled: tabsToClose(tabs.shownTabs, null, 'all').length === 0,
+        onSelect: () => void closeTabs(tabsToClose(tabs.shownTabs, null, 'all')),
       },
       { separator: true },
       {
@@ -582,7 +599,8 @@ export default function Workbench({ modules, useModules }: WorkbenchProps) {
                 className="w-11 shrink-0 flex flex-col items-center gap-1 border-r border-(--c-292d36) bg-(--c-131620) py-2"
               >
                 {sidebars.map((item) => {
-                  const active = sidebarOpen && sidebar?.moduleId === item.moduleId;
+                  // With the tabs of one module only, it is marked also while the sidebar is hidden.
+                  const active = (sidebarOpen || tabsPerModule) && sidebar?.moduleId === item.moduleId;
                   return (
                     <button
                       key={item.moduleId}
@@ -718,6 +736,15 @@ export default function Workbench({ modules, useModules }: WorkbenchProps) {
                   else tabs.moveTabToGroup(id, target);
                 }}
               >
+                {tabs.shownTabs.length === 0 && (
+                  <div className="flex h-full flex-col items-center justify-center gap-3 text-xs text-(--c-626b7a)">
+                    <p>No open tabs in {currentModule.label}.</p>
+                    <button type="button" onClick={() => newTab()} className="flex items-center gap-1 rounded-md border border-(--c-343a46) px-2.5 py-1 text-(--c-c4c9d2) hover:bg-(--c-252a34)">
+                      <Plus size={12} />
+                      New Tab
+                    </button>
+                  </div>
+                )}
                 {tabs.tabs.map((tab) => {
                   const group = groups.groupOf(tab.id);
                   const visible = visibleTabIds.has(tab.id);

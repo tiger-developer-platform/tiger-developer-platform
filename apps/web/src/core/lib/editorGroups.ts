@@ -115,3 +115,27 @@ export function parseGroupLayout(value: unknown): GroupLayout {
     : [null, null];
   return { side, active, focused: raw.focused === 1 ? 1 : 0 };
 }
+
+/**
+ * The layouts of a window: one for all tabs, and one per scope (a module) for
+ * when only the tabs of one scope are shown. A scope without its own starts
+ * from the shared one.
+ */
+export interface Layouts {
+  shared: GroupLayout;
+  scoped: Record<string, GroupLayout>;
+}
+
+/** `scope`: null when all tabs are shown. */
+export const layoutOf = ({ shared, scoped }: Layouts, scope: string | null): GroupLayout =>
+  scope !== null && Object.hasOwn(scoped, scope) ? scoped[scope] : shared;
+
+/** The layouts with the one of a scope changed. A change of the shared one makes the others start from it again. */
+export function withLayout(layouts: Layouts, scope: string | null, layout: GroupLayout): Layouts {
+  if (layout === layoutOf(layouts, scope)) return layouts;
+  return scope === null ? { shared: layout, scoped: {} } : { ...layouts, scoped: { ...layouts.scoped, [scope]: layout } };
+}
+
+/** Stored layouts of scopes, without anything malformed. */
+export const parseScopedLayouts = (value: unknown): Layouts['scoped'] =>
+  value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([scope, layout]) => [scope, parseGroupLayout(layout)])) : {};

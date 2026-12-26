@@ -459,6 +459,12 @@ export default function SettingsDialog({ settings, module, initialSection = 'app
                 each part of the app are under <strong>Fonts</strong>.
               </p>
               <Toggle
+                label="Show only the tabs of the selected module"
+                hint="In Database Explorer only its queries and tables, in HTTP Client only its requests, and so on. The other tabs stay open and come back when you switch to their module. Off: all tabs are shown together."
+                checked={draft.tabsPerModule}
+                onChange={(tabsPerModule) => set({ tabsPerModule })}
+              />
+              <Toggle
                 label="Show memory usage in the status bar"
                 hint="The app's RAM use, updated every 2 seconds. Click it for a breakdown by process."
                 checked={draft.showMemoryUsage}

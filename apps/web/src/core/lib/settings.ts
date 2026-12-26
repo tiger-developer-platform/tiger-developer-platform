@@ -96,6 +96,8 @@ export interface AppSettings {
   queryParameters: boolean;
   /** Current memory usage of the app in the status bar. */
   showMemoryUsage: boolean;
+  /** Show only the tabs of the module selected in the sidebar. */
+  tabsPerModule: boolean;
   snippets: Snippet[];
   /** Shortcuts that differ from the defaults ('' = disabled). */
   shortcuts: ShortcutOverrides;
@@ -140,6 +142,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   transactionMode: 'auto',
   queryParameters: true,
   showMemoryUsage: true,
+  tabsPerModule: false,
   snippets: DEFAULT_SNIPPETS,
   shortcuts: {},
 };
@@ -283,6 +286,7 @@ export function normalizeSettings(raw: unknown): AppSettings {
     ),
     queryParameters: bool(source.queryParameters, d.queryParameters),
     showMemoryUsage: bool(source.showMemoryUsage, d.showMemoryUsage),
+    tabsPerModule: bool(source.tabsPerModule, d.tabsPerModule),
     snippets: normalizeSnippets(source.snippets),
     shortcuts: normalizeShortcutOverrides(source.shortcuts),
   };
