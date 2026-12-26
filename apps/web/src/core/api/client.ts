@@ -143,9 +143,9 @@ export async function request<T>(
   return response.json() as Promise<T>;
 }
 
-/** Endpoint returning a file (an image). */
-export async function requestBlob(endpoint: string): Promise<Blob> {
-  return (await send(endpoint, {})).blob();
+/** Endpoint returning a file (an image, a backup). */
+export async function requestBlob(endpoint: string, options: RequestInit = {}): Promise<Blob> {
+  return (await send(endpoint, options)).blob();
 }
 
 /**

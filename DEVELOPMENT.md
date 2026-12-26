@@ -65,6 +65,7 @@ pnpm package:all          # macOS dmg/zip and Windows installer, portable exe an
 pnpm package:mac
 pnpm package:win
 pnpm package:desktop:dir  # unpacked app, for quick testing
+pnpm package:cli          # tiger-cli.cjs, the command line tool
 ```
 
 Output goes to `apps/desktop/release/`. The version comes from the root `package.json`. Further options of `apps/desktop/scripts/package.mjs` are `--mac`, `--win`, `--linux`, `--x64`, `--arm64`, `--dir`, `--skip-build`, `--clean`, `--offline` and `--no-jre`.
@@ -78,7 +79,7 @@ To release a version:
 1. Set `version` in the root `package.json` (and in `apps/desktop`, `packages/contracts` and `packages/http-engine`), and commit it.
 2. Push a matching tag: `git tag v0.2.0` and `git push origin v0.2.0`.
 
-The Release workflow (`.github/workflows/release.yml`) checks that the tag matches the version, builds the Windows and Linux packages, uploads them with the `latest*.yml` update files to a draft release, and publishes it once both have succeeded. The macOS packages (arm64 and x64) are built at the same time and added when they are ready, so a shortage of macOS runners does not hold up the release. If a macOS build fails, **Re-run failed jobs** adds its files later. A local build can be uploaded with `pnpm package:desktop -- --publish` and a `GH_TOKEN` environment variable.
+The Release workflow (`.github/workflows/release.yml`) checks that the tag matches the version, builds the Windows and Linux packages, uploads them with the `latest*.yml` update files to a draft release, adds the command line tool (`tiger-cli.cjs`), and publishes it once both have succeeded. The macOS packages (arm64 and x64) are built at the same time and added when they are ready, so a shortage of macOS runners does not hold up the release. If a macOS build fails, **Re-run failed jobs** adds its files later. A local build can be uploaded with `pnpm package:desktop -- --publish` and a `GH_TOKEN` environment variable.
 
 ## Code signing
 

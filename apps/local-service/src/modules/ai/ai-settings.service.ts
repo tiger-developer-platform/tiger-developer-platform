@@ -1,6 +1,7 @@
-import { BadRequestException, Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, Injectable, type OnModuleInit, Optional, ServiceUnavailableException } from '@nestjs/common';
 import type { AiProvider, AiProviderId, AiSettings, SaveAiSettingsPayload } from '@tiger-developer-platform/contracts';
 
+import { BackupRegistry } from '../../core/backup/backup.registry';
 import { CredentialService } from '../../core/credentials/credential.service';
 import { StorageService } from '../../core/storage/storage.service';
 import { AI_PROVIDERS, type ProviderDefinition, providerById } from './ai-providers';
@@ -31,11 +32,16 @@ const keyAccount = (id: AiProviderId) => `ai-${id}-key`;
 
 /** AI settings: the choices in the database, and an API key per provider in the OS credential store. */
 @Injectable()
-export class AiSettingsService {
+export class AiSettingsService implements OnModuleInit {
   constructor(
     private readonly storage: StorageService,
     private readonly credentials: CredentialService,
+    @Optional() private readonly backups?: BackupRegistry,
   ) {}
+
+  onModuleInit(): void {
+    this.backups?.register({ accounts: () => AI_PROVIDERS.map((provider) => keyAccount(provider.id)) });
+  }
 
   get(): AiSettings {
     const row = this.storage.getDatabase().prepare('SELECT * FROM ai_settings WHERE id = 1').get() as SettingsRow | undefined;

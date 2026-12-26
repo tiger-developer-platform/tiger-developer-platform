@@ -668,6 +668,15 @@ const WINDOW_COMMANDS = {
     window.isMaximized() ? window.unmaximize() : window.maximize(),
   close: (_contents, window) => window.close(),
   quit: () => app.quit(),
+  // Starts the app again once this one has closed. In development the dev server ends with the app.
+  relaunch: () => {
+    if (app.isPackaged) {
+      // The files these builds run from are gone after they close: start the file the user opened.
+      const opened = process.env.APPIMAGE || process.env.PORTABLE_EXECUTABLE_FILE;
+      app.relaunch(opened ? { execPath: opened, args: process.env.APPIMAGE ? ['--appimage-extract-and-run'] : [] } : undefined);
+    }
+    app.quit();
+  },
 };
 
 function senderWindow(event) {

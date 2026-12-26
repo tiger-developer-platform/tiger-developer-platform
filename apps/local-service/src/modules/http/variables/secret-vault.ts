@@ -4,7 +4,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import type { CredentialService } from '../../../core/credentials/credential.service';
 
 /** Credential store entry that holds the key (base64, 32 bytes). */
-const KEY_ACCOUNT = 'http-vault-key';
+export const VAULT_KEY_ACCOUNT = 'http-vault-key';
 const PREFIX = 'v1:';
 const IV_BYTES = 12;
 const TAG_BYTES = 16;
@@ -25,7 +25,7 @@ export class SecretVault {
     if (this.key) return this.key;
     let stored: string | null;
     try {
-      stored = this.credentials.getSecret(KEY_ACCOUNT);
+      stored = this.credentials.getSecret(VAULT_KEY_ACCOUNT);
     } catch (error) {
       throw new ServiceUnavailableException(`The OS credential store cannot be used: ${String(error)}`);
     }
@@ -35,7 +35,7 @@ export class SecretVault {
       return key;
     }
     const created = randomBytes(32);
-    this.credentials.saveSecret(KEY_ACCOUNT, created.toString('base64'));
+    this.credentials.saveSecret(VAULT_KEY_ACCOUNT, created.toString('base64'));
     this.key = created;
     return created;
   }

@@ -33,7 +33,7 @@ Tiger Developer Platform brings the tools developers reach for every day into on
 
 - **Databases**: a SQL and MongoDB client for PostgreSQL, MySQL, MariaDB, SQLite, SQL Server, Oracle, IBM i (AS400), Db2 for LUW, ClickHouse and MongoDB, with an editor, a data viewer, schema tools and safe editing.
 - **HTTP client**: requests, collections, environments, OAuth 2.0, pre-request scripts, response checks, GraphQL, WebSocket, a collection runner and API test scenarios.
-- **Load testing**: HTTP test scenarios run by many virtual users at once, with live response times, throughput and errors, thresholds, run history and comparison, and JMeter test plan import.
+- **Load testing**: HTTP test scenarios run by many virtual users at once, with live response times, throughput and errors, thresholds, run history and comparison, and JMeter test plan import. Scenarios and load tests also run [from the command line](#command-line).
 - **Notes**: notebooks with sections of rich-text pages, with task lists, tables, code and images.
 - **AI chat** (optional): ask the model of your choice about your queries, schemas, requests, load tests, notes and files, with your own account or a model on your computer.
 
@@ -52,6 +52,8 @@ Get the latest version from [GitHub Releases](https://github.com/tiger-developer
 | macOS (Apple silicon) | `Tiger-Developer-Platform-<version>-arm64.dmg` | Notified, with a download link |
 | macOS (Intel) | `Tiger-Developer-Platform-<version>-x64.dmg` | Notified, with a download link |
 | Linux x64 | `Tiger-Developer-Platform-<version>-x86_64.AppImage` | Automatic, installed on restart |
+
+The release also has `tiger-cli.cjs`, which runs exported tests [from the command line](#command-line).
 
 The app checks for updates at startup, every six hours and from **Help → Check for Updates…**. Java is bundled: you do not need to install it.
 
@@ -136,6 +138,7 @@ DDL from database generators (Oracle `DBMS_METADATA`, IBM i `GENERATE_SQL`, Clic
 - **Collections and environments**: requests saved in collections and folders (drag to reorder or move), `{{variables}}` in URLs, headers, bodies and auth (the active environment wins), and a history of sent requests. Built-in variables make a new value on each use: `{{$guid}}`, `{{$timestamp}}` (Unix seconds), `{{$isoTimestamp}}`, `{{$randomInt}}` (0 to 1000) and Postman's other `{{$random…}}` names, such as `{{$randomEmail}}`. Values can use other variables (`{{host}}/v1`). As the value of a scenario variable they are made once per run, so its steps share the value.
 - **Collection runner**: runs a collection or folder in order, any number of times, with an optional delay and a stop on the first failure; values one request saves are used by the ones after it.
 - **Test scenarios**: ordered steps that send saved requests from any collection, with delays between them. Each step can add its own checks and pass values (such as a token) to the next steps; the variables of the requests' collections are used, and scenario variables add test data that wins over them. Runs are isolated (environments and collections are not changed), each step's checks and response are shown in a report, and the last 20 runs are kept. A CSV or JSON data file runs the steps once per row, with the columns as variables (`tdp.iterationData` in scripts). Database steps run a query on a saved connection (values written in as escaped literals) and check the row count or values in the rows, for example that an API call really wrote the order. A step can run only when a variable meets a test, and can be retried until its checks pass (to wait for work done in the background). A run can be saved as a JUnit XML report for CI tools or as a self-contained HTML report. Requests, folders and collections can be added to a scenario from their menu in the collections tree.
+- **Saved values**: a request or scenario step can save a part of its response into a variable: a JSON path, a header, the body or the status. A regular expression picks a part of it, such as `name="csrf" value="([^"]+)"` in an HTML page: its first group is saved, or the whole match. With the header name left empty it searches all headers.
 - **GraphQL**: query and variables editors and a schema explorer that reads the server's schema by introspection and inserts a starting query for a field.
 - **WebSocket**: connections with headers, auth and subprotocols; text, JSON and binary (hex or base64) messages, and a searchable log with times and sizes.
 - **Network**: client certificates for mutual TLS (PEM or PFX/P12, by host and port), the operating system's trusted CAs and your own, accepting self-signed certificates per request, and an http(s) proxy with sign-in and bypassed hosts.
@@ -160,7 +163,42 @@ Scenarios and load tests have their own environment choice. JMeter imports start
 - **Live results**: requests, throughput, failed requests and response times (average, median, p90, p95, p99 and the slowest, each explained on hover) for the whole run and each step, updated every second, with charts of throughput, response times and users over time, the responses' status codes and the most frequent errors. A 4xx or 5xx response counts as failed unless the step checks the status itself.
 - **Thresholds**: limits a run must meet, such as "p95 time below 500 ms" or "failed requests below 1%", for all requests or one step. A threshold can stop the run as soon as it fails. A run without thresholds is shown as completed, neither passed nor failed.
 - **Runs**: the latest 30 runs of each load test are kept; two of them can be compared side by side. Each run lists its requests one by one with the headers and body sent, the response and the checks, by step or only the failed ones. A run keeps its first 4,000 requests (fewer when they are large), then up to 1,000 more failed ones; the start of each body is kept, and secrets are masked. A run can be saved as a JUnit XML report (one test case per threshold) or a self-contained HTML report with its charts.
-- **JMeter import**: choose the thread groups of a JMeter test plan (`.jmx`) to import; each becomes a collection with its HTTP requests (with defaults, headers and bodies) and the user defined variables, a scenario that sends them (response assertions and duration assertions become checks, JSON extractors value saves, timers pauses) and a load test (users, ramp-up, duration and think time). `${__UUID()}`, `${__time(/1000)}` and `${__Random(0,1000)}` become built-in variables. JSR223 and BeanShell pre-processors become pre-request scripts: the Groovy and Java that such scripts commonly use (`vars`, `log`, the request body and headers, UUIDs, random values, dates, JSON, functions and loops) is rewritten as JavaScript, on the collection, on a folder for a controller, or on the request. A script that uses anything else is kept there as comments with the reason. Elements that cannot be converted, such as CSV data sets, regular expression extractors or post-processor scripts, are listed before anything is created.
+- **JMeter import**: choose the thread groups of a JMeter test plan (`.jmx`) to import; each becomes a collection with its HTTP requests (with defaults, headers and bodies) and the user defined variables, a scenario that sends them (response assertions and duration assertions become checks, JSON, regular expression and boundary extractors value saves, timers pauses; those of a thread group or controller apply to every request in it) and a load test (users, ramp-up, duration and think time). `${__UUID()}`, `${__time(/1000)}` and `${__Random(0,1000)}` become built-in variables. JSR223 and BeanShell pre-processors become pre-request scripts: the Groovy and Java that such scripts commonly use (`vars`, `log`, the request body and headers, UUIDs, random values, dates, JSON, functions and loops) is rewritten as JavaScript, on the collection, on a folder for a controller, or on the request. A script that uses anything else is kept there as comments with the reason. CSV data sets become the scenario's data file: the plan only names the files, so choose them in the import window, or drop them there together with the plan. They are read with the column names, delimiter and quotes set in JMeter; up to 1,000 rows are used, and several data sets are joined row by row. Elements that cannot be converted, such as XPath extractors, extractors that save every match, or post-processor scripts, are listed before anything is created.
+
+## Command line
+
+Scenarios and load tests can run without the app, for example in a CI pipeline.
+
+1. Right-click a scenario or a load test and choose **Export for Command Line…**. The file holds the requests, checks, scripts, data and variables of its environment. Commit it with your code, and export it again after you change the test.
+2. Download `tiger-cli.cjs` from the [release page](https://github.com/tiger-developer-platform/tiger-developer-platform/releases/latest). It needs Node.js 22 or newer, and nothing else.
+3. Run it:
+
+```bash
+node tiger-cli.cjs run smoke.tiger-run.json --junit report.xml
+```
+
+The exit code is 0 when everything passed, 1 when a check or a threshold failed, and 2 when the run could not be made. A load test without thresholds always passes, so give it some.
+
+Secrets are not written to the file. The app and the tool list the names that need a value: secret variables, and tokens or passwords typed into auth settings, which become variables such as `log_in_password`. Give them as environment variables (`TIGER_VAR_` and the name in capitals, such as `TIGER_VAR_LOG_IN_PASSWORD`), with `--var name=value`, or in a file with `--env-file`. They are masked in the output and the reports. A secret typed straight into an address, a header, a body or a script, or in a row of the data file, is exported with it: use a secret variable there, or give the rows with `--data`.
+
+| Option | Description |
+|---|---|
+| `--var name=value` | Value of any variable, for example another `host`; wins over the values in the file |
+| `--env-file file` | Values from a `.env` file |
+| `--data file` | A CSV or JSON data file instead of the scenario's |
+| `--junit file`, `--html file` | Reports |
+| `--insecure` | Accepts any TLS certificate |
+| `--quiet` | Prints only failures and the summary |
+
+For example in GitHub Actions:
+
+```yaml
+- run: node tiger-cli.cjs run tests/smoke.tiger-run.json --junit report.xml
+  env:
+    TIGER_VAR_API_KEY: ${{ secrets.API_KEY }}
+```
+
+What depends on your computer is not available there: database steps, client certificates and trusted CAs set up in the app (Node.js reads `NODE_EXTRA_CA_CERTS`), and OAuth sign-ins in the browser (client credentials and password grants work). `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` are used. Files to upload are read from their path, or from the folder of the exported file.
 
 ## Notes
 
@@ -195,6 +233,15 @@ Off until you set up a provider in **Settings → AI assistance**: Anthropic (Cl
 - **Local service**: the UI talks to the service over `127.0.0.1` with a per-session token.
 - **Script sandbox**: pre-request scripts run in a QuickJS interpreter compiled to WebAssembly, with memory and time limits and no access to the app, its storage or the network other than `tdp.sendRequest`. Imports that contain scripts are flagged so you can review them first.
 - **Safe database work**: read-only connections are enforced by the service, and risky statements are confirmed before they run.
+
+## Backup and moving to another computer
+
+**Settings → Backup** saves everything in one file: connections, saved queries, HTTP collections, environments and certificates, scenarios, load tests, notes, AI chats, MCP servers, JDBC drivers, snippets and settings, with or without run results and query history. Open tabs, added font files and the GitHub Copilot sign-in are not included.
+
+- **With a password** the whole file is encrypted (AES-256-GCM, with a key derived from the password by scrypt) and also holds database passwords, API keys and secret variables. The password cannot be recovered.
+- **Without a password** secrets are left out, and you enter them again on another computer. The rest, such as notes, queries and chats, can be read by anyone who has the file.
+
+To restore, choose the file on the same page. You see what is in it before you confirm. A restore replaces everything in the app and restarts it; the data it replaced is kept in the data folder, and **Bring Back…** on the same page returns to it. A backup works across Windows, macOS and Linux, and in the same or a newer version of the app. Only restore files you made: a backup can hold programs that the app starts, such as MCP servers.
 
 ## Data locations
 

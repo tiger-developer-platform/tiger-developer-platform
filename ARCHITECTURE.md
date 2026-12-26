@@ -22,11 +22,13 @@ Modules may import from core. They should not import from each other. Anything t
 
 ```
 core/
-  core.module.ts      CoreModule: StorageModule (global) + CredentialModule
+  core.module.ts      CoreModule: StorageModule and BackupModule (global) + CredentialModule
   storage/            App SQLite database (StorageService) and its migrations
   credentials/        OS keychain access for saved secrets
+  backup/             One-file backups and restoring them (/backup)
   auth/               Session token guard (every request from the desktop shell)
   lifecycle.ts        Shutdown handling, process-memory reporting
+cli/                  Command line tool: runs exported scenarios and load tests
 modules/
   index.ts            FEATURE_MODULES
   database/
@@ -157,6 +159,18 @@ Give tab kinds of new modules a namespaced name, such as `http:request`. A modul
 ## Load testing
 
 A load test plan (`load_plans`, migration 17) names a scenario and holds its config: the profile (constant users for a time, or ramping stages), think time and thresholds. To run it the UI posts the plan's config with a bundle (`LoadBundle`): the scenario definition, its saved requests with what they inherit (auth and its OAuth token owner, pre-request scripts) and the collection and environment variables. The service runs it in-process with the engine's `LoadRunner` (`packages/http-engine/src/load-runner.ts`), one run at a time: each virtual user runs the scenario again and again, one iteration at a time with fresh run values and the next data row; requests go through `HttpClientService` (its agents, certificates, proxy and OAuth tokens) and database steps through `ConnectionQueryService` (without history). `LoadMetrics` keeps response times in log-scale buckets (about 2% precision, fixed memory), per step, overall and per second. A request counts as failed on an error, a failed check, or a 4xx/5xx status when the step does not check the status itself. Thresholds with "abort" stop the run as soon as they fail. `GET /load/runs/:id?after=<second>` serves a running run's state for polling; finished runs are saved with their timeline (the latest 30 per plan). `LoadSamples` (`load-samples.ts`) keeps the requests one by one within fixed limits (the first ones, then only failed ones) and masks secrets before keeping them: secret variables and auth values (sent as `secrets` in the bundle or read from its auth), sensitive headers and fields. They are saved with the run in `load_run_samples` (migration 18, compressed) and served by `GET /load/runs/:id/requests`. The status `passed` of a run without thresholds is shown as "Completed" (`runOutcome`).
+
+### Command line
+
+A run file (`packages/http-engine/src/run-file.ts`) is a load bundle with a name, the load config and the names of the secrets that were left out. `createRunFile` takes secret variables out of the bundle and turns literal secrets of auth settings into variables; a secret that a step saves itself is not asked for. `apps/local-service/src/cli` runs it with the engine and `HttpClientService`, without Nest's container, the database or the credential store: OAuth tokens stay in memory (owners named `tab-…`). `apps/desktop/scripts/build-cli.mjs` bundles it into one file, with the native modules left out. Everything it prints or writes goes through `secretReplacer`.
+
+## Backup
+
+`core/backup` copies the whole database (`Database.backup`), so a new table is included without further work. What a module keeps elsewhere it registers with `BackupRegistry`: entries of the credential store and folders in the data folder. **A module that adds one of these has to register it.** Tables with run results are listed in `HISTORY_TABLES`. The UI adds its settings (`apps/web/src/core/backup/settings.ts` lists the storage keys).
+
+- **File** (`backup-file.ts`): a header, then gzipped information as JSON followed by the files, encrypted when there is a password. Credential store entries are only written with one.
+- **Restore** (`pending-restore.ts`): the running service has the database open and caches keys, so a restore is only prepared (`restore.sqlite`, `restore.json` written last, secrets under `restore-pending-…` in the credential store) and made by `StorageService` at the next start. It first copies the current data to `before-restore-<time>.sqlite` and the secrets it replaces to `before-restore-<time>-…`. A failure leaves the data as it was; an interrupted restore is taken up again. The UI reads the outcome once and applies the settings. Migrations then bring an older backup up to date; a newer one is refused.
+- The credential store is shared by every copy of the app on a computer (installed, portable, development), so restoring a backup with secrets in one of them replaces the key of the HTTP client's encrypted values for the others too.
 
 ## Notes
 

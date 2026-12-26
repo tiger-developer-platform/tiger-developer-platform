@@ -84,3 +84,14 @@ export class AuthSecrets {
     }
   }
 }
+
+/** Credential store entry of an auth (or of a request's auth) saved by an earlier version. */
+export function legacyAuthAccounts(owner: string, json: string | null): string[] {
+  try {
+    const value: unknown = JSON.parse(json ?? 'null');
+    if (!isAuth(value)) return [];
+    return value[LEGACY_MARKER] === true || (isAuth(value.auth) && value.auth[LEGACY_MARKER] === true) ? [`http-auth-${owner}`] : [];
+  } catch {
+    return [];
+  }
+}

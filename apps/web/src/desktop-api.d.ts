@@ -17,7 +17,9 @@ declare global {
     | 'minimize'
     | 'toggleMaximize'
     | 'close'
-    | 'quit';
+    | 'quit'
+    /** Closes the app and starts it again (in development it only closes). */
+    | 'relaunch';
 
   interface DesktopProcessMemory {
     pid: number;

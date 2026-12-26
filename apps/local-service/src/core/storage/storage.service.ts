@@ -13,6 +13,8 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
+import { applyPendingRestore } from '../backup/pending-restore';
+import { CredentialService } from '../credentials/credential.service';
 import { takeOverLegacyData } from './legacy-data';
 import { migrations } from './migrations';
 
@@ -39,6 +41,9 @@ export class StorageService
     }
 
     fs.mkdirSync(dataDirectory, { recursive: true });
+
+    // A restore prepared before the app was closed replaces the database here.
+    applyPendingRestore(dataDirectory, () => new CredentialService());
 
     const databasePath = path.join(
       dataDirectory,

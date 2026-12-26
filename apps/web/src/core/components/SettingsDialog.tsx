@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   AlertTriangle,
+  FileArchive,
   Key,
   Loader2,
   Network,
@@ -37,6 +38,7 @@ import {
 import type { SettingsSection } from '../workbench/types';
 import AiSettingsPage from '../ai/AiSettingsPage';
 import McpSettingsPage from '../ai/McpSettingsPage';
+import BackupSettingsPage from '../backup/BackupSettingsPage';
 import ShortcutsSettings from './ShortcutsSettings';
 import { hintClass, NumberField, Segmented, sectionTitleClass, Toggle } from './settingsControls';
 import FontCombobox from './FontCombobox';
@@ -70,6 +72,7 @@ const GENERAL_SECTIONS: Array<{ id: string; label: string; icon: ReactNode }> = 
 const SHARED_PAGES: SettingsSection[] = [
   { id: 'ai', label: 'AI assistance', icon: <Sparkles size={15} />, fill: true, Component: AiSettingsPage },
   { id: 'mcp', label: 'MCP servers', icon: <Network size={15} />, fill: true, Component: McpSettingsPage },
+  { id: 'backup', label: 'Backup', icon: <FileArchive size={15} />, fill: true, Component: BackupSettingsPage },
 ];
 
 const SAMPLES: Record<'sans' | 'mono', string> = {

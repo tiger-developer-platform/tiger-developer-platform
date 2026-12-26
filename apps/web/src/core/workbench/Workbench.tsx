@@ -6,6 +6,7 @@ import AppMenuBar from '../components/AppMenuBar';
 import MemoryIndicator from '../components/MemoryIndicator';
 import PasswordPromptDialog from '../components/PasswordPromptDialog';
 import ResizeHandle from '../components/ResizeHandle';
+import { useRestoreResult } from '../backup/useRestoreResult';
 import SettingsDialog from '../components/SettingsDialog';
 import DialogHost from '../components/DialogHost';
 import { alertDialog } from '../lib/dialogs';
@@ -125,6 +126,8 @@ export default function Workbench({ modules, useModules }: WorkbenchProps) {
     setPasswordPrompts((queue) => queue.slice(1));
     current.resolve(password);
   };
+
+  useRestoreResult();
 
   // Window control colors follow the theme.
   useEffect(() => {

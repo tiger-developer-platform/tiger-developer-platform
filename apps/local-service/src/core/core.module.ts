@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 
+import { BackupModule } from './backup/backup.module';
 import { CredentialModule } from './credentials/credential.module';
 import { StorageModule } from './storage/storage.module';
 
@@ -8,7 +9,7 @@ import { StorageModule } from './storage/storage.module';
  * the OS credential store. Core code never imports from `src/modules`.
  */
 @Module({
-  imports: [StorageModule, CredentialModule],
+  imports: [StorageModule, CredentialModule, BackupModule],
   exports: [StorageModule, CredentialModule],
 })
 export class CoreModule {}

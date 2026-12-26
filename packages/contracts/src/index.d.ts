@@ -1961,3 +1961,49 @@ export interface AiRequestFix {
   inputTokens: number;
   outputTokens: number;
 }
+
+// ---------------------------------------------------------------------------
+// Backups
+// ---------------------------------------------------------------------------
+
+export interface CreateBackupPayload {
+  /** '' for a backup without a password: it then holds no secrets. */
+  password: string;
+  /** Also the saved runs of tests and the query history. */
+  includeHistory: boolean;
+  /** Settings kept by the UI. */
+  settings: Record<string, unknown>;
+  appVersion: string;
+}
+
+export interface BackupContents {
+  createdAt: string;
+  appVersion: string;
+  includesHistory: boolean;
+  includesSecrets: boolean;
+  /** "3 connections", "12 notes". */
+  counts: string[];
+}
+
+export interface OpenedBackup {
+  id: string;
+  /** Null when the password of the backup is needed first. */
+  contents: BackupContents | null;
+}
+
+export interface BackupStatus {
+  /** A restore is prepared: it is made when the app starts again. */
+  pending: boolean;
+  /** The last restore, until the UI has taken it over. */
+  result: {
+    ok: boolean;
+    message: string | null;
+    at: string;
+    /** UI settings to apply. */
+    settings: Record<string, unknown> | null;
+    /** File name of the copy of the data that was replaced. */
+    previous: string | null;
+  } | null;
+  /** Data replaced by earlier restores, newest first. */
+  previous: Array<{ stamp: string; at: string }>;
+}
