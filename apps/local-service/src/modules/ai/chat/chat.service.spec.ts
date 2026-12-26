@@ -380,7 +380,7 @@ describe('ChatService', () => {
       expect(answer.tools).toMatchObject([{ server: 'Local', tool: 'echo', input: '{\n  "text": "hi"\n}', status: 'done', result: 'echo: hi', position: 12 }]);
       expect(chats.get(CHAT).messages[1].tools).toEqual(answer.tools);
       expect(seen[0].tools).toHaveLength(5);
-      expect(seen[0].messages[0].content).toContain('You have tools of MCP servers');
+      expect(seen[0].messages[0].content).toContain('- You have tools.');
       expect(seen[1].messages.at(-2)).toMatchObject({ role: 'assistant', content: 'Let me look.', tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'Local__echo', arguments: '{"text":"hi"}' } }] });
       expect(seen[1].messages.at(-1)).toEqual({ role: 'tool', tool_call_id: 'call_1', content: 'echo: hi' });
 
@@ -405,6 +405,57 @@ describe('ChatService', () => {
       const { received } = await ask('y', { mcpServers: [server] });
       expect(received.flatMap((event) => (event.type === 'tool' ? [event.call.status] : []))).toEqual(['running', 'done']);
       expect(mcp.policy(server, 'env.read')).toBe('ask');
+    });
+
+    describe('with several calls at once', () => {
+      const callAll = (...names: string[]) => {
+        reply = (res, body) => {
+          if (body.messages.at(-1)!.role === 'tool') return answerWith('Done')(res);
+          events(res, calls(...names.map((name, index) => ({ index, id: `c${index}`, function: { name: `Local__${name}`, arguments: '{"text":"hi","name":"HOME"}' } }))), FINISH, '[DONE]');
+          res.end();
+        };
+      };
+      /** Answers the first call that waits, once all of them do; the rest is answered one by one after it. */
+      const answerFirst = async (decision: AiToolDecision, waiting: number, asked: string[] = []) => {
+        const open = new Map<string, string>();
+        const onEvent = (event: AiChatEvent) => {
+          if (event.type !== 'tool') return;
+          if (event.call.status !== 'asking') return void open.delete(event.call.id);
+          asked.push(event.call.tool);
+          open.set(event.call.id, event.call.tool);
+          if (asked.length === waiting) setImmediate(() => chats.decide(CHAT, [...open.keys()][0], decision));
+          if (asked.length === waiting) setTimeout(() => [...open.keys()].forEach((id) => chats.decide(CHAT, id, 'decline')), 300);
+        };
+        const { answer } = await ask('x', { mcpServers: [server] }, { onEvent });
+        return answer.tools.map((call) => call.status);
+      };
+
+      it('lets all that only read run after one answer, and asks for the others', async () => {
+        callAll('echo', 'echo', 'env_read', 'echo');
+        expect(await answerFirst('chat', 4)).toEqual(['done', 'done', 'declined', 'done']);
+        expect(mcp.policy(server, 'echo')).toBe('ask');
+        // Later in this chat too, but not in another one.
+        callAll('echo', 'echo');
+        expect(await answerFirst('allow', 1)).toEqual(['done', 'done']);
+        const { answer } = await ask('x', { mcpServers: [server] }, {
+          id: OTHER,
+          onEvent: (event) => {
+            if (event.type === 'tool' && event.call.status === 'asking') chats.decide(OTHER, event.call.id, 'decline');
+          },
+        });
+        expect(answer.tools).toMatchObject([{ status: 'declined', reads: true }, { status: 'declined' }]);
+      });
+
+      it('allows only this tool when the server does not say that it reads', async () => {
+        callAll('env_read', 'fail', 'env_read');
+        expect(await answerFirst('chat', 3)).toEqual(['done', 'declined', 'done']);
+      });
+
+      it('answers the waiting calls of a tool that is always allowed, and only this one with "allow"', async () => {
+        callAll('echo', 'echo');
+        expect(await answerFirst('allow', 2)).toEqual(['done', 'declined']);
+        expect(await answerFirst('always', 2)).toEqual(['done', 'done']);
+      });
     });
 
     it('stops while a call waits for the user or runs', async () => {
@@ -472,6 +523,95 @@ describe('ChatService', () => {
       expect(turn.content.map((block) => block.id ?? block.type)).toEqual(['fallback', 'new']);
       expect(turn.content[1].input).toEqual({ text: 'hi' });
       expect(results.content).toMatchObject([{ type: 'tool_result', tool_use_id: 'new', content: 'echo: hi', is_error: false }]);
+    });
+  });
+
+  (process.platform === 'win32' ? describe.skip : describe)('on this computer', () => {
+    let folder: string;
+    beforeEach(() => {
+      process.env.SHELL = '/bin/sh';
+      folder = path.join(fs.realpathSync(directory), 'work');
+      fs.mkdirSync(folder);
+    });
+
+    /** Makes these calls at once, and then answers. */
+    const callThenAnswer = (...calls: Array<[tool: string, input: object]>) => {
+      reply = (res, body) => {
+        if (body.messages.at(-1)!.role === 'tool') return answerWith('Done')(res);
+        const tool_calls = calls.map(([tool, input], index) => ({ index, id: `c${index}`, function: { name: `computer__${tool}`, arguments: JSON.stringify(input) } }));
+        events(res, { choices: [{ delta: { tool_calls }, finish_reason: 'tool_calls' }] }, '[DONE]');
+        res.end();
+      };
+    };
+    const askThere = (onEvent: (event: AiChatEvent) => void) => ask('x', { computer: { folder } }, { onEvent });
+    const decide =
+      (decision: AiToolDecision, asked: string[] = []) =>
+      (event: AiChatEvent) => {
+        if (event.type !== 'tool' || event.call.status !== 'asking') return;
+        asked.push(event.call.tool);
+        chats.decide(CHAT, event.call.id, decision);
+      };
+    const asking = (received: AiChatEvent[]) => received.filter((event) => event.type === 'tool' && event.call.status === 'asking').length;
+
+    it('runs commands one after the other, each once it is allowed', async () => {
+      callThenAnswer(['run_command', { command: 'mkdir made' }], ['run_command', { command: 'cd made && pwd' }]);
+      const { received, answer } = await askThere(decide('allow'));
+      expect(received.flatMap((event) => (event.type === 'tool' && !event.call.result ? [event.call.status] : []))).toEqual(['asking', 'running', 'asking', 'running']);
+      expect(answer.tools).toMatchObject([
+        { computer: true, server: 'This computer', tool: 'run_command', status: 'done', always: 'never', result: '[Exit code 0]' },
+        { status: 'done', result: `${folder}/made\n\n[Exit code 0]` },
+      ]);
+      expect(seen[0].messages[0].content).toContain(`folder of this chat: ${folder}`);
+      expect(seen[0].tools).toHaveLength(6);
+    });
+
+    it('does nothing that was declined, and asks for every command and change again', async () => {
+      callThenAnswer(['run_command', { command: 'touch file' }]);
+      expect((await askThere(decide('decline'))).answer.tools).toMatchObject([{ status: 'declined' }]);
+      expect(fs.readdirSync(folder)).toEqual([]);
+      // "always" stands for this one call only.
+      const asked: string[] = [];
+      callThenAnswer(['run_command', { command: 'true' }], ['write_file', { path: 'a', content: '1' }], ['run_command', { command: 'true' }], ['write_file', { path: 'a', content: '2' }]);
+      await askThere(decide('always', asked));
+      expect(asked).toHaveLength(4);
+    });
+
+    it('can read for the rest of the chat, but asks for hidden files and in another folder', async () => {
+      fs.writeFileSync(path.join(folder, 'a'), 'text');
+      fs.writeFileSync(path.join(folder, '.env'), 'KEY');
+      callThenAnswer(['read_file', { path: 'a' }], ['read_file', { path: 'a' }]);
+      expect(asking((await askThere(decide('always'))).received)).toBe(1);
+      callThenAnswer(['read_file', { path: '.env' }]);
+      expect(asking((await askThere(decide('allow'))).received)).toBe(1);
+      const other = path.join(directory, 'other');
+      fs.mkdirSync(other);
+      fs.writeFileSync(path.join(other, 'a'), 'text');
+      callThenAnswer(['read_file', { path: 'a' }]);
+      expect(asking((await ask('x', { computer: { folder: other } }, { onEvent: decide('allow') })).received)).toBe(1);
+    });
+
+    it('does not ask for what cannot be done', async () => {
+      callThenAnswer(['read_file', { path: '../studio.sqlite' }]);
+      const { received, answer } = await askThere(decide('allow'));
+      expect(asking(received)).toBe(0);
+      expect(answer.tools).toMatchObject([{ status: 'failed', result: expect.stringContaining('outside of the folder') as string }]);
+    });
+
+    it('stops one command and goes on with the answer', async () => {
+      callThenAnswer(['run_command', { command: 'echo started; sleep 30' }]);
+      const { answer } = await askThere((event) => {
+        decide('allow')(event);
+        if (event.type === 'tool' && event.call.status === 'running' && event.call.result) chats.decide(CHAT, event.call.id, 'stop');
+      });
+      expect(answer).toMatchObject({ text: 'Done', status: 'done', tools: [{ status: 'stopped', result: 'started\n\n[Stopped by the user]' }] });
+    });
+
+    it('has no tools of the computer unless a folder is chosen, and says when it is gone', async () => {
+      reply = answerWith('Ok');
+      await ask('x');
+      expect(seen[0].tools).toBeUndefined();
+      expect(seen[0].messages[0].content).not.toContain('computer__');
+      expect((await ask('x', { computer: { folder: path.join(folder, 'gone') } })).answer).toMatchObject({ status: 'failed', error: expect.stringContaining('was not found') as string });
     });
   });
 });

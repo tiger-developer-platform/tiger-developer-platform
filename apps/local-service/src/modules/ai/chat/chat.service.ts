@@ -4,9 +4,11 @@ import { randomUUID } from 'node:crypto';
 
 import { StorageService } from '../../../core/storage/storage.service';
 import { foldText } from '../../notes/note-content';
-import type { AiChatTools, AiChatTurn } from '../ai-client';
+import type { AiChatTool, AiChatTools, AiChatTurn, AiToolResult } from '../ai-client';
 import { AiService } from '../ai.service';
 import { AiSettingsService } from '../ai-settings.service';
+import { COMPUTER, computerFacts, type ComputerTool, computerTools } from '../computer/computer-tools';
+import type { OfferedTool } from '../mcp/mcp-tools';
 import { McpService } from '../mcp/mcp.service';
 import { earlierResults, questionText, systemPrompt } from './chat-prompt';
 
@@ -32,6 +34,21 @@ interface MessageRow {
   error: string | null;
   tools_json: string;
   created_at: string;
+}
+
+/** A tool of any origin, as the chat offers and runs it. */
+interface Offered extends AiChatTool {
+  server: string;
+  tool: string;
+  computer: boolean;
+  /** Before the user is asked; fails when the call cannot be made. */
+  prepare: (input: Record<string, unknown>) => Promise<{
+    allowed: () => boolean;
+    /** The user allowed more than this one call. */
+    remember: (decision: 'chat' | 'always') => void;
+    shown?: Pick<AiChatToolCall, 'note' | 'always' | 'reads'>;
+  }>;
+  run: (input: Record<string, unknown>, signal: AbortSignal, onOutput: (output: string) => void) => Promise<AiToolResult>;
 }
 
 const TITLE_LENGTH = 60;
@@ -68,7 +85,11 @@ export class ChatService implements OnModuleDestroy {
   /** Chats being answered. */
   private readonly answering = new Map<string, AbortController>();
   /** Tool calls that wait for the user, by "chat/call". */
-  private readonly asked = new Map<string, (decision: AiToolDecision) => void>();
+  private readonly asked = new Map<string, { answer: (decision: AiToolDecision) => void; allowed: () => boolean }>();
+  /** Tool calls that run, by the same key. */
+  private readonly running = new Map<string, AbortController>();
+  /** What chats may use without asking until the app closes: tools of MCP servers, and reading ones of the computer. */
+  private readonly allowed = new Set<string>();
 
   constructor(
     private readonly storage: StorageService,
@@ -116,9 +137,16 @@ export class ChatService implements OnModuleDestroy {
   }
 
   decide(id: string, callId: string, decision: AiToolDecision): void {
-    const answer = this.asked.get(`${id}/${callId}`);
-    if (!answer) throw new NotFoundException('This call no longer waits for an answer.');
-    answer(decision);
+    const key = `${id}/${callId}`;
+    if (decision === 'stop') {
+      const running = this.running.get(key);
+      if (!running) throw new NotFoundException('This call has ended.');
+      running.abort();
+      return;
+    }
+    const asked = this.asked.get(key);
+    if (!asked) throw new NotFoundException('This call no longer waits for an answer.');
+    asked.answer(decision);
   }
 
   delete(id: string): void {
@@ -156,12 +184,9 @@ export class ChatService implements OnModuleDestroy {
       const turns = toTurns(this.messages(id));
       let tools: AiChatTools | undefined;
       try {
-        if (payload.mcpServers?.length) {
-          tools = await this.toolsFor(id, payload.mcpServers, answer, emit, stop.signal).catch((error: Error) => {
-            throw new Error(`${error.message}\nTo ask without it, turn the server off with the MCP button below the message.`);
-          });
-        }
-        const { end, ...served } = await client.chat({ system: systemPrompt(tools !== undefined), turns, tools }, stop.signal, (part) => {
+        const chosen = await this.toolsFor(id, payload, answer, emit, stop.signal);
+        ({ tools } = chosen);
+        const { end, ...served } = await client.chat({ system: systemPrompt(tools !== undefined, chosen.facts), turns, tools }, stop.signal, (part) => {
           if (stop.signal.aborted || !part) return;
           // What follows a tool call is a paragraph of its own.
           const text = answer.text && answer.tools.at(-1)?.position === answer.text.length ? `\n\n${part}` : part;
@@ -176,7 +201,7 @@ export class ChatService implements OnModuleDestroy {
         const message = error instanceof Error ? error.message : String(error);
         // Providers word this differently, and some only say that the request is wrong.
         const hint = turns.some((turn) => turn.images?.length) && IMAGE_PROBLEM.test(message) ? ' This chat has an image, which not every model can read. Choose another model, or ask without it.' : '';
-        const toolHint = tools && !answer.tools.length && TOOL_PROBLEM.test(message) ? ' Not every model can use tools. Choose another model, or turn off the MCP servers for this chat.' : '';
+        const toolHint = tools && !answer.tools.length && TOOL_PROBLEM.test(message) ? ' Not every model can use tools. Choose another model, or turn off the MCP servers and the work on this computer for this chat.' : '';
         if (!stop.signal.aborted) Object.assign(answer, { status: 'failed', error: message + (toolHint || hint) });
       }
       if (stop.signal.aborted) Object.assign(answer, { status: 'stopped', error: null });
@@ -188,55 +213,160 @@ export class ChatService implements OnModuleDestroy {
     }
   }
 
-  /** The tools of the chosen servers, which run once the user allows it. */
+  /** The tools of the chosen servers and of the computer, which run once the user allows it. */
   private async toolsFor(
     chatId: string,
-    servers: string[],
+    { mcpServers, computer }: Pick<SendAiChatPayload, 'mcpServers' | 'computer'>,
     answer: Pick<AiChatMessage, 'text' | 'tools'>,
     emit: (event: AiChatEvent) => void,
     signal: AbortSignal,
-  ): Promise<AiChatTools | undefined> {
-    const offered = await this.mcp.tools(servers, signal);
-    if (!offered.length) return undefined;
-    const run: AiChatTools['run'] = async (name, input) => {
+  ): Promise<{ tools?: AiChatTools; facts: string | null }> {
+    const local = computer ? await computerTools(computer.folder) : null;
+    const offered: Offered[] = (local?.tools ?? []).map((tool) => this.fromComputer(tool, `${chatId}\n${local!.folder}\n${tool.tool}`));
+    if (mcpServers?.length) {
+      const remote = await this.mcp.tools(mcpServers, signal).catch((error: Error) => {
+        throw new Error(`${error.message}\nTo ask without it, turn the server off with the MCP button below the message.`);
+      });
+      offered.push(...remote.map((tool) => this.fromServer(chatId, tool)));
+    }
+    if (!offered.length) return { facts: null };
+
+    const run = async (target: Offered, input: Record<string, unknown>): Promise<AiToolResult> => {
       signal.throwIfAborted();
-      const target = offered.find((tool) => tool.name === name);
-      if (!target) return { text: `There is no tool named "${name}".`, failed: true };
-      if (!input || typeof input !== 'object' || Array.isArray(input)) return { text: 'The input must be a JSON object.', failed: true };
-      const { serverId, server, tool } = target;
-      const call: AiChatToolCall = { id: randomUUID(), server, tool, input: JSON.stringify(input, null, 2), status: 'asking', result: '', position: answer.text.length };
+      const call: AiChatToolCall = {
+        id: randomUUID(),
+        server: target.server,
+        tool: target.tool,
+        input: JSON.stringify(input, null, 2),
+        status: 'asking',
+        result: '',
+        position: answer.text.length,
+        ...(target.computer ? { computer: true } : {}),
+      };
       const change = (patch: Partial<AiChatToolCall>) => {
         Object.assign(call, patch);
         if (!signal.aborted) emit({ type: 'tool', call: { ...call } });
       };
       answer.tools.push(call);
-      if (this.mcp.policy(serverId, tool) !== 'allow') {
-        const asked = this.ask(`${chatId}/${call.id}`, signal);
+      const key = `${chatId}/${call.id}`;
+      let about: Awaited<ReturnType<Offered['prepare']>>;
+      try {
+        about = await target.prepare(input);
+      } catch (error) {
+        const text = error instanceof Error ? error.message : String(error);
+        change({ status: 'failed', result: text });
+        return { text, failed: true };
+      }
+      signal.throwIfAborted();
+      Object.assign(call, about.shown);
+      if (!about.allowed()) {
+        const asked = this.ask(key, about.allowed, signal);
         change({});
         const decision = await asked;
         if (decision === 'decline') {
           change({ status: 'declined' });
           return { text: 'The user declined this call. Do not try it again.', failed: true };
         }
-        if (decision === 'always') this.mcp.setPolicy(serverId, tool, 'allow');
+        if (decision === 'always' || decision === 'chat') {
+          about.remember(decision);
+          this.release();
+        }
       }
+      const stop = new AbortController();
+      this.running.set(key, stop);
       change({ status: 'running' });
-      const { text, failed } = await this.mcp.call(serverId, tool, input as Record<string, unknown>, signal);
-      change({ status: failed ? 'failed' : 'done', result: text });
-      return { text, failed };
+      try {
+        const { text, failed } = await target.run(input, AbortSignal.any([signal, stop.signal]), (result) => {
+          if (call.status === 'running') change({ result });
+        });
+        signal.throwIfAborted();
+        change({ status: stop.signal.aborted ? 'stopped' : failed ? 'failed' : 'done', result: text });
+        return { text, failed };
+      } catch (error) {
+        signal.throwIfAborted();
+        const text = stop.signal.aborted ? 'The user stopped this call.' : error instanceof Error ? error.message : String(error);
+        change({ status: stop.signal.aborted ? 'stopped' : 'failed', result: text });
+        return { text, failed: true };
+      } finally {
+        this.running.delete(key);
+      }
     };
-    return { list: offered, run };
+
+    /** On the computer one after the other: a command can need what the one before it did. */
+    let before: Promise<unknown> = Promise.resolve();
+    const tools: AiChatTools = {
+      list: offered,
+      run: (name, input) => {
+        const target = offered.find((tool) => tool.name === name);
+        if (!target) return Promise.resolve({ text: `There is no tool named "${name}".`, failed: true });
+        if (!input || typeof input !== 'object' || Array.isArray(input)) return Promise.resolve({ text: 'The input must be a JSON object.', failed: true });
+        const start = () => run(target, input as Record<string, unknown>);
+        if (!target.computer) return start();
+        const next = before.then(start);
+        before = next.catch(() => undefined);
+        return next;
+      },
+    };
+    return { tools, facts: local && computerFacts(local.folder) };
   }
 
-  private ask(key: string, signal: AbortSignal): Promise<AiToolDecision> {
+  private fromServer(chatId: string, { serverId, reads, ...tool }: OfferedTool): Offered {
+    // For this program or address only: another one behind the same server is asked for again.
+    const { command, args, url } = this.mcp.get(serverId);
+    const key = JSON.stringify([chatId, serverId, command, args, url, reads ? { reads } : tool.tool]);
+    return {
+      ...tool,
+      computer: false,
+      prepare: () =>
+        Promise.resolve({
+          allowed: () => this.allowed.has(key) || this.mcp.policy(serverId, tool.tool) === 'allow',
+          remember: (decision) => void (decision === 'chat' ? this.allowed.add(key) : this.mcp.setPolicy(serverId, tool.tool, 'allow')),
+          ...(reads ? { shown: { reads } } : {}),
+        }),
+      run: (input, signal) => this.mcp.call(serverId, tool.tool, input, signal),
+    };
+  }
+
+  private fromComputer(tool: ComputerTool, key: string): Offered {
+    return {
+      ...tool,
+      server: COMPUTER,
+      computer: true,
+      prepare: async (input) => {
+        const { note, harmless } = await tool.prepare(input);
+        return {
+          shown: { note, always: harmless ? 'chat' : 'never' },
+          // Commands and changes are asked for each time, whatever the answer says.
+          allowed: () => harmless && this.allowed.has(key),
+          remember: () => void (harmless && this.allowed.add(key)),
+        };
+      },
+    };
+  }
+
+  /** Calls that were waiting for what the user has just allowed. */
+  private release(): void {
+    for (const { answer, allowed } of this.asked.values()) {
+      try {
+        if (allowed()) answer('allow');
+      } catch {
+        // Its server was removed meanwhile; the call fails once it is answered.
+      }
+    }
+  }
+
+  private ask(key: string, allowed: () => boolean, signal: AbortSignal): Promise<AiToolDecision> {
     return new Promise<AiToolDecision>((resolve, reject) => {
       const onAbort = () => reject(signal.reason as Error);
       signal.addEventListener('abort', onAbort, { once: true });
-      this.asked.set(key, (decision) => {
-        signal.removeEventListener('abort', onAbort);
-        // Once only.
-        this.asked.delete(key);
-        resolve(decision);
+      this.asked.set(key, {
+        allowed,
+        answer: (decision) => {
+          signal.removeEventListener('abort', onAbort);
+          // Once only.
+          this.asked.delete(key);
+          resolve(decision);
+        },
       });
     }).finally(() => this.asked.delete(key));
   }

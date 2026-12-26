@@ -5,7 +5,8 @@ import { chatSources, type ChatSource } from '../../../core/ai/chatLink';
 import { errorMessage } from '../../../core/api/client';
 import { chatPrompts, type ChatPrompt, type PromptTopic } from '../../../core/ai/prompts';
 import ContextMenu from '../../../core/components/ContextMenu';
-import { ArrowUp, ListTodo, Loader2, Network, Plus, Square, X } from '../../../core/icons';
+import { ArrowUp, ListTodo, Loader2, Network, Plus, Terminal, Square, X } from '../../../core/icons';
+import { confirmDialog } from '../../../core/lib/dialogs';
 import type { MenuEntry } from '../../../core/lib/menu';
 import { pickFiles } from '../lib/attachFile';
 import { promptMenu, withPrompt } from '../lib/promptMenu';
@@ -37,6 +38,9 @@ interface ComposerProps {
   serversOff: string[];
   onServersOff: (ids: string[]) => void;
   onOpenMcpSettings: () => void;
+  /** Folder on this computer the model may work in; null: it may not. */
+  folder: string | null;
+  onFolder: (folder: string | null) => void;
   onError: (message: string) => void;
 }
 
@@ -51,7 +55,7 @@ function sourceMenu(sources: ChatSource[], choose: (source: ChatSource) => void)
   }));
 }
 
-export default function Composer({ settings, model, draft, answering, stopping, tokens, topics, onDraft, onAttach, onFiles, onModel, onSend, onStop, onOpenSettings, servers, serversOff, onServersOff, onOpenMcpSettings, onError }: ComposerProps) {
+export default function Composer({ settings, model, draft, answering, stopping, tokens, topics, onDraft, onAttach, onFiles, onModel, onSend, onStop, onOpenSettings, servers, serversOff, onServersOff, onOpenMcpSettings, folder, onFolder, onError }: ComposerProps) {
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuEntry[] } | null>(null);
   const [attaching, setAttaching] = useState(false);
   const [editingPrompts, setEditingPrompts] = useState<{ initial: ChatPrompt | null } | null>(null);
@@ -99,6 +103,28 @@ export default function Composer({ settings, model, draft, answering, stopping, 
     ...(servers.length ? [{ separator: true as const }] : []),
     { label: servers.length ? 'MCP Servers…' : 'Add an MCP Server…', onSelect: onOpenMcpSettings },
   ];
+  const chooseFolder = async () => {
+    const chosen = window.desktopAPI?.selectFile ? await window.desktopAPI.selectFile('folder') : window.prompt('Full path of the folder', folder ?? '')?.trim();
+    if (!chosen) return;
+    const allowed =
+      folder !== null ||
+      (await confirmDialog({
+        title: 'Work on this computer',
+        message: `Let the model in this chat run commands, and use the files in "${chosen}"?\n\nYou are asked before each command and each change. An allowed command runs with your rights and can also change things outside of this folder, so read it first. Its output is sent to the provider of the chat.`,
+        confirmLabel: 'Turn On',
+      }));
+    if (allowed) onFolder(chosen);
+  };
+  const pickFolder = () => void chooseFolder().catch((failure: unknown) => onError(errorMessage(failure, 'The folder could not be chosen.')));
+  const computerItems = (): MenuEntry[] =>
+    folder === null
+      ? [{ label: 'Work on This Computer in…', onSelect: pickFolder }]
+      : [
+          { label: folder, checked: true, onSelect: pickFolder },
+          { label: 'Another Folder…', onSelect: pickFolder },
+          { separator: true },
+          { label: 'Turn Off', onSelect: () => onFolder(null) },
+        ];
   const openMenu = (button: HTMLElement, items: MenuEntry[]) => {
     const rect = button.getBoundingClientRect();
     setMenu({ x: rect.left, y: rect.top - 4, items });
@@ -175,6 +201,17 @@ export default function Composer({ settings, model, draft, answering, stopping, 
             <Network size={15} />
             {used > 0 && used}
           </button>
+          <button
+            type="button"
+            onClick={(event) => openMenu(event.currentTarget, computerItems())}
+            title={folder === null ? 'Let the model run commands and use files on this computer' : `The model can work on this computer in ${folder}. It asks you first.`}
+            aria-label={folder === null ? 'Work on this computer: off' : `Work on this computer: ${folder}`}
+            aria-haspopup="menu"
+            className={`flex min-w-0 max-w-[160px] items-center gap-1 rounded-md p-1.5 text-[11px] hover:bg-(--c-292e39) hover:text-white ${folder === null ? 'text-(--c-9ca3af)' : 'text-blue-400'}`}
+          >
+            <Terminal size={15} className="shrink-0" />
+            {folder !== null && <span className="truncate">{folder.split(/[\\/]/).findLast(Boolean) ?? folder}</span>}
+          </button>
           <ModelPicker settings={settings} value={model} onChange={onModel} onOpenSettings={onOpenSettings} />
           {answering ? (
             <button
@@ -203,7 +240,7 @@ export default function Composer({ settings, model, draft, answering, stopping, 
       </div>
       <p className="mt-1.5 flex gap-3 px-1 text-[10.5px] text-(--c-626b7a)">
         <span className="min-w-0 flex-1">
-          {model && `Goes to ${providerLabel(settings.providers, model.provider)}: ${used ? `this conversation, its attachments, and the MCP tools with what they return` : 'this conversation and its attachments, nothing else'}.`} Answers can be wrong; check SQL before running it.
+          {model && `Goes to ${providerLabel(settings.providers, model.provider)}: ${used || folder !== null ? 'this conversation, its attachments, and the tools with what they return' : 'this conversation and its attachments, nothing else'}.`} Answers can be wrong; check SQL before running it.
         </span>
         {tokens > 0 && (
           <span className="shrink-0" title="Tokens read and written in this chat. Each question sends the conversation again.">

@@ -456,6 +456,10 @@ const FILE_DIALOGS = {
       filters: [{ name: 'SQLite databases', extensions: ['sqlite', 'db'] }],
     },
   },
+  folder: {
+    kind: 'open',
+    options: { title: 'Choose a folder', properties: ['openDirectory', 'createDirectory'] },
+  },
   'ssh-key': {
     kind: 'open',
     options: {

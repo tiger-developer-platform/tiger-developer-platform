@@ -71,7 +71,7 @@ export default function ChatView({ tab, chat, onChange, onOpenSettings, onOpenMc
     follow.current = true;
     const { text, attachments, replaceFrom } = question;
     try {
-      await ask(chatId, { text, attachments, ...model, ...(replaceFrom ? { replaceFrom } : {}), ...(used.length ? { mcpServers: used.map((server) => server.id) } : {}) }, (started) => {
+      await ask(chatId, { text, attachments, ...model, ...(replaceFrom ? { replaceFrom } : {}), ...(used.length ? { mcpServers: used.map((server) => server.id) } : {}), ...(tab.folder ? { computer: { folder: tab.folder } } : {}) }, (started) => {
         writeStorage(LAST_MODEL_KEY, model);
         onChange({ saved: true, title: started.title });
         onStart();
@@ -230,6 +230,8 @@ export default function ChatView({ tab, chat, onChange, onOpenSettings, onOpenMc
             serversOff={tab.mcpOff}
             onServersOff={(mcpOff) => onChange({ mcpOff })}
             onOpenMcpSettings={onOpenMcpSettings}
+            folder={tab.folder}
+            onFolder={(folder) => onChange({ folder })}
             onError={setProblem}
           />
         )
@@ -268,7 +270,7 @@ function Welcome({ onPrompt, topics }: { onPrompt: ((text: string) => void) | nu
       <h2 className="mt-3 text-base font-semibold text-(--c-e5e7eb)">What are you working on?</h2>
       <p className="mt-2 text-xs leading-relaxed text-(--c-858d9b)">
         Ask anything, or attach a query, a table structure, a request, a note, a load test or a file with +. SQL in an answer opens in the editor, and a cURL command in the HTTP client. Nothing runs on its own, and
-        only what you attach is sent. With MCP servers, the model can also use other systems; it asks you first.
+        only what you attach is sent. With MCP servers, the model can also use other systems, and with a folder it can work on this computer; it asks you first.
       </p>
       {onPrompt && shown.length > 0 && (
         <div className="mt-5 flex flex-wrap justify-center gap-1.5">

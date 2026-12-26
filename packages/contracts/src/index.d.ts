@@ -1822,7 +1822,7 @@ export interface AiChatMessage {
   createdAt: string;
 }
 
-/** A tool of an MCP server the model called while it answered. */
+/** A tool the model called while it answered: of an MCP server, or one that works on this computer. */
 export interface AiChatToolCall {
   id: string;
   /** Name of the server. */
@@ -1836,10 +1836,21 @@ export interface AiChatToolCall {
   result: string;
   /** Where the call was made: characters of the answer's text before it. */
   position: number;
+  /** A command or a file on this computer, not an MCP server. */
+  computer?: boolean;
+  /** What the call does, in the app's words. */
+  note?: string;
+  /** What "always" stands for; absent: this tool in all chats. */
+  always?: 'chat' | 'never';
+  /** The MCP server says that this tool only reads. */
+  reads?: boolean;
 }
 
-/** "always" also lets this tool run without asking from now on. */
-export type AiToolDecision = 'allow' | 'always' | 'decline';
+/**
+ * "always" also lets this tool run without asking from now on; "stop" ends a call that runs.
+ * "chat", for MCP servers: this tool may run in this chat, or all that only read when it is one of them.
+ */
+export type AiToolDecision = 'allow' | 'chat' | 'always' | 'decline' | 'stop';
 
 export interface AiChatDetail extends AiChat {
   messages: AiChatMessage[];
@@ -1855,6 +1866,8 @@ export interface SendAiChatPayload {
   replaceFrom?: string;
   /** Ids of the MCP servers whose tools the model may use for this answer. */
   mcpServers?: string[];
+  /** Lets the model run commands and use the files of this folder; the user is asked first. */
+  computer?: { folder: string };
 }
 
 /** NDJSON events of an answer. Problems before the first one are normal error responses. */

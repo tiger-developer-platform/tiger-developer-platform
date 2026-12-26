@@ -15,7 +15,7 @@ contextBridge.exposeInMainWorld('desktopAPI', {
   platform: process.platform,
   sessionToken: readArgument('tiger-session-token'),
   serviceUrl: readArgument('tiger-service-url'),
-  /** kind: 'sqlite' | 'sqlite-new' | 'ssh-key'; returns null if cancelled. */
+  /** kind: 'sqlite' | 'sqlite-new' | 'ssh-key' | 'folder'; returns null if cancelled. */
   selectFile: (kind) => ipcRenderer.invoke('tiger:select-file', kind),
   /** SQL script files on disk (open / save / save as, remembered per tab). */
   files: {

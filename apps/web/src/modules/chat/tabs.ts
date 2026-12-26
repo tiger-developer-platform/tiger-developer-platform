@@ -31,6 +31,8 @@ export interface ChatTab extends BaseTab {
   model: ChatModel | null;
   /** MCP servers whose tools this chat does not use. */
   mcpOff: string[];
+  /** Folder on this computer the model may work in, with commands and files; null: it may not. */
+  folder: string | null;
 }
 
 export const isChatTab = (tab: BaseTab): tab is ChatTab => tab.kind === CHAT_KIND;
@@ -43,6 +45,7 @@ export const createChatTab = (patch: Partial<ChatTab> = {}): ChatTab => ({
   draft: EMPTY_DRAFT,
   model: null,
   mcpOff: [],
+  folder: null,
   ...patch,
   kind: CHAT_KIND,
 });
@@ -60,7 +63,7 @@ function reviveDraft(stored: unknown): ChatDraft {
 
 const chatKind: TabKindDefinition<ChatTab> = {
   kind: CHAT_KIND,
-  serialize: ({ kind, id, chatId, title, saved, draft, model, mcpOff, pinned }) => ({
+  serialize: ({ kind, id, chatId, title, saved, draft, model, mcpOff, folder, pinned }) => ({
     kind,
     id,
     chatId,
@@ -70,6 +73,7 @@ const chatKind: TabKindDefinition<ChatTab> = {
     draft: { ...draft, attachments: draft.attachments.filter((item) => item.kind !== 'image') },
     model,
     mcpOff,
+    folder,
     pinned,
   }),
   revive: (stored) => {
@@ -82,6 +86,7 @@ const chatKind: TabKindDefinition<ChatTab> = {
       saved: stored.saved === true,
       draft: reviveDraft(stored.draft),
       model: model?.provider && model.model ? model : null,
+      folder: text(stored.folder) || null,
       mcpOff: Array.isArray(stored.mcpOff) ? stored.mcpOff.filter((id): id is string => typeof id === 'string') : [],
       pinned: stored.pinned === true || undefined,
     });

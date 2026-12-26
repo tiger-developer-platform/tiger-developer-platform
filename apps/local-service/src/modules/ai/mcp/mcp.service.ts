@@ -45,8 +45,8 @@ const CONNECT_TIMEOUT_MS = 30_000;
 const CALL_TIMEOUT_MS = 5 * 60_000;
 /** A server keeps running between questions, as some hold a state, but not forever. */
 const IDLE_MS = 30 * 60_000;
-/** The least any provider takes in one question. */
-export const MAX_TOOLS = 128;
+/** The least any provider takes in one question is 128; some are left for the tools of the computer. */
+export const MAX_TOOLS = 120;
 
 /** Connections to the MCP servers the user set up, whose tools the AI chat can use. */
 @Injectable()
@@ -291,7 +291,7 @@ export class McpService implements OnModuleDestroy {
     return row;
   }
 
-  private get(id: string): McpServer {
+  get(id: string): McpServer {
     return this.toServer(this.row(id));
   }
 

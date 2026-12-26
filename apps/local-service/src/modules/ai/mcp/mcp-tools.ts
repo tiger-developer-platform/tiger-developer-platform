@@ -14,6 +14,8 @@ export interface OfferedTool extends AiChatTool {
   serverId: string;
   server: string;
   tool: string;
+  /** The server says that it only reads. */
+  reads: boolean;
 }
 
 /** Longest result given to the model; the rest is cut. */
@@ -40,6 +42,7 @@ export function offerTools(servers: Array<{ id: string; name: string; tools: Ser
         serverId: id,
         server: name,
         tool: tool.name,
+        reads: tool.annotations?.readOnlyHint === true,
       };
     }),
   );

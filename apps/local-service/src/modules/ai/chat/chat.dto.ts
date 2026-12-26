@@ -54,6 +54,13 @@ class ChatAttachmentDto implements AiChatAttachment {
   databaseType?: DatabaseType;
 }
 
+class ChatComputerDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(4096)
+  folder!: string;
+}
+
 export class SendChatDto {
   @IsString()
   @MaxLength(200_000)
@@ -81,10 +88,15 @@ export class SendChatDto {
   @ArrayMaxSize(50)
   @IsUUID(undefined, { each: true })
   mcpServers?: string[];
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => ChatComputerDto)
+  computer?: ChatComputerDto;
 }
 
 export class DecideToolDto {
-  @IsIn(['allow', 'always', 'decline'])
+  @IsIn(['allow', 'chat', 'always', 'decline', 'stop'])
   decision!: AiToolDecision;
 }
 
