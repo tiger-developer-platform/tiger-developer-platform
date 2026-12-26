@@ -94,12 +94,15 @@ export default function LoadPlansPanel({ plans, catalog, error, activeId, runnin
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 items-center gap-1.5 px-3 pb-2">
+      <div className="flex shrink-0 items-center gap-1 px-3 pb-2 pt-3">
         <div className="flex min-w-0 flex-1 items-center gap-2 rounded-md border border-(--c-2b303b) bg-(--c-111318) px-2">
           <Search size={13} className="shrink-0 text-(--c-626b7a)" />
           <input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') setSearch('');
+            }}
             placeholder="Search load tests"
             aria-label="Search load tests"
             className="h-7 min-w-0 flex-1 bg-transparent text-xs text-(--c-d5d8df) outline-none placeholder:text-(--c-4b5563)"
