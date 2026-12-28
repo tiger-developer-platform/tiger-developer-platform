@@ -51,6 +51,7 @@ import { TransactionSessionsService } from './transaction-sessions.service';
     TransactionSessionsService,
   ],
   exports: [
+    ConnectionContextService,
     DriverFactory,
     ConnectionTestService,
     ConnectionQueryService,

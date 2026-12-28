@@ -14,6 +14,9 @@ function tabLabel(tab: WorkspaceTab) {
       ? `${tab.source.schema} ⇄ ${tab.target.schema}`
       : 'Compare Schemas';
   }
+  if (tab.kind === 'migration') {
+    return tab.source?.schema && tab.target?.schema ? `${tab.source.schema} → ${tab.target.schema}` : 'Data Migration';
+  }
   if (tab.filters?.length) {
     const summary = filterSummary(tab.filters);
     return `${tab.table} · ${summary.length > 24 ? `${summary.slice(0, 23)}…` : summary}`;
@@ -30,6 +33,8 @@ function tabTitle(tab: WorkspaceTab) {
       return `ER · ${tab.schema}`;
     case 'compare':
       return 'Compare Schemas';
+    case 'migration':
+      return 'Data Migration';
     case 'activity':
       return 'Activity Monitor';
     default:
@@ -45,6 +50,8 @@ function tabTooltip(tab: WorkspaceTab) {
       return `ER diagram: ${tab.schema}`;
     case 'compare':
       return 'Compare schemas (colored by the target connection)';
+    case 'migration':
+      return 'Data migration (colored by the target connection)';
     case 'activity':
       return 'Activity Monitor: sessions, running queries and locks';
     default:

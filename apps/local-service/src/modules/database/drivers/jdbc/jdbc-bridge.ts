@@ -146,7 +146,11 @@ export class JdbcBridge {
   private readonly pending = new Map<number, Pending>();
   private nextId = 0;
 
-  constructor(private readonly locate: () => JdbcBridgeLocation = () => locateBridge()) {}
+  /** @param jvmArgs Extra options of the Java process; they win over the defaults. */
+  constructor(
+    private readonly locate: () => JdbcBridgeLocation = () => locateBridge(),
+    private readonly jvmArgs: string[] = [],
+  ) {}
 
   private start(): Promise<void> {
     if (this.ready) return this.ready;
@@ -169,6 +173,7 @@ export class JdbcBridge {
           // In a Turkish locale "i".toUpperCase() → "İ" breaks driver SQL.
           '-Duser.language=en',
           '-Duser.country=US',
+          ...this.jvmArgs,
           '-cp',
           classpath.join(path.delimiter),
           MAIN_CLASS,

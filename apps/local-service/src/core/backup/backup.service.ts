@@ -20,7 +20,7 @@ const MAX_BACKUP_BYTES = 8 * 1024 ** 3;
 const DATABASE_FILE = 'studio.sqlite';
 
 /** Tables of runs and query history, emptied when they are left out (dependent rows first). */
-const HISTORY_TABLES = ['load_run_samples', 'load_runs', 'http_scenario_runs', 'query_history'];
+const HISTORY_TABLES = ['load_run_samples', 'load_runs', 'http_scenario_runs', 'query_history', 'migration_runs'];
 
 const COUNTED: Array<[table: string, one: string, many: string]> = [
   ['connection_profiles', 'connection', 'connections'],

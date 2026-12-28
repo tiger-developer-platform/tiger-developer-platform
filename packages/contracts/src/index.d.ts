@@ -2007,3 +2007,165 @@ export interface BackupStatus {
   /** Data replaced by earlier restores, newest first. */
   previous: Array<{ stamp: string; at: string }>;
 }
+
+// ---------------------------------------------------------------------------
+// Data migration between databases
+// ---------------------------------------------------------------------------
+
+export interface MigrationEndpoint {
+  connectionId: string;
+  schema: string;
+}
+
+export interface MigrationColumn {
+  /** Column of the source; null when `expression` gives the value. */
+  source: string | null;
+  /** SQL expression of the source database used instead of the column. */
+  expression: string | null;
+  sourceType: string;
+  target: string;
+  /** Type in the target, used when the table is created. */
+  targetType: string;
+  nullable: boolean;
+  /** Part of the primary key: matches rows that are already in the target. */
+  key: boolean;
+  include: boolean;
+}
+
+/** What happens to a target table that exists already. */
+export type MigrationTargetAction = 'append' | 'empty' | 'recreate';
+
+export interface MigrationTable {
+  id: string;
+  /** Source table or view; null when `query` is used. */
+  source: string | null;
+  query: string | null;
+  /** Condition of the rows to copy, without WHERE. */
+  where: string;
+  target: string;
+  action: MigrationTargetAction;
+  columns: MigrationColumn[];
+  /** CREATE TABLE edited by the user; null: made from the columns. */
+  ddl: string | null;
+  /** Statements run once the rows are in (CREATE INDEX). */
+  after: string[];
+}
+
+export interface MigrationOptions {
+  /** Rows whose key is in the target already: an error, left as they are, or overwritten. */
+  writeMode: 'insert' | 'skip' | 'update';
+  /** Connections that read and write at the same time (1–8). */
+  parallel: number;
+  /** Rows written per commit. */
+  batchRows: number;
+  /** 0: as fast as possible. */
+  rowsPerSecond: number;
+  /** Rows a table may reject before it stops. */
+  maxErrors: number;
+  /** Removes the padding of CHAR columns. */
+  trimChar: boolean;
+  /** Counts the rows on both sides at the end. */
+  verify: boolean;
+  /** Reads without waiting for locks, uncommitted changes included (SQL Server, Db2). */
+  readUncommitted: boolean;
+}
+
+export interface MigrationDefinition {
+  name: string;
+  source: MigrationEndpoint;
+  target: MigrationEndpoint;
+  tables: MigrationTable[];
+  options: MigrationOptions;
+}
+
+export type MigrationNaming = 'target' | 'keep' | 'upper' | 'lower';
+
+export interface PlanMigrationPayload {
+  source: MigrationEndpoint;
+  target: MigrationEndpoint;
+  naming: MigrationNaming;
+  /** Tables to plan; `target` when the user chose a name. */
+  tables: Array<{ source?: string; query?: string; target?: string }>;
+}
+
+export interface MigrationTablePlan {
+  table: MigrationTable;
+  /** The target table exists: its columns are used and it is not created. */
+  exists: boolean;
+  /** CREATE TABLE made from the columns; also for a table that exists (for "drop and create"). */
+  ddl: string;
+  targetColumns: Array<{ name: string; dataType: string; nullable: boolean; hasDefault: boolean; key: boolean }>;
+  /** From the database's statistics; null when it has none. */
+  estimatedRows: number | null;
+  /** `ranges`: read in parts, in parallel, and a stopped run goes on where it was. */
+  method: 'ranges' | 'stream';
+  warnings: string[];
+  /** The table could not be planned. */
+  error: string | null;
+}
+
+export interface MigrationPreview {
+  sql: string;
+  columns: string[];
+  rows: Array<Array<string | null>>;
+  /** Rows that match, when they were counted. */
+  count: number | null;
+}
+
+export type MigrationTableStatus = 'waiting' | 'preparing' | 'copying' | 'finishing' | 'done' | 'failed' | 'stopped';
+
+export interface MigrationRowError {
+  message: string;
+  /** The row's key, or its first values. */
+  row: string;
+}
+
+export interface MigrationTableProgress {
+  id: string;
+  source: string;
+  target: string;
+  status: MigrationTableStatus;
+  method: 'ranges' | 'stream' | null;
+  created: boolean;
+  read: number;
+  written: number;
+  /** Left alone because the key was in the target already. */
+  skipped: number;
+  rejected: number;
+  estimatedRows: number | null;
+  /** 0–1; null while it cannot be told. */
+  fraction: number | null;
+  error: string | null;
+  errors: MigrationRowError[];
+  warnings: string[];
+  sourceCount: number | null;
+  targetCount: number | null;
+  /** Whether going on after a stop continues where it was. */
+  resumable: boolean;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+
+export type MigrationRunStatus = 'running' | 'stopping' | 'done' | 'failed' | 'stopped';
+
+export interface MigrationRunSummary {
+  id: string;
+  name: string;
+  status: MigrationRunStatus;
+  sourceName: string;
+  targetName: string;
+  tables: number;
+  rows: number;
+  startedAt: string;
+  finishedAt: string | null;
+  /** Time spent copying, without the pauses between stops. */
+  activeMs: number;
+}
+
+export interface MigrationRun extends MigrationRunSummary {
+  definition: MigrationDefinition;
+  progress: MigrationTableProgress[];
+  /** Rows written per second, one entry per `timelineStep` seconds. */
+  timeline: number[];
+  timelineStep: number;
+}

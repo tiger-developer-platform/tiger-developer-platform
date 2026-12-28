@@ -1,4 +1,4 @@
-import { Activity, ArrowLeftRight, FileCode2, Loader2, Network, Table2 } from '../../../core/icons';
+import { Activity, ArrowLeftRight, Database, FileCode2, Loader2, Network, Table2 } from '../../../core/icons';
 import type { WorkspaceTab } from '../tabs';
 
 /** Icon of a database tab in the tab strip. */
@@ -18,6 +18,8 @@ export default function TabIcon({ tab }: { tab: WorkspaceTab }) {
       return <Network size={14} className="text-emerald-400" />;
     case 'compare':
       return <ArrowLeftRight size={14} className="text-amber-400" />;
+    case 'migration':
+      return <Database size={14} className="text-violet-400" />;
     case 'activity':
       return <Activity size={14} className="text-sky-400" />;
     default:

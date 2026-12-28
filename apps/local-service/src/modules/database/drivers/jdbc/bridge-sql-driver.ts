@@ -64,17 +64,22 @@ export abstract class BridgeSqlDriver {
 
   protected getHandle(connection: ConnectionProfile, password: string | null): Promise<string> {
     return this.pools.get(connection, password, async () => {
-      const { url, properties, driverClass } = this.connectionConfig(connection);
-      const { handle } = await this.bridge.open({
-        url,
-        user: connection.username,
-        password,
-        properties,
-        driverClass: this.custom?.driverClass || driverClass,
-        ...(this.custom && { jars: this.custom.jars }),
-      });
+      const { handle } = await this.bridge.open(this.openOptions(connection, password));
       return handle;
     });
+  }
+
+  /** What a JDBC connection is opened with; `extra`: more properties for the driver. */
+  protected openOptions(connection: ConnectionProfile, password: string | null, extra: Record<string, string> = {}) {
+    const { url, properties, driverClass } = this.connectionConfig(connection);
+    return {
+      url,
+      user: connection.username,
+      password,
+      properties: { ...properties, ...extra },
+      driverClass: this.custom?.driverClass || driverClass,
+      ...(this.custom && { jars: this.custom.jars }),
+    };
   }
 
   /** Runs a catalog query and returns its rows. */

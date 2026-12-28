@@ -1,0 +1,214 @@
+import type { MigrationDefinition, MigrationOptions, MigrationRun } from '@tiger-developer-platform/contracts';
+import Database from 'better-sqlite3';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+
+import type { StorageService } from '../../../core/storage/storage.service';
+import { migrations } from '../../../core/storage/migrations';
+import type { ConnectionProfile, ConnectionsService } from '../connections/connections.service';
+import type { ConnectionContextService } from '../drivers/connection-context.service';
+import { mssqlInsert } from '../drivers/bulk/mssql-bulk';
+import { oraclePlaceholder, oracleValue } from '../drivers/bulk/oracle-bulk';
+import { copyText } from '../drivers/bulk/postgresql-bulk';
+import { insertSql, type BulkTarget } from '../drivers/bulk/bulk';
+import { db2iDialect, oracleDialect } from '../drivers/sql-dialects';
+import { SqliteDriver } from '../drivers/sqlite.driver';
+import { MigrationPlannerService } from './planner.service';
+import { MigrationRunsService } from './runs.service';
+import { splitRange } from './table-copy';
+
+const OPTIONS: MigrationOptions = { writeMode: 'insert', parallel: 2, batchRows: 1000, rowsPerSecond: 0, maxErrors: 0, trimChar: true, verify: true, readUncommitted: false };
+
+describe('Migration', () => {
+  let folder: string;
+  let driver: SqliteDriver;
+  let app: Database.Database;
+  let planner: MigrationPlannerService;
+  let runs: MigrationRunsService;
+  let readOnly: boolean;
+
+  const file = (name: string) => path.join(folder, `${name}.db`);
+  const sql = <T = Record<string, unknown>>(name: string, text: string) => {
+    const database = new Database(file(name));
+    try {
+      return database.prepare(text).all() as T[];
+    } finally {
+      database.close();
+    }
+  };
+  const exec = (name: string, text: string) => {
+    const database = new Database(file(name));
+    database.exec(text);
+    database.close();
+  };
+  const profile = (id: string) => ({ id, name: id, type: 'sqlite', database: file(id), options_json: JSON.stringify({ readOnly: id === 'target' && readOnly }) }) as unknown as ConnectionProfile;
+  const newRuns = () =>
+    new MigrationRunsService({ getDatabase: () => app } as unknown as StorageService, planner, { findOne: profile } as unknown as ConnectionsService);
+
+  beforeEach(() => {
+    readOnly = false;
+    folder = fs.mkdtempSync(path.join(os.tmpdir(), 'tiger-migration-'));
+    driver = new SqliteDriver();
+    app = new Database(':memory:');
+    app.exec(migrations.find((migration) => migration.version === 24)!.up);
+    planner = new MigrationPlannerService({ resolve: async (id: string) => ({ connection: profile(id), password: null, driver }) } as unknown as ConnectionContextService);
+    runs = newRuns();
+    exec('target', 'CREATE TABLE other (x)');
+    exec(
+      'source',
+      `CREATE TABLE cust (id INTEGER PRIMARY KEY, name VARCHAR(20) NOT NULL, code CHAR(5), amount DECIMAL(12,2), photo BLOB, city TEXT);
+       WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 120000)
+       INSERT INTO cust SELECT i, 'Müşteri ' || i, 'A' || (i % 10) || '   ', i / 4.0, x'00ff', CASE WHEN i % 2 THEN 'İzmir' END FROM n;
+       CREATE INDEX cust_city ON cust (city);`,
+    );
+  });
+
+  afterEach(async () => {
+    await driver.releaseAll();
+    app.close();
+    fs.rmSync(folder, { recursive: true, force: true });
+  });
+
+  const source = { connectionId: 'source', schema: 'main' };
+  const target = { connectionId: 'target', schema: 'main' };
+
+  const define = async (options: Partial<MigrationOptions> = {}, table: { source?: string; query?: string; target?: string } = { source: 'cust' }): Promise<MigrationDefinition> => {
+    const [plan] = await planner.plan({ source, target, naming: 'target', tables: [table] });
+    expect(plan.error).toBeNull();
+    return { name: '', source, target, tables: [plan.table], options: { ...OPTIONS, ...options } };
+  };
+
+  const until = async (id: string, done: (run: MigrationRun) => boolean): Promise<MigrationRun> => {
+    for (let run = runs.get(id); ; run = runs.get(id)) {
+      if (done(run)) return run;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+  };
+  const ended = (id: string) => until(id, (run) => run.finishedAt !== null);
+
+  it('creates the table with its index and copies every row, in parts', async () => {
+    const definition = await define();
+    const run = await ended((await runs.start(definition)).id);
+    expect(run.progress[0]).toMatchObject({ status: 'done', method: 'ranges', created: true, read: 120000, written: 120000, rejected: 0, sourceCount: 120000, targetCount: 120000, warnings: [], error: null });
+    expect(run).toMatchObject({ status: 'done', rows: 120000 });
+    exec('source', `ATTACH '${file('target')}' AS t; CREATE TABLE lost AS SELECT id, name, rtrim(code), amount, photo, city FROM main.cust EXCEPT SELECT * FROM t.cust`);
+    expect(sql('source', 'SELECT * FROM lost')).toEqual([]);
+    expect(sql('target', "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'cust'")).toHaveLength(1);
+  });
+
+  it('copies the rows of a condition, with a computed column', async () => {
+    const definition = await define();
+    const [table] = definition.tables;
+    table.where = "city = 'İzmir' AND id <= 100 -- half";
+    table.columns.find((column) => column.source === 'name')!.expression = "'No ' || T.id";
+    expect(await planner.preview(source, table, true)).toMatchObject({ count: 50, columns: ['id', 'name', 'code', 'amount', 'photo', 'city'] });
+    await ended((await runs.start(definition)).id);
+    expect(sql('target', 'SELECT COUNT(*) AS n, MIN(name) AS first FROM cust')).toEqual([{ n: 50, first: 'No 1' }]);
+  });
+
+  it('refuses a condition that ends the query', async () => {
+    const definition = await define();
+    definition.tables[0].where = '1 = 1); DELETE FROM cust; --';
+    const run = await ended((await runs.start(definition)).id);
+    expect(run.progress[0]).toMatchObject({ status: 'failed', created: false });
+    expect(sql('source', 'SELECT COUNT(*) AS n FROM cust')).toEqual([{ n: 120000 }]);
+  });
+
+  it('goes on where it was stopped, also after the app was closed', async () => {
+    const definition = await define({ rowsPerSecond: 200_000 });
+    const { id } = await runs.start(definition);
+    await until(id, (run) => run.progress[0].written > 5000);
+    runs.stop(id);
+    const stopped = await ended(id);
+    expect(stopped).toMatchObject({ status: 'stopped', progress: [{ status: 'stopped', resumable: true }] });
+    const [{ n }] = sql<{ n: number }>('target', 'SELECT COUNT(*) AS n FROM cust');
+    expect(n).toBe(stopped.progress[0].written);
+    expect(n).toBeLessThan(120000);
+
+    // As if the app had been closed while it ran, a batch after the last saved state.
+    app.prepare("UPDATE migration_runs SET status = 'running'").run();
+    exec('source', `ATTACH '${file('target')}' AS t; INSERT INTO t.cust SELECT id, name, code, amount, photo, city FROM cust WHERE id = (SELECT MAX(id) + 1 FROM t.cust WHERE id < 15000)`);
+    runs = newRuns();
+    runs.onModuleInit();
+    expect(runs.get(id).status).toBe('stopped');
+
+    definition.options.rowsPerSecond = 0;
+    const run = await ended((await runs.resume(id)).id);
+    expect(run).toMatchObject({ status: 'done', progress: [{ status: 'done', skipped: 1, targetCount: 120000, warnings: [] }] });
+  });
+
+  it('leaves or overwrites the rows that are there', async () => {
+    exec('target', "CREATE TABLE cust (id INTEGER PRIMARY KEY, name TEXT); INSERT INTO cust VALUES (1, 'old'), (2, 'old')");
+    const definition = await define({ writeMode: 'skip' });
+    definition.tables[0].where = 'id <= 10';
+    let run = await ended((await runs.start(definition)).id);
+    expect(run.progress[0]).toMatchObject({ status: 'done', created: false, written: 8, skipped: 2 });
+    expect(sql('target', 'SELECT name FROM cust WHERE id = 1')).toEqual([{ name: 'old' }]);
+    run = await ended((await runs.start({ ...definition, options: { ...definition.options, writeMode: 'update' } })).id);
+    expect(run.progress[0]).toMatchObject({ status: 'done', written: 10 });
+    expect(sql('target', 'SELECT name FROM cust WHERE id = 1')).toEqual([{ name: 'Müşteri 1' }]);
+  });
+
+  it('finds the rows the target refuses', async () => {
+    exec('target', "CREATE TABLE cust (id INTEGER PRIMARY KEY, name TEXT CHECK (name NOT LIKE '%77'))");
+    const definition = await define({ maxErrors: 20 });
+    definition.tables[0].where = 'id <= 1000';
+    const run = await ended((await runs.start(definition)).id);
+    expect(run.progress[0]).toMatchObject({ status: 'done', written: 990, rejected: 10 });
+    expect(run.progress[0].errors[0].row).toBe('id = 77');
+
+    const strict = await ended((await runs.start({ ...definition, tables: [{ ...definition.tables[0], action: 'empty' }], options: { ...definition.options, maxErrors: 0 } })).id);
+    expect(strict.progress[0]).toMatchObject({ status: 'failed', written: 76, error: expect.stringContaining('id = 77') });
+  });
+
+  it('copies the result of a query in one go', async () => {
+    const definition = await define({}, { query: 'SELECT city, COUNT(*) AS total FROM cust GROUP BY city;', target: 'cities' });
+    const run = await ended((await runs.start(definition)).id);
+    expect(run.progress[0]).toMatchObject({ status: 'done', method: 'stream', written: 2 });
+    expect(sql('target', 'SELECT total FROM cities')).toEqual([{ total: 60000 }, { total: 60000 }]);
+  });
+
+  it('does not write to a read-only connection, or to the source table itself', async () => {
+    const definition = await define();
+    await expect(runs.start({ ...definition, target: source })).rejects.toThrow('same table');
+    readOnly = true;
+    await expect(runs.start(definition)).rejects.toThrow('read-only');
+  });
+});
+
+describe('Bulk statements', () => {
+  const column = (name: string, dataType: string, kind: 'integer' | 'text' | 'timestamp' | 'binary', key = false) => ({ name, dataType, type: { kind }, key });
+  const target = (mode: BulkTarget['mode']): BulkTarget => ({ schema: 'S', table: 'T', mode, columns: [column('ID', 'INTEGER', 'integer', true), column('NAME', 'VARCHAR(5)', 'text')] });
+
+  it('splits a key without gaps', () => {
+    expect(splitRange('-5', '4', 3)).toEqual([{ from: '-6', to: '-3' }, { from: '-3', to: '1' }, { from: '1', to: '5' }]);
+    expect(splitRange('7', '7', 100)).toEqual([{ from: '7', to: '8' }]);
+    expect(splitRange('1.5', '12345678901234567890', 1)).toEqual([{ from: '1', to: '12345678901234567891' }]);
+  });
+
+  it('writes the text of COPY', () => {
+    expect(copyText([[1, null, 'a\tb\\c\n'], [true, Buffer.from([0, 255]), '']])).toBe('1\t\\N\ta\\tb\\\\c\\n\ntrue\t\\\\x00ff\t\n');
+  });
+
+  it('merges by the key', () => {
+    expect(insertSql('oracle', oracleDialect, target('update'), [':1', ':2'])).toBe(
+      'MERGE INTO "S"."T" t USING (SELECT :1 AS "ID", :2 AS "NAME" FROM DUAL) s ON (t."ID" = s."ID") WHEN MATCHED THEN UPDATE SET t."NAME" = s."NAME" WHEN NOT MATCHED THEN INSERT ("ID", "NAME") VALUES (s."ID", s."NAME")',
+    );
+    expect(insertSql('db2i', db2iDialect, target('skip'), ['?', '?'])).toBe(
+      'MERGE INTO "S"."T" t USING (VALUES (CAST(? AS INTEGER), CAST(? AS VARCHAR(5)))) AS s ("ID", "NAME") ON (t."ID" = s."ID") WHEN NOT MATCHED THEN INSERT ("ID", "NAME") VALUES (s."ID", s."NAME")',
+    );
+  });
+
+  it('sends dates to Oracle as text with a mask', () => {
+    expect(oraclePlaceholder({ kind: 'timestamp', scale: 0 }, 1)).toBe("TO_DATE(:1, 'YYYY-MM-DD HH24:MI:SS')");
+    expect(oracleValue({ kind: 'timestamp', scale: 6 }, '2024-05-01 10:00:00')).toBe('2024-05-01 10:00:00.0');
+    expect(oracleValue({ kind: 'timestamptz' }, '2024-05-01 10:00:00.25+03:00')).toBe('2024-05-01 10:00:00.25+03:00');
+  });
+
+  it('sends rows to SQL Server as JSON', () => {
+    const text = mssqlInsert({ ...target('insert'), columns: [column('Id', 'int', 'integer', true), column('At', 'datetime2(3)', 'timestamp'), column('Raw', 'varbinary(8)', 'binary')] }, true);
+    expect(text).toContain("SELECT CONVERT(int, j.c0) AS [Id], CONVERT(datetime2(3), j.c1, 121) AS [At], CONVERT(varbinary(8), j.c2, 2) AS [Raw] FROM OPENJSON(@rows) WITH (c0 nvarchar(max) '$[0]'");
+    expect(text).toContain('SET IDENTITY_INSERT [S].[T] ON;');
+  });
+});

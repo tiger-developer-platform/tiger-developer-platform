@@ -40,6 +40,8 @@ import {
   splitSqlSegments,
   stripTrailingSemicolons,
 } from '../sql-splitter';
+import type { BulkAccess } from '../bulk/bulk';
+import { jdbcBulk } from '../bulk/jdbc-bulk';
 import { JdbcBridge, type JdbcQueryResult } from './jdbc-bridge';
 
 const DIALECTS: Record<JdbcDatabaseType, SqlDialect> = {
@@ -93,6 +95,8 @@ export class GenericJdbcDriver implements DatabaseDriver {
 
   readonly supportsCancel = true;
 
+  readonly bulk: BulkAccess;
+
   private readonly pools: PoolRegistry<string>;
 
   constructor(
@@ -100,6 +104,7 @@ export class GenericJdbcDriver implements DatabaseDriver {
     private readonly runtime: JdbcDriverRuntime,
   ) {
     this.dialect = DIALECTS[runtime.dbType];
+    this.bulk = jdbcBulk(runtime.dbType, this.dialect, (connection, password) => this.openOptions(connection, password));
     this.pools = new PoolRegistry<string>((handle) =>
       this.bridge.close(handle).then(() => undefined),
     );
@@ -107,15 +112,19 @@ export class GenericJdbcDriver implements DatabaseDriver {
 
   private getHandle(connection: ConnectionProfile, password: string | null) {
     return this.pools.get(connection, password, async () => {
-      const { handle } = await this.bridge.open({
-        url: buildJdbcUrl(this.runtime.urlTemplate, connection),
-        user: connection.username,
-        password,
-        jars: this.runtime.jars,
-        driverClass: this.runtime.driverClass ?? undefined,
-      });
+      const { handle } = await this.bridge.open(this.openOptions(connection, password));
       return handle;
     });
+  }
+
+  private openOptions(connection: ConnectionProfile, password: string | null) {
+    return {
+      url: buildJdbcUrl(this.runtime.urlTemplate, connection),
+      user: connection.username,
+      password,
+      jars: this.runtime.jars,
+      driverClass: this.runtime.driverClass ?? undefined,
+    };
   }
 
   private async meta<T>(

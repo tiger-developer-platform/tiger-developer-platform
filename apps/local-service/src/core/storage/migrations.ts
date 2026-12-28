@@ -603,4 +603,25 @@ export const migrations: Migration[] = [
       ALTER TABLE ai_chat_messages ADD COLUMN tools_json TEXT NOT NULL DEFAULT '[]';
     `,
   },
+  {
+    version: 24,
+    description: 'Data migrations between databases',
+    up: `
+      CREATE TABLE IF NOT EXISTS migration_runs (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        status TEXT NOT NULL,
+        source_name TEXT NOT NULL,
+        target_name TEXT NOT NULL,
+        table_count INTEGER NOT NULL,
+        row_count INTEGER NOT NULL DEFAULT 0,
+        definition_json TEXT NOT NULL,
+        state_json TEXT NOT NULL,
+        started_at TEXT NOT NULL,
+        finished_at TEXT,
+        active_ms INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS idx_migration_runs_started ON migration_runs(started_at);
+    `,
+  },
 ];

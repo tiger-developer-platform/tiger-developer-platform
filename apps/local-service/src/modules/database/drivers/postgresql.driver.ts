@@ -58,6 +58,8 @@ interface PgPlan {
   'Plan Rows'?: number;
   Plans?: PgPlan[];
 }
+import type { BulkAccess } from './bulk/bulk';
+import { openPostgresReader, openPostgresWriter } from './bulk/postgresql-bulk';
 import { PoolRegistry } from './pool-registry';
 import { resolveSsl } from './ssl-options';
 
@@ -149,6 +151,19 @@ export class PostgreSqlDriver implements DatabaseDriver {
   readonly supportsCancel = true;
 
   private readonly pools = new PoolRegistry<Pool>((pool) => pool.end());
+
+  /** Settings that were found to work, for connections outside the pool. */
+  private async bulkConfig(connection: ConnectionProfile, password: string | null): Promise<PoolConfig> {
+    const config = poolConfigs.get(await this.getPool(connection, password));
+    if (!config) throw new Error('PostgreSQL connection settings are not available.');
+    return config;
+  }
+
+  readonly bulk: BulkAccess = {
+    parallelWrites: true,
+    openReader: async (connection, password) => openPostgresReader(await this.bulkConfig(connection, password)),
+    openWriter: async (connection, password, target) => openPostgresWriter(await this.bulkConfig(connection, password), target),
+  };
 
   private getPool(
     connection: ConnectionProfile,
@@ -543,6 +558,7 @@ export class PostgreSqlDriver implements DatabaseDriver {
           'information_schema'
         )
         AND schema_name NOT LIKE 'pg_toast%'
+        AND schema_name NOT LIKE 'pg\\_temp\\_%'
         ORDER BY schema_name
       `);
 
@@ -674,6 +690,7 @@ export class PostgreSqlDriver implements DatabaseDriver {
           FROM information_schema.columns
           WHERE table_schema NOT IN ('pg_catalog', 'information_schema')
             AND table_schema NOT LIKE 'pg_toast%'
+            AND table_schema NOT LIKE 'pg\\_temp\\_%'
           ORDER BY table_schema, table_name, ordinal_position
           LIMIT $1
         `,

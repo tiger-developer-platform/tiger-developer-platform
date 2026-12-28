@@ -87,7 +87,22 @@ MongoDB is supported with mongosh syntax; see [Database notes](#database-notes).
 - **Editing results**: when a `SELECT` reads one table and includes its primary key, rows can be edited in place (F2) or in a side panel; changes are saved in one transaction.
 - **Data viewer**: paging, sorting, filtering, inserting, updating and deleting rows, foreign-key navigation, CSV and Excel import, and streaming export of whole tables.
 - **Schema tools**: structure, DDL, a table designer, ER diagrams, EXPLAIN plan trees, schema comparison with sync scripts, and an activity monitor for sessions and locks.
+- **Data migration**: copies tables from one database to another, for example from IBM i to Oracle, and creates the missing ones; see [Data migration](#data-migration).
 - **JDBC drivers**: add drivers from Maven Central (checksums verified) or from local `.jar` files; each driver loads in its own class loader.
+
+### Data migration
+
+**View > Data Migration**, or **Copy to Another Database…** on a table or schema in the explorer, copies tables between any two SQL databases.
+
+1. Choose where the data comes from and where it goes, and select the tables. A query can be a source too.
+2. For each table, check the **Columns** (target name and type, and an SQL expression of the source where the value has to change, such as a date kept as the number `20240131`), write a condition under **Condition & Preview** to copy only some rows, and read or edit the `CREATE TABLE` under **Create Table**. A table that exists in the target can be added to, emptied first, or dropped and created again.
+3. Start. The run goes on in the background, also when its tab is closed. A stopped or failed run is found under **Earlier runs** and goes on where it was, also after the app was closed.
+
+**Speed.** A table with a single-column number key (or, on IBM i, any table with one member) is read in parts by several connections at once; others are read in one go. Rows are written the way each database loads fastest: `COPY` on PostgreSQL, multi-row `INSERT` on MySQL, array binding on Oracle, JSON rowsets on SQL Server, JDBC batches on IBM i and Db2. Indexes are created after the rows. Foreign keys, triggers, defaults and identity settings are not copied.
+
+**Locks.** The source is only read, over connections of its own and in a way that takes no row locks where the database allows it: without commitment control on IBM i, from row versions on Oracle, PostgreSQL and MySQL, and on SQL Server when snapshot isolation is on. Otherwise SQL Server and Db2 take short shared locks, unless **Read uncommitted rows** is on. The target gets short transactions (**Rows per commit**), so no lock is held for long; emptying or dropping a table locks it for a moment. A **speed limit** spares a system people are working on.
+
+**What to expect.** Parts of a table are read at different moments, so rows changed during a long copy may be copied in their old or new state. Copy while the source is quiet, or run again with **Update** for rows whose key is there already. Rows the target refuses stop the table, or are listed and left out up to the number you allow. For Oracle, an empty text in a `NOT NULL` column becomes a single space, because Oracle treats empty text as `NULL`. MongoDB is not supported.
 
 ### Database notes
 

@@ -51,6 +51,8 @@ import {
   splitSqlSegments,
   stripTrailingSemicolons,
 } from './sql-splitter';
+import type { BulkAccess } from './bulk/bulk';
+import { mysqlSelect, openMySqlReader, openMySqlWriter } from './bulk/mysql-bulk';
 import { PoolRegistry } from './pool-registry';
 import { resolveSsl } from './ssl-options';
 
@@ -218,11 +220,23 @@ const acquire = (pool: Pool) =>
 
 /** Cancels a running query through a short-lived connection outside the pool. */
 async function killQuery(pool: Pool, threadId: number): Promise<void> {
-  const options = poolOptions.get(pool);
+  const options = singleOptions(pool);
   if (!options) {
     await pool.query('KILL QUERY ?', [threadId]);
     return;
   }
+  const killer = await createConnection({ ...options, connectTimeout: 5_000 });
+  try {
+    await killer.query('KILL QUERY ?', [threadId]);
+  } finally {
+    await killer.end().catch(() => undefined);
+  }
+}
+
+/** Settings of the pool for a connection outside it. */
+function singleOptions(pool: Pool): ConnectionOptions | null {
+  const options = poolOptions.get(pool);
+  if (!options) return null;
   // Pool-specific settings are invalid for a single connection (mysql2 warns).
   const {
     connectionLimit: _limit,
@@ -232,12 +246,7 @@ async function killQuery(pool: Pool, threadId: number): Promise<void> {
     waitForConnections: _wait,
     ...single
   } = options;
-  const killer = await createConnection({ ...(single as ConnectionOptions), connectTimeout: 5_000 });
-  try {
-    await killer.query('KILL QUERY ?', [threadId]);
-  } finally {
-    await killer.end().catch(() => undefined);
-  }
+  return single as ConnectionOptions;
 }
 
 export class MySqlDriver implements DatabaseDriver {
@@ -248,6 +257,23 @@ export class MySqlDriver implements DatabaseDriver {
   readonly supportsCancel = true;
 
   private readonly pools = new PoolRegistry<Pool>((pool) => pool.end());
+
+  private async bulkOptions(connection: ConnectionProfile, password: string | null) {
+    const pool = await this.getPool(connection, password);
+    const options = singleOptions(pool);
+    if (!options) throw new Error('MySQL connection settings are not available.');
+    return { pool, options };
+  }
+
+  readonly bulk: BulkAccess = {
+    parallelWrites: true,
+    select: mysqlSelect,
+    openReader: async (connection, password) => {
+      const { pool, options } = await this.bulkOptions(connection, password);
+      return openMySqlReader(options, (threadId) => killQuery(pool, threadId));
+    },
+    openWriter: async (connection, password, target) => openMySqlWriter((await this.bulkOptions(connection, password)).options, target),
+  };
 
   private getPool(
     connection: ConnectionProfile,

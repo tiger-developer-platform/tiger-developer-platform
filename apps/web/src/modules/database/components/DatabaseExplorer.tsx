@@ -94,6 +94,8 @@ export interface DatabaseExplorerProps {
   onOpenErDiagram: (connectionId: string, schema: string) => void;
   /** Opens a comparison tab with the schema as the source. */
   onCompareSchema?: (connectionId: string, schema: string) => void;
+  /** Data migration from a schema, or from one of its tables. */
+  onMigrate?: (connectionId: string, schema: string, table?: string) => void;
   /** Adds the structure of the table, or of the whole schema, to the AI chat. */
   onAskAi?: (connection: ConnectionProfile, schema: string, table?: DatabaseTable) => void;
   /** Opens the Activity Monitor tab. */
@@ -197,6 +199,7 @@ export default function DatabaseExplorer({
   onOpenTable,
   onOpenErDiagram,
   onCompareSchema,
+  onMigrate,
   onAskAi,
   onOpenActivity,
   onOpenQuery,
@@ -417,6 +420,7 @@ export default function DatabaseExplorer({
         : []),
       { label: 'Show Structure', onSelect: () => open('structure') },
       { label: 'Show DDL', onSelect: () => open('ddl') },
+      ...(onMigrate && !isMongo(connection.type) ? [{ label: 'Copy to Another Database…', onSelect: () => onMigrate(connection.id, schema, table.name) }] : []),
       ...(onObjectAction && table.type === 'table' && supportsIndexDdl(connection.type)
         ? ([
             { separator: true },
@@ -478,6 +482,7 @@ export default function DatabaseExplorer({
             ...(onCompareSchema
               ? [{ label: 'Compare with Another Schema…', onSelect: () => onCompareSchema(connection.id, schema) }]
               : []),
+            ...(onMigrate ? [{ label: 'Copy Data to Another Database…', onSelect: () => onMigrate(connection.id, schema) }] : []),
           ] satisfies MenuEntry[])
         : []),
       { separator: true },

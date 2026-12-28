@@ -42,6 +42,7 @@ import QueryTabView from './components/QueryTabView';
 import type { QuickOpenAction } from './components/QuickOpen';
 import RunConfirmDialog, { type RunConfirmRequest } from './components/RunConfirmDialog';
 import SaveQueryDialog from './components/SaveQueryDialog';
+import MigrationView from './components/migration/MigrationView';
 import SchemaCompareView from './components/SchemaCompareView';
 import TableTabView from './components/TableTabView';
 import TransactionPromptDialog, { type TransactionChoice } from './components/TransactionPromptDialog';
@@ -103,6 +104,7 @@ type CollectionDialogState =
 // data changes.
 const QueryTabPane = stableComponent(QueryTabView);
 const SchemaComparePane = stableComponent(SchemaCompareView);
+const MigrationPane = stableComponent(MigrationView);
 const ActivityMonitorPane = stableComponent(ActivityMonitorView);
 const ErDiagramPane = stableComponent(ErDiagramView);
 const TableTabPane = stableComponent(TableTabView);
@@ -916,6 +918,7 @@ export function useDatabaseWorkbench(shell: ShellApi<WorkspaceTab>): ModuleWorkb
     ] satisfies MenuEntry[],
     viewTools: [
           { label: 'Compare Schemas', onSelect: () => workspace.openCompareTab() },
+          { label: 'Data Migration', onSelect: () => workspace.openMigrationTab() },
           {
             label: 'Activity Monitor',
             disabled: !activeConnectionId || !supportsActivity(activeConnection?.type),
@@ -1158,6 +1161,14 @@ tab.kind === 'query' ? (
                       onOpenScript={(connectionId, sql) => newQueryTab(connectionId, sql)}
                       onOpenTable={workspace.openTableTab}
                     />
+                  ) : tab.kind === 'migration' ? (
+                    <MigrationPane
+                      tab={tab}
+                      connections={connections.connections}
+                      active={visibleTabIds.has(tab.id)}
+                      onChange={(patch) => workspace.updateTab(tab.id, patch)}
+                      onOpenTable={workspace.openTableTab}
+                    />
                   ) : tab.kind === 'activity' ? (
                     <ActivityMonitorPane
                       connectionId={tab.connectionId}
@@ -1369,6 +1380,7 @@ tab.kind === 'query' ? (
                   )
                 }
                 onCompareSchema={(connectionId, schema) => workspace.openCompareTab({ connectionId, schema })}
+                onMigrate={(connectionId, schema, table) => workspace.openMigrationTab({ connectionId, schema }, table ? [table] : [])}
                 onOpenActivity={workspace.openActivityTab}
                 onOpenQuery={(connectionId, schema, sql) => workspace.openQueryTab({ connectionId, schema, sql })}
                 onCreateTable={(connectionId, schema) =>

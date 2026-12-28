@@ -111,6 +111,20 @@ export interface CompareTab extends TabExtras {
   target: SchemaRef | null;
 }
 
+/** Data migration (source → target). */
+export interface MigrationTab extends TabExtras {
+  kind: 'migration';
+  id: string;
+  /** Target connection: the tab takes this connection's environment color. */
+  connectionId: string | null;
+  source: SchemaRef | null;
+  target: SchemaRef | null;
+  /** Source tables selected when the tab was opened. */
+  tables: string[];
+  /** The run shown; null while a migration is prepared. */
+  runId: string | null;
+}
+
 /** Activity Monitor: sessions and locks in the connection's database. */
 export interface ActivityTab extends TabExtras {
   kind: 'activity';
@@ -118,7 +132,7 @@ export interface ActivityTab extends TabExtras {
   connectionId: string;
 }
 
-export type WorkspaceTab = QueryTab | TableTab | ErTab | CompareTab | ActivityTab;
+export type WorkspaceTab = QueryTab | TableTab | ErTab | CompareTab | MigrationTab | ActivityTab;
 
 export const newId = () => crypto.randomUUID();
 
@@ -188,10 +202,10 @@ export function isDatabaseTab(tab: { kind: string }): tab is WorkspaceTab {
   return DATABASE_TAB_KINDS.has(tab.kind);
 }
 
-const DATABASE_TAB_KINDS = new Set(['query', 'table', 'er', 'compare', 'activity']);
+const DATABASE_TAB_KINDS = new Set(['query', 'table', 'er', 'compare', 'migration', 'activity']);
 
 /** Object tabs are stored as they are. */
-const plainKind = <T extends ErTab | CompareTab | ActivityTab>(kind: T['kind']): TabKindDefinition<T> => ({
+const plainKind = <T extends ErTab | CompareTab | MigrationTab | ActivityTab>(kind: T['kind']): TabKindDefinition<T> => ({
   kind,
   serialize: (tab) => ({ ...tab }),
   revive: (stored) => ({ ...stored }) as unknown as T,
@@ -277,5 +291,6 @@ export const databaseTabKinds: Array<TabKindDefinition<WorkspaceTab>> = [
   },
   plainKind<ErTab>('er') as TabKindDefinition<WorkspaceTab>,
   plainKind<CompareTab>('compare') as TabKindDefinition<WorkspaceTab>,
+  plainKind<MigrationTab>('migration') as TabKindDefinition<WorkspaceTab>,
   plainKind<ActivityTab>('activity') as TabKindDefinition<WorkspaceTab>,
 ];

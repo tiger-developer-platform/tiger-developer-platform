@@ -35,6 +35,8 @@ import type { ResultSet } from '@tiger-developer-platform/contracts';
 import { typeList } from './column-types';
 import { readSet, withResultSets, writeSet } from './result-sets';
 import { attachMessages, ServerMessageCollector, withMessages } from './server-messages';
+import type { BulkAccess } from './bulk/bulk';
+import { openOracleReader, openOracleWriter, oracleSelect } from './bulk/oracle-bulk';
 import { PoolRegistry } from './pool-registry';
 import { oracleDialect } from './sql-dialects';
 import { splitOracleScript, stripTrailingSemicolons } from './sql-splitter';
@@ -181,6 +183,17 @@ export class OracleDriver implements DatabaseDriver {
   readonly supportsCancel = true;
 
   private readonly pools = new PoolRegistry<Pool>((pool) => pool.close(0));
+
+  private bulkAttributes(connection: ConnectionProfile, password: string | null) {
+    return { user: connection.username ?? '', password: password ?? '', connectString: oracleConnectString(connection) };
+  }
+
+  readonly bulk: BulkAccess = {
+    parallelWrites: true,
+    select: oracleSelect,
+    openReader: (connection, password) => openOracleReader(this.bulkAttributes(connection, password)),
+    openWriter: (connection, password, target) => openOracleWriter(this.bulkAttributes(connection, password), target),
+  };
 
   private getPool(connection: ConnectionProfile, password: string | null) {
     return this.pools.get(connection, password, () => this.createPool(connection, password, POOL_SIZE));

@@ -18,6 +18,8 @@ import type {
   TableSort,
 } from '@tiger-developer-platform/contracts';
 
+import type { BulkAccess } from './bulk/bulk';
+
 export type {
   DatabaseColumn,
   DatabaseForeignKey,
@@ -394,6 +396,9 @@ export interface DatabaseDriver {
     sessionId: string,
     action: ActivityAction,
   ): Promise<void>;
+
+  /** Fast reading and writing of whole tables (data migration). Not defined for databases without SQL. */
+  readonly bulk?: BulkAccess;
 
   /**
    * Ids of connections with an open pool / handle (may contain duplicates).

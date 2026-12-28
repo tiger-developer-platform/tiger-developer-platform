@@ -63,7 +63,9 @@ export default function DatabaseQuickOpen({
                 ? `ER · ${tab.schema}`
                 : tab.kind === 'activity'
                   ? 'Activity Monitor'
-                  : 'Compare Schemas',
+                  : tab.kind === 'migration'
+                    ? 'Data Migration'
+                    : 'Compare Schemas',
         kind: tab.kind,
         connectionId: tab.connectionId,
         detail: tab.kind === 'query' ? (tab.filePath ?? undefined) : undefined,

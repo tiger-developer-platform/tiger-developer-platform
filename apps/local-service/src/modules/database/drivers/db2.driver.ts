@@ -15,6 +15,8 @@ import {
 } from './database-driver.interface';
 import { buildSequenceDdl } from './ddl-builders';
 import { formatDdl } from './ddl-format';
+import type { BulkAccess } from './bulk/bulk';
+import { jdbcBulk } from './bulk/jdbc-bulk';
 import { JdbcBridge } from './jdbc/jdbc-bridge';
 import {
   BridgeSqlDriver,
@@ -107,6 +109,8 @@ const text = (value: unknown) => (typeof value === 'string' ? value.trim() : val
  */
 export class Db2Driver extends BridgeSqlDriver implements DatabaseDriver {
   readonly dialect = db2Dialect;
+
+  readonly bulk: BulkAccess = jdbcBulk('db2', db2Dialect, (connection, password) => this.openOptions(connection, password));
 
   constructor(bridge: JdbcBridge, custom: BridgeDriverJars, ownsBridge = false) {
     super(bridge, custom, ownsBridge);

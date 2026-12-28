@@ -28,6 +28,8 @@ import { withResultSets, writeSet } from './result-sets';
 import { formatDdl } from './ddl-format';
 import { sqliteDialect } from './sql-dialects';
 import { qualifyTableNames } from './sql-qualify';
+import type { BulkAccess } from './bulk/bulk';
+import { openSqliteReader, openSqliteWriter } from './bulk/sqlite-bulk';
 import { PoolRegistry } from './pool-registry';
 
 import {
@@ -82,6 +84,13 @@ export class SqliteDriver implements DatabaseDriver {
 
   /** better-sqlite3 is synchronous; a running query cannot be interrupted. */
   readonly supportsCancel = false;
+
+  readonly bulk: BulkAccess = {
+    parallelWrites: false,
+    openReader: async (connection) => openSqliteReader(connection.database),
+    openWriter: async (connection, _password, target) => openSqliteWriter(connection.database, target),
+  };
+
   /**
    * For SQLite, a single handle kept open per connection instead of a pool.
    */

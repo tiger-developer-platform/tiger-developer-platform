@@ -17,6 +17,8 @@ import {
 import { buildIndexDdl, buildSequenceDdl, buildTableDdl } from './ddl-builders';
 import { formatDdl } from './ddl-format';
 import { describeIbmiPasswordError, PasswordChangeError } from './password-change';
+import type { BulkAccess } from './bulk/bulk';
+import { jdbcBulk } from './bulk/jdbc-bulk';
 import { JdbcBridge } from './jdbc/jdbc-bridge';
 import {
   BridgeSqlDriver,
@@ -139,6 +141,11 @@ const EXPLAIN_UNSUPPORTED =
 
 export class Db2iDriver extends BridgeSqlDriver implements DatabaseDriver {
   readonly dialect = db2iDialect;
+
+  readonly bulk: BulkAccess = jdbcBulk('db2i', db2iDialect, (connection, password) =>
+    // The largest blocks jt400 can ask for: far fewer round trips when reading many rows.
+    this.openOptions(connection, password, { 'block size': '512', 'block criteria': '2', prefetch: 'true', 'data compression': 'true' }),
+  );
 
   /**
    * Source physical files (QDDSSRC, QRPGLESRC…) and other multi-member files are

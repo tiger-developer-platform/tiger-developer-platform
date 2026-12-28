@@ -26,6 +26,8 @@ import { CLICKHOUSE_ACTIVITY_SQL, clickhouseActivity } from './activity';
 import { describeClickHousePasswordError, PasswordChangeError } from './password-change';
 import { typeList } from './column-types';
 import { readSet, withResultSets, writeSet } from './result-sets';
+import type { BulkAccess } from './bulk/bulk';
+import { openClickHouseReader, openClickHouseWriter } from './bulk/clickhouse-bulk';
 import { PoolRegistry } from './pool-registry';
 import { clickhouseDialect } from './sql-dialects';
 import { formatDdl } from './ddl-format';
@@ -82,6 +84,12 @@ export class ClickHouseDriver implements DatabaseDriver {
   readonly supportsCancel = true;
 
   private readonly clients = new PoolRegistry<ClickHouseClient>((client) => client.close());
+
+  readonly bulk: BulkAccess = {
+    parallelWrites: true,
+    openReader: async (connection, password) => openClickHouseReader(this.createClient(connection, password, connection.database || 'default')),
+    openWriter: async (connection, password, target) => openClickHouseWriter(this.createClient(connection, password, connection.database || 'default'), target),
+  };
 
   /** Separate HTTP clients per default schema (database). */
   private readonly schemaClients = new PoolRegistry<ClickHouseClient>((client) =>

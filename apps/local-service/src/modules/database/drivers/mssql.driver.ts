@@ -32,6 +32,8 @@ import { describeSqlServerPasswordError, PasswordChangeError } from './password-
 import { typeList } from './column-types';
 import { readSet, withResultSets } from './result-sets';
 import { attachMessages, ServerMessageCollector, withMessages } from './server-messages';
+import type { BulkAccess } from './bulk/bulk';
+import { MSSQL_BATCH_ROWS, mssqlSelect, openMssqlReader, openMssqlWriter } from './bulk/mssql-bulk';
 import { PoolRegistry } from './pool-registry';
 import { mssqlDialect } from './sql-dialects';
 import { qualifyTableNames } from './sql-qualify';
@@ -197,6 +199,14 @@ export class MssqlDriver implements DatabaseDriver {
   readonly supportsCancel = true;
 
   private readonly pools = new PoolRegistry<sql.ConnectionPool>((pool) => pool.close());
+
+  readonly bulk: BulkAccess = {
+    parallelWrites: true,
+    maxBatchRows: MSSQL_BATCH_ROWS,
+    select: mssqlSelect,
+    openReader: (connection, password, { readUncommitted }) => openMssqlReader(this.config(connection, password, 1), readUncommitted),
+    openWriter: (connection, password, target) => openMssqlWriter(this.config(connection, password, 1), target),
+  };
 
   private config(
     connection: ConnectionProfile,

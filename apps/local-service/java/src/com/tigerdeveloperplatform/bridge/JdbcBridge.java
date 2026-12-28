@@ -44,7 +44,7 @@ import java.util.concurrent.atomic.AtomicLong;
  *   response: {"id": 1, "ok": true, "result": {...}}
  *             {"id": 1, "ok": false, "error": {"message": "...", "sqlState": "...", "code": 0}}
  *
- * Operations: open, query, batch, cancel, close, ping. Requests are handled in
+ * Operations: open, query, batch, cancel, close, ping, and those of Bulk. Requests are handled in
  * parallel. The process exits when stdin closes (the service has stopped).
  */
 public final class JdbcBridge {
@@ -159,6 +159,8 @@ public final class JdbcBridge {
     @SuppressWarnings("unchecked")
     private static Object dispatch(Map<String, Object> request) throws Exception {
         String op = String.valueOf(request.get("op"));
+
+        if (op.startsWith("bulk")) return Bulk.dispatch(op, request);
 
         switch (op) {
             case "ping": {
@@ -312,7 +314,7 @@ public final class JdbcBridge {
         SessionLostException(String message) { super(message); }
     }
 
-    private static DataSource source(Map<String, Object> request) {
+    static DataSource source(Map<String, Object> request) {
         DataSource source = SOURCES.get(String.valueOf(request.get("handle")));
         if (source == null) throw new IllegalStateException("Connection handle is closed.");
         return source;
