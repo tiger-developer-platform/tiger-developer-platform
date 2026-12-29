@@ -7,7 +7,7 @@ import { ConnectionsService } from '../connections/connections.service';
 import type { BulkReader } from '../drivers/bulk/bulk';
 import { assertWritable } from '../drivers/read-only';
 import { errorText } from '../drivers/transaction-sessions.service';
-import { MigrationPlannerService } from './planner.service';
+import { mappingProblem, MigrationPlannerService } from './planner.service';
 import { StoppedError, TableCopy, type CopyContext, type TableState } from './table-copy';
 
 const MAX_RUNNING = 2;
@@ -196,7 +196,7 @@ export class MigrationRunsService implements OnModuleInit, OnModuleDestroy {
 
   private async check(definition: MigrationDefinition): Promise<void> {
     if (this.active.size >= MAX_RUNNING) throw new ConflictException(`${MAX_RUNNING} migrations are running. Wait for one to end, or stop it.`);
-    const [, target] = await Promise.all([this.planner.endpoint(definition.source), this.planner.endpoint(definition.target)]);
+    const [source, target] = await Promise.all([this.planner.endpoint(definition.source), this.planner.endpoint(definition.target)]);
     assertWritable(target.connection);
     const sameSchema = definition.source.connectionId === definition.target.connectionId && definition.source.schema === definition.target.schema;
     const targets = new Set<string>();
@@ -206,6 +206,8 @@ export class MigrationRunsService implements OnModuleInit, OnModuleDestroy {
       targets.add(table.target);
       const columns = table.columns.filter((column) => column.include).map((column) => column.target);
       if (new Set(columns).size !== columns.length) throw new BadRequestException(`${table.target}: two columns have the same target.`);
+      const problem = mappingProblem(source, target, table);
+      if (problem) throw new BadRequestException(problem.startsWith(table.target) ? problem : `${table.target} · ${problem}`);
     }
   }
 

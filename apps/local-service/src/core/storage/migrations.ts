@@ -624,4 +624,19 @@ export const migrations: Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_migration_runs_started ON migration_runs(started_at);
     `,
   },
+  {
+    version: 25,
+    description: 'Saved mappings of data migrations',
+    up: `
+      CREATE TABLE IF NOT EXISTS migration_mappings (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+        source_type TEXT NOT NULL,
+        target_type TEXT NOT NULL,
+        table_count INTEGER NOT NULL,
+        definition_json TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+    `,
+  },
 ];

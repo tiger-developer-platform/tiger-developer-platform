@@ -25,6 +25,7 @@ const HISTORY_TABLES = ['load_run_samples', 'load_runs', 'http_scenario_runs', '
 const COUNTED: Array<[table: string, one: string, many: string]> = [
   ['connection_profiles', 'connection', 'connections'],
   ['saved_queries', 'saved query', 'saved queries'],
+  ['migration_mappings', 'data migration mapping', 'data migration mappings'],
   ['http_collections', 'HTTP collection', 'HTTP collections'],
   ['http_environments', 'environment', 'environments'],
   ['http_scenarios', 'test scenario', 'test scenarios'],

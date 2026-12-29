@@ -2,11 +2,11 @@ import type { MigrationOptions, MigrationTable, MigrationTableProgress } from '@
 
 import { PartialWriteError, type BatchLimits, type BulkColumn, type BulkReader, type BulkTarget, type BulkWriter } from '../drivers/bulk/bulk';
 import { errorText, isConnectionLost } from '../drivers/transaction-sessions.service';
-import { columnsOf, estimateRows, indexesOf, rangeKeyOf, rowsOf, runStatement, tableRef, type Endpoint, type RangeKey } from './catalog';
+import { columnsOf, createTable, estimateRows, indexesOf, rangeKeyOf, rowsOf, runStatement, tableRef, type Endpoint, type RangeKey } from './catalog';
 import { parseType } from './column-types';
+import { cellOf, included, selectionOf, type Selection } from './selection';
 import { countSql, sourceSelect, type KeyRange } from './source-sql';
-import { createTableDdl } from './target-ddl';
-import { converter, type CellValue } from './values';
+import type { CellValue } from './values';
 
 /** Rows of one part of a table; the size at which work is shared between connections and taken up again. */
 const ROWS_PER_RANGE = 200_000;
@@ -125,7 +125,9 @@ export class TableCopy {
   private readonly progress: MigrationTableProgress;
   private readonly limits: BatchLimits;
   private targetColumns: BulkColumn[] = [];
-  private convert: Array<(value: CellValue) => CellValue> = [];
+  private selection: Selection = { expressions: [], origins: [] };
+  /** Takes the value of each target column out of a row of the source. */
+  private cells: Array<(row: CellValue[]) => CellValue> = [];
 
   constructor(
     private readonly context: CopyContext,
@@ -144,6 +146,7 @@ export class TableCopy {
     progress.error = null;
     try {
       progress.status = 'preparing';
+      this.selection = selectionOf(this.context.source, this.table);
       const goOn = resumed && this.state.parts.some((part) => part.state !== 'waiting');
       if (!goOn) await this.prepare();
       // Read in one go: rows cannot be continued from a position.
@@ -186,13 +189,13 @@ export class TableCopy {
     const { source, target } = this.context;
     const { table, state, progress } = this;
     // Shows a mistake in a condition or an expression before the target is changed.
-    sourceSelect(source, table);
+    sourceSelect(source, table, this.selection.expressions);
 
     const existing = await columnsOf(target, table.target).catch(() => []);
     const reference = tableRef(target, table.target);
     if (existing.length && table.action === 'recreate') await runStatement(target, `DROP TABLE ${reference}`);
     if (existing.length === 0 || table.action === 'recreate') {
-      await runStatement(target, table.ddl?.trim() ? table.ddl.trim().replace(/;+$/, '') : createTableDdl(target.connection.type, target.driver.dialect, target.schema, table.target, table.columns));
+      await createTable(target, table);
       progress.created = true;
       state.fresh = true;
     } else if (table.action === 'empty') {
@@ -255,11 +258,11 @@ export class TableCopy {
 
   /** The columns as they really are in the target, whoever created it. */
   private async describeColumns(): Promise<void> {
-    const { source, target, options } = this.context;
+    const { target, options } = this.context;
     const { type } = target.connection;
     const existing = new Map((await columnsOf(target, this.table.target)).map((column) => [column.name, column]));
     if (existing.size === 0) throw new Error(`Table ${this.table.target} was not found in the target.`);
-    const used = this.table.columns.filter((column) => column.include);
+    const used = included(this.table);
     this.targetColumns = used.map((column) => {
       const found = existing.get(column.target);
       if (!found) throw new Error(`Column ${column.target} was not found in ${this.table.target}.`);
@@ -272,13 +275,7 @@ export class TableCopy {
     for (const column of this.targetColumns) column.key = key?.includes(column.name) ?? false;
     this.state.targetKey = key !== undefined;
     if (options.writeMode !== 'insert' && !key) throw new Error(`${this.table.target} has no key in the target: rows that are there already cannot be ${options.writeMode === 'skip' ? 'skipped' : 'updated'}.`);
-    this.convert = used.map((column, index) =>
-      converter(column.expression?.trim() ? { kind: 'text' } : parseType(source.connection.type, column.sourceType), this.targetColumns[index].type, {
-        trimChar: options.trimChar,
-        target: type,
-        nullable: existing.get(column.target)!.nullable,
-      }),
-    );
+    this.cells = used.map((column, index) => cellOf(this.selection.origins[index], this.targetColumns[index].type, { trimChar: options.trimChar, target: type, nullable: existing.get(column.target)!.nullable }));
   }
 
   // -------------------------------------------------------------------------
@@ -300,7 +297,7 @@ export class TableCopy {
               const mode = resumed && part.state === 'started' && this.state.targetKey && options.writeMode === 'insert' ? 'skip' : options.writeMode;
               part.state = 'started';
               this.context.save(true);
-              await this.copyRows(reader, sourceSelect(source, this.table, { key: this.state.key!, range: part.range!, after: part.last }), mode, 1, part);
+              await this.copyRows(reader, sourceSelect(source, this.table, this.selection.expressions, { key: this.state.key!, range: part.range!, after: part.last }), mode, 1, part);
               part.state = 'done';
               this.updateFraction();
             }
@@ -323,7 +320,7 @@ export class TableCopy {
     this.context.save(true);
     const reader = await this.openReader();
     try {
-      await this.copyRows(reader, sourceSelect(source, this.table), again ? 'skip' : options.writeMode, this.context.target.bulk.parallelWrites ? options.parallel : 1, null);
+      await this.copyRows(reader, sourceSelect(source, this.table, this.selection.expressions), again ? 'skip' : options.writeMode, this.context.target.bulk.parallelWrites ? options.parallel : 1, null);
     } finally {
       await this.closeReader(reader);
     }
@@ -384,7 +381,7 @@ export class TableCopy {
   }
 
   private async writeBatch(writer: BulkWriter, batch: CellValue[][], part: CopyPart | null): Promise<void> {
-    const width = this.convert.length;
+    const width = this.selection.expressions.length;
     const rows: CellValue[][] = [];
     // Key of each converted row, to know how far the target is when a later one fails.
     const keys: string[] = [];
@@ -395,10 +392,10 @@ export class TableCopy {
     for (const row of batch) {
       let converted: CellValue[];
       try {
-        converted = this.convert.map((convert, index) => convert(row[index]));
+        converted = this.cells.map((cell) => cell(row));
       } catch (error) {
         await flush();
-        this.reject(row, error);
+        this.reject(this.selection.origins.map((origin) => (origin.from === 'cell' ? row[origin.index] : null)), error);
         if (part) part.last = String(row[width]);
         continue;
       }
@@ -451,7 +448,7 @@ export class TableCopy {
   private reject(row: CellValue[], error: unknown): void {
     const { progress, table } = this;
     const { maxErrors } = this.context.options;
-    const used = table.columns.filter((column) => column.include);
+    const used = included(table);
     const shown = used.map((column, index) => ({ column, value: row[index] })).filter(({ column }, index) => (used.some((item) => item.key) ? column.key : index < 4));
     const text = shown.map(({ column, value }) => `${column.target} = ${value === null ? 'NULL' : Buffer.isBuffer(value) ? `${value.length} bytes` : String(value).slice(0, 80)}`).join(', ');
     const entry = { message: errorText(error), row: text };
@@ -482,7 +479,7 @@ export class TableCopy {
   private async finish(): Promise<void> {
     const { target, source, options } = this.context;
     const { progress, table } = this;
-    if (progress.created) {
+    if (table.after.length) {
       for (const statement of table.after) {
         this.assertRunning();
         if (!statement.trim()) continue;

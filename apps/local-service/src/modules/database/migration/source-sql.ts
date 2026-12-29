@@ -4,7 +4,6 @@ import type { MigrationTable } from '@tiger-developer-platform/contracts';
 import { findWriteStatement } from '../drivers/read-only';
 import { isBlankSql, splitSqlSegments, stripTrailingSemicolons } from '../drivers/sql-splitter';
 import { tableRef, type Endpoint, type RangeKey } from './catalog';
-import { parseType } from './column-types';
 
 /** Part of a table: keys from `from` up to, but not including, `to`. */
 export interface KeyRange {
@@ -14,16 +13,10 @@ export interface KeyRange {
 
 const oneStatement = (sql: string) => splitSqlSegments(sql).filter((segment) => !isBlankSql(segment)).length <= 1;
 
-/** SELECT of a table's rows in the order of its columns, with the key as an extra last column when it is read in parts. */
-export function sourceSelect(side: Endpoint, table: MigrationTable, part?: { key: RangeKey; range: KeyRange; after: string | null }): string {
+/** SELECT of the expressions of a table's selection, with the key as an extra last column when it is read in parts. */
+export function sourceSelect(side: Endpoint, table: MigrationTable, expressions: string[], part?: { key: RangeKey; range: KeyRange; after: string | null }): string {
   const quote = side.driver.dialect.quoteIdentifier;
-  const columns = table.columns.filter((column) => column.include).map((column) => {
-    if (column.expression?.trim()) return `(${column.expression.trim()})`;
-    if (!column.source) throw new BadRequestException(`${table.target}.${column.target}: choose a source column or write an expression.`);
-    const name = `T.${quote(column.source)}`;
-    return side.bulk.select?.(name, parseType(side.connection.type, column.sourceType)) ?? name;
-  });
-  if (columns.length === 0) throw new BadRequestException(`${table.target}: no columns are selected.`);
+  const columns = [...expressions];
   if (part) columns.push(part.key.expression);
   // Distinct names: some databases refuse a cursor with two columns of one name.
   const list = columns.map((column, index) => `${column} AS ${quote(`c${index}`)}`).join(', ');

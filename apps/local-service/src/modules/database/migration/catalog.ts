@@ -1,8 +1,9 @@
-import type { DatabaseColumn, DatabaseIndex } from '@tiger-developer-platform/contracts';
+import type { DatabaseColumn, DatabaseIndex, MigrationTable } from '@tiger-developer-platform/contracts';
 
 import type { ConnectionContext } from '../drivers/connection-context.service';
 import type { BulkAccess } from '../drivers/bulk/bulk';
 import { parseType } from './column-types';
+import { createTableDdl } from './target-ddl';
 
 /** One side of a migration. */
 export interface Endpoint extends ConnectionContext {
@@ -25,6 +26,11 @@ export async function rowsOf(side: Endpoint, sql: string, parameters: unknown[] 
   const { rows } = await side.driver.executeQuery(side.connection, side.password, sql, parameters, QUERY);
   // Oracle, Db2 and IBM i return the names in upper case.
   return rows.map((row) => Object.fromEntries(Object.entries(row).map(([name, value]) => [name.toLowerCase(), value])));
+}
+
+/** Creates a table of the target: with the user's statement, or from its columns. */
+export async function createTable(side: Endpoint, table: MigrationTable): Promise<void> {
+  await runStatement(side, table.ddl?.trim() ? table.ddl.trim().replace(/;+$/, '') : createTableDdl(side.connection.type, side.driver.dialect, side.schema, table.target, table.columns));
 }
 
 export async function runStatement(side: Endpoint, sql: string): Promise<void> {

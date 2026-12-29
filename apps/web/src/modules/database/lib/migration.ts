@@ -1,4 +1,4 @@
-import type { DatabaseType, MigrationColumn, MigrationOptions, MigrationRun, MigrationTable, MigrationTablePlan, MigrationTableProgress } from '@tiger-developer-platform/contracts';
+import type { DatabaseType, MigrationColumn, MigrationCondition, MigrationOperator, MigrationOptions, MigrationRule, MigrationRuleValue, MigrationRun, MigrationTable, MigrationTablePlan, MigrationTableProgress } from '@tiger-developer-platform/contracts';
 
 export const DEFAULT_MIGRATION_OPTIONS: MigrationOptions = {
   writeMode: 'insert',
@@ -83,12 +83,116 @@ export function expressionPresets(database: DatabaseType, column: Pick<Migration
   return presets;
 }
 
+/** The same column, copied as it is. */
+export const fromColumn = (column: MigrationColumn, source: { name: string; dataType: string } | undefined): MigrationColumn => ({
+  ...column,
+  source: source?.name ?? null,
+  sourceType: source?.dataType ?? '',
+  expression: null,
+  fixed: null,
+  rule: null,
+  include: source !== undefined,
+});
+
 /** What starting the migration destroys in the target, for the question before it. */
 export function destroys(plans: MigrationTablePlan[]): string[] {
   return plans.flatMap(({ exists, table }) => {
     if (!exists || table.action === 'append') return [];
     return [`${table.target}: ${table.action === 'empty' ? 'all rows are deleted' : 'dropped and created again'}`];
   });
+}
+
+/** Where a column's value comes from. */
+export type OriginKind = 'none' | 'column' | 'fixed' | 'rule' | 'sql';
+
+export function originOf(column: MigrationColumn): OriginKind {
+  if (!column.include) return 'none';
+  if (typeof column.fixed === 'string') return 'fixed';
+  if (column.rule) return 'rule';
+  if (column.expression !== null) return 'sql';
+  return column.source ? 'column' : 'none';
+}
+
+export const isTextType = (type: string) => type === '' || /CHAR|TEXT|CLOB|GRAPHIC|STRING|ENUM|NAME/i.test(type);
+
+/** Types that hold true and false, also in databases without a type for it. */
+export const isFlagType = (type: string) => /^(bool|bit$|bit\(1\)|tinyint\(1\)|(number|numeric|decimal)\(1(,\s*0)?\)|n?char\(1\)|n?varchar2?\(1\))/i.test(type.trim());
+
+export const OPERATORS: Array<{ id: MigrationOperator; label: string; text?: true }> = [
+  { id: 'eq', label: 'is' },
+  { id: 'ne', label: 'is not' },
+  { id: 'in', label: 'is one of' },
+  { id: 'notIn', label: 'is none of' },
+  { id: 'gt', label: 'greater than' },
+  { id: 'gte', label: 'at least' },
+  { id: 'lt', label: 'less than' },
+  { id: 'lte', label: 'at most' },
+  { id: 'between', label: 'between' },
+  { id: 'startsWith', label: 'starts with', text: true },
+  { id: 'endsWith', label: 'ends with', text: true },
+  { id: 'contains', label: 'contains', text: true },
+  { id: 'empty', label: 'is empty' },
+  { id: 'notEmpty', label: 'is not empty' },
+];
+
+const hasNoValue = (operator: MigrationOperator) => operator === 'empty' || operator === 'notEmpty';
+
+const conditionText = ({ column, operator, value, to }: MigrationCondition) =>
+  `${column || '…'} ${OPERATORS.find((item) => item.id === operator)!.label}${hasNoValue(operator) ? '' : ` ${value || '…'}${operator === 'between' ? ` and ${to || '…'}` : ''}`}`;
+
+const valueText = ({ kind, value }: MigrationRuleValue) => (kind === 'null' ? 'NULL' : kind === 'column' ? value || '…' : `"${value}"`);
+
+/** One line that says what a rule does. */
+export function ruleText(rule: MigrationRule): string {
+  const cases = rule.cases.map(({ match, conditions, value }) => `if ${conditions.map(conditionText).join(match === 'any' ? ' or ' : ' and ')} → ${valueText(value)}`);
+  return `${cases.join('; ')}; otherwise ${valueText(rule.otherwise)}`;
+}
+
+/** What is missing in a rule; null when it can be used. */
+export function ruleProblem(rule: MigrationRule): string | null {
+  if (rule.cases.length === 0) return 'Add a case.';
+  for (const { conditions, value } of rule.cases) {
+    if (conditions.length === 0) return 'Every case needs a condition.';
+    for (const { column, columnType, operator, value: compared, to } of conditions) {
+      if (!column) return 'Choose the column of every condition.';
+      if (!hasNoValue(operator) && !(['eq', 'ne'].includes(operator) && isTextType(columnType)) && !compared.trim()) return `${column}: write a value to compare with.`;
+      if (operator === 'between' && !to.trim()) return `${column}: write the upper limit too.`;
+    }
+    if (value.kind === 'column' && !value.value) return 'Choose the column a case gives.';
+  }
+  return rule.otherwise.kind === 'column' && !rule.otherwise.value ? 'Choose the column for "otherwise".' : null;
+}
+
+/** Target columns that refuse NULL and get no value. */
+export function missingColumns({ exists, table, targetColumns }: MigrationTablePlan): string[] {
+  if (!exists || table.action === 'recreate') return [];
+  const filled = new Set(table.columns.filter((column) => originOf(column) !== 'none').map((column) => column.target));
+  return targetColumns.filter((column) => !column.nullable && !column.hasDefault && !filled.has(column.name)).map((column) => column.name);
+}
+
+/** Source columns no target column takes its value from; for a rule or expression as far as it can be told. */
+export function unusedColumns({ table, sourceColumns }: MigrationTablePlan): string[] {
+  const used = table.columns.filter((column) => originOf(column) !== 'none');
+  const inRules = new Set(used.flatMap(({ rule }) => (rule ? [...rule.cases.flatMap((item) => [...item.conditions.map((condition) => condition.column), item.value]), rule.otherwise] : [])).map((item) => (typeof item === 'string' ? item : item.kind === 'column' ? item.value : '')));
+  return sourceColumns.map((column) => column.name).filter((name) => !inRules.has(name) && !used.some((column) => ((originOf(column) === 'column' || originOf(column) === 'sql') && column.source === name) || (originOf(column) === 'sql' && column.expression!.toLowerCase().includes(name.toLowerCase()))));
+}
+
+/** What keeps a table's mapping from being used; null when it is complete. */
+export function mappingProblem(table: MigrationTable): string | null {
+  const used = table.columns.filter((column) => column.include);
+  if (used.length === 0) return `${table.target}: give at least one column a value.`;
+  const names = new Set<string>();
+  for (const column of used) {
+    const kind = originOf(column);
+    if (!column.target.trim()) return `${table.target}: a column has no name.`;
+    if (names.has(column.target)) return `${table.target}: two columns are called ${column.target}.`;
+    names.add(column.target);
+    if (kind === 'none') return `${table.target}.${column.target}: choose where its value comes from.`;
+    if (kind === 'sql' && !column.expression!.trim()) return `${table.target}.${column.target}: write the SQL expression.`;
+    const problem = kind === 'rule' && ruleProblem(column.rule!);
+    if (problem) return `${table.target}.${column.target}: ${problem}`;
+  }
+  return null;
 }
 
 /** Why the migration cannot start yet; null when it can. */
@@ -98,9 +202,8 @@ export function startProblem(plans: MigrationTablePlan[], options: MigrationOpti
   if (failed) return `${failed.table.source ?? failed.table.target}: ${failed.error}`;
   const seen = new Set<string>();
   for (const { table, exists } of plans) {
-    if (!table.columns.some((column) => column.include)) return `${table.target}: select at least one column.`;
-    const empty = table.columns.find((column) => column.include && (!column.target.trim() || (!column.source && !column.expression?.trim())));
-    if (empty) return `${table.target}: column "${empty.target || empty.source || ''}" needs a name and a source.`;
+    const incomplete = mappingProblem(table);
+    if (incomplete) return incomplete;
     if (seen.has(table.target)) return `${table.target} is the target of two tables.`;
     seen.add(table.target);
     if (options.writeMode !== 'insert' && !exists && !table.columns.some((column) => column.include && column.key)) return `${table.target}: rows can only be skipped or updated by a key. Mark the key columns, or add all rows.`;
@@ -108,20 +211,52 @@ export function startProblem(plans: MigrationTablePlan[], options: MigrationOpti
   return null;
 }
 
-/** Tables of an earlier definition as plans, to change them before running again. */
-export const asPlan = (table: MigrationTable): MigrationTablePlan => ({ table, exists: false, ddl: table.ddl ?? '', targetColumns: [], estimatedRows: null, method: 'stream', warnings: [], error: null });
+/** `lost`: columns of an earlier mapping that could not be used again. */
+export type MappedPlan = MigrationTablePlan & { lost?: string[] };
 
-/** Puts the choices of an earlier migration on a table that was looked at again. */
-export function withChoices(plan: MigrationTablePlan, earlier: MigrationTable): MigrationTablePlan {
+/** Puts the choices of an earlier mapping on a table that was looked at again. */
+export function withChoices(plan: MigrationTablePlan, earlier: MigrationTable, { sameType = true, keepStatements = true } = {}): MappedPlan {
   if (plan.error) return plan;
-  const known = new Map(earlier.columns.map((column) => [column.source ?? `=${column.target}`, column]));
-  const targets = new Set(plan.targetColumns.map((column) => column.name));
-  const columns = plan.table.columns.map((column) => {
-    const before = known.get(column.source ?? '');
-    if (!before) return column;
-    const usable = !plan.exists || targets.has(before.target);
-    return { ...column, expression: before.expression, include: before.include && usable, ...(usable && { target: before.target }), ...(!plan.exists && { targetType: before.targetType, nullable: before.nullable, key: before.key }) };
-  });
-  const added = earlier.columns.filter((column) => column.source === null && (!plan.exists || targets.has(column.target)));
-  return { ...plan, table: { ...plan.table, where: earlier.where, action: earlier.action, columns: [...columns, ...added], ddl: earlier.ddl, after: plan.exists ? [] : earlier.after } };
+  const types = new Map(plan.sourceColumns.map((column) => [column.name, column.dataType]));
+  const creates = !plan.exists || plan.table.action === 'recreate';
+  /** The choice with the types of today's source; null when its column is gone. */
+  const usable = (column: MigrationColumn): MigrationColumn | null => {
+    const kind = originOf(column);
+    if ((kind === 'column' || kind === 'none') && column.source && !types.has(column.source)) return null;
+    const typed = <T extends { columnType: string }>(item: T, name: string): T => ({ ...item, columnType: types.get(name) ?? item.columnType });
+    const rule = column.rule && {
+      cases: column.rule.cases.map((item) => ({ ...item, conditions: item.conditions.map((condition) => typed(condition, condition.column)), value: typed(item.value, item.value.value) })),
+      otherwise: typed(column.rule.otherwise, column.rule.otherwise.value),
+    };
+    return { ...column, rule, sourceType: types.get(column.source ?? '') ?? column.sourceType };
+  };
+
+  let columns: MigrationColumn[];
+  if (creates) {
+    const planned = new Map(plan.table.columns.map((column) => [column.source, column]));
+    const kept = earlier.columns.flatMap((column) => {
+      const choice = column.include || column.source ? usable(column) : null;
+      return choice ? [sameType ? choice : { ...choice, targetType: planned.get(choice.source)?.targetType ?? choice.targetType }] : [];
+    });
+    const known = new Set(earlier.columns.map((column) => column.source));
+    columns = [...kept, ...plan.table.columns.filter((column) => !known.has(column.source))];
+  } else {
+    const byTarget = (include: boolean) => new Map(earlier.columns.filter((column) => column.include === include).map((column) => [column.target.toLowerCase(), column]));
+    const filled = byTarget(true);
+    const empty = byTarget(false);
+    const taken = new Set(earlier.columns.filter((column) => column.include).map((column) => column.source));
+    columns = plan.table.columns.map((column) => {
+      const before = filled.get(column.target.toLowerCase());
+      const choice = before && usable(before);
+      if (choice) return { ...choice, target: column.target, targetType: column.targetType, nullable: column.nullable, key: column.key };
+      // Left empty on purpose, or its source column goes elsewhere.
+      if (before || empty.has(column.target.toLowerCase()) || taken.has(column.source)) return { ...column, source: null, sourceType: '', include: false };
+      return column;
+    });
+  }
+  const action = plan.table.action === 'recreate' ? 'recreate' : earlier.action === 'recreate' ? 'append' : earlier.action;
+  const statements = creates && keepStatements && sameType;
+  const names = new Set(columns.filter((column) => column.include).map((column) => column.target.toLowerCase()));
+  const lost = earlier.columns.filter((column) => column.include && !names.has(column.target.toLowerCase())).map((column) => column.target);
+  return { ...plan, lost, table: { ...plan.table, where: earlier.where, action, columns, ddl: statements ? earlier.ddl : null, after: statements ? earlier.after : creates ? plan.table.after : [] } };
 }

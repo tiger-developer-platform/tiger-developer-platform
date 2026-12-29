@@ -64,7 +64,7 @@ export default function SchemaPicker({
           onChange={(event) =>
             onChange(event.target.value ? { connectionId: event.target.value, schema: '' } : null)
           }
-          className="h-8 min-w-0 flex-1 rounded-md border border-(--c-303541) bg-(--c-1c2029) px-2 text-xs text-gray-200 outline-none"
+          className="h-8 min-w-28 flex-1 rounded-md border border-(--c-303541) bg-(--c-1c2029) px-2 text-xs text-gray-200 outline-none"
         >
           <option value="">Select connection…</option>
           {connections.map((connection) => (
@@ -78,7 +78,7 @@ export default function SchemaPicker({
           value={value?.schema ?? ''}
           disabled={!connectionId}
           onChange={(event) => onChange({ connectionId, schema: event.target.value })}
-          className="h-8 w-44 rounded-md border border-(--c-303541) bg-(--c-1c2029) px-2 text-xs text-gray-200 outline-none disabled:opacity-50"
+          className="h-8 w-44 min-w-20 rounded-md border border-(--c-303541) bg-(--c-1c2029) px-2 text-xs text-gray-200 outline-none disabled:opacity-50"
         >
           <option value="">{connectionId && !current ? 'Loading…' : 'Select schema…'}</option>
           {names.map((name) => (

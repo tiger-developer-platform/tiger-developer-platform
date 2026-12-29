@@ -10,7 +10,7 @@ import type {
 } from '@tiger-developer-platform/contracts';
 
 import { errorMessage } from '../../core/api/client';
-import { Cpu, Database, FolderPlus, History, LocateFixed, Plus, Search, Settings, X } from '../../core/icons';
+import { ArrowLeftRight, Cpu, Database, FolderPlus, History, LocateFixed, Plus, Search, Settings, X } from '../../core/icons';
 import { isExtraWindow } from '../../core/lib/appWindow';
 import { connectionSafety } from '../../core/lib/environments';
 import { stableComponent } from '../../core/lib/latestCallbacks';
@@ -918,7 +918,7 @@ export function useDatabaseWorkbench(shell: ShellApi<WorkspaceTab>): ModuleWorkb
     ] satisfies MenuEntry[],
     viewTools: [
           { label: 'Compare Schemas', onSelect: () => workspace.openCompareTab() },
-          { label: 'Data Migration', onSelect: () => workspace.openMigrationTab() },
+          { label: 'Data Migration…', onSelect: () => workspace.openMigrationTab() },
           {
             label: 'Activity Monitor',
             disabled: !activeConnectionId || !supportsActivity(activeConnection?.type),
@@ -1418,9 +1418,10 @@ tab.kind === 'query' ? (
               )}
             </div>
 
-            <div className="grid grid-cols-3 gap-1 border-t border-(--c-292d36) p-1.5">
+            <div className="grid grid-cols-4 gap-1 border-t border-(--c-292d36) p-1.5">
               {([
                 [History, 'History', 'Query history & saved queries', () => setQueriesPanel('history')],
+                [ArrowLeftRight, 'Migration', 'Copy data from one database to another', () => workspace.openMigrationTab()],
                 [Cpu, 'Drivers', 'JDBC drivers', () => setDriversDialog({})],
                 [Settings, 'Settings', 'Settings', () => shell.openSettings()],
               ] as const).map(([Icon, label, title, onClick]) => (

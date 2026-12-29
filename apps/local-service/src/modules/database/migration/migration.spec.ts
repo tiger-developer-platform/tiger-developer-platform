@@ -1,4 +1,4 @@
-import type { MigrationDefinition, MigrationOptions, MigrationRun } from '@tiger-developer-platform/contracts';
+import type { DatabaseType, MigrationColumn, MigrationCondition, MigrationDefinition, MigrationOptions, MigrationRule, MigrationRuleValue, MigrationRun } from '@tiger-developer-platform/contracts';
 import Database from 'better-sqlite3';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -14,9 +14,13 @@ import { copyText } from '../drivers/bulk/postgresql-bulk';
 import { insertSql, type BulkTarget } from '../drivers/bulk/bulk';
 import { db2iDialect, oracleDialect } from '../drivers/sql-dialects';
 import { SqliteDriver } from '../drivers/sqlite.driver';
+import type { Endpoint } from './catalog';
+import { MigrationMappingsService } from './mappings.service';
 import { MigrationPlannerService } from './planner.service';
 import { MigrationRunsService } from './runs.service';
+import { caseSql } from './rules';
 import { splitRange } from './table-copy';
+import { fixedValue } from './values';
 
 const OPTIONS: MigrationOptions = { writeMode: 'insert', parallel: 2, batchRows: 1000, rowsPerSecond: 0, maxErrors: 0, trimChar: true, verify: true, readUncommitted: false };
 
@@ -102,16 +106,90 @@ describe('Migration', () => {
     const [table] = definition.tables;
     table.where = "city = 'İzmir' AND id <= 100 -- half";
     table.columns.find((column) => column.source === 'name')!.expression = "'No ' || T.id";
-    expect(await planner.preview(source, table, true)).toMatchObject({ count: 50, columns: ['id', 'name', 'code', 'amount', 'photo', 'city'] });
+    expect(await planner.preview(source, target, table, true)).toMatchObject({ count: 50, columns: ['id', 'name', 'code', 'amount', 'photo', 'city'] });
     await ended((await runs.start(definition)).id);
     expect(sql('target', 'SELECT COUNT(*) AS n, MIN(name) AS first FROM cust')).toEqual([{ n: 50, first: 'No 1' }]);
+  });
+
+  const rule = (text: string, otherwise: MigrationRuleValue, ...conditions: Array<Partial<MigrationCondition>>): MigrationRule => ({
+    cases: [{ match: 'all', conditions: conditions.map((item) => ({ column: 'code', columnType: 'CHAR(5)', operator: 'eq', value: '', to: '', ...item })), value: { kind: 'value', value: text, columnType: '' } }],
+    otherwise,
+  });
+
+  it('maps the columns of a table that exists: other names, rules and fixed values', async () => {
+    exec('target', 'CREATE TABLE people (id INTEGER PRIMARY KEY, v VARCHAR(20) NOT NULL, again TEXT, active BOOLEAN, town TEXT, origin CHAR(5) NOT NULL, twice INTEGER GENERATED ALWAYS AS (id * 2))');
+    const definition = await define({}, { source: 'cust', target: 'people' });
+    const [table] = definition.tables;
+    // One entry per column that can be written; those of the same name are matched.
+    expect(table.columns.map(({ target: name, source: from, include }) => [name, from, include])).toEqual([['id', 'id', true], ['v', null, false], ['again', null, false], ['active', null, false], ['town', null, false], ['origin', null, false]]);
+    const set = (name: string, patch: Partial<MigrationColumn>) => Object.assign(table.columns.find((column) => column.target === name)!, { include: true, ...patch });
+    set('v', { source: 'name', sourceType: 'VARCHAR(20)' });
+    set('again', { source: 'name', sourceType: 'VARCHAR(20)' });
+    set('active', { rule: rule('true', { kind: 'value', value: 'false', columnType: '' }, { operator: 'in', value: 'A1, A3' }) });
+    set('town', { rule: rule('Ankara', { kind: 'column', value: 'city', columnType: 'TEXT' }, { column: 'id', columnType: 'INTEGER', operator: 'between', value: '1', to: '2' }) });
+    set('origin', { fixed: 'AS400' });
+    table.where = 'id <= 4';
+
+    const preview = await planner.preview(source, target, table, false);
+    expect(preview.inputs).toEqual([[], [], [], ['code'], ['id'], []]);
+    expect(preview.rows[1]).toEqual(['2', 'Müşteri 2', 'Müşteri 2', expect.stringMatching(/false|0/), 'Ankara', 'AS400']);
+    expect(preview.before[1][3]).toEqual(['A2   ']);
+
+    expect((await ended((await runs.start(definition)).id)).progress[0]).toMatchObject({ status: 'done', created: false, written: 4, error: null });
+    expect(sql('target', 'SELECT * FROM people WHERE id > 1')).toEqual([
+      { id: 2, v: 'Müşteri 2', again: 'Müşteri 2', active: 0, town: 'Ankara', origin: 'AS400', twice: 4 },
+      { id: 3, v: 'Müşteri 3', again: 'Müşteri 3', active: 1, town: 'İzmir', origin: 'AS400', twice: 6 },
+      { id: 4, v: 'Müşteri 4', again: 'Müşteri 4', active: 0, town: null, origin: 'AS400', twice: 8 },
+    ]);
+  });
+
+  it('refuses values that do not fit before anything is changed', async () => {
+    const definition = await define();
+    const [table] = definition.tables;
+    table.columns[0].fixed = 'abc';
+    expect(await planner.check(source, target, table)).toMatchObject({ problem: 'id: "abc" is not a whole number' });
+    await expect(runs.start(definition)).rejects.toThrow('cust · id: "abc" is not a whole number');
+    delete table.columns[0].fixed;
+    table.columns[5].rule = rule('x', { kind: 'null', value: '', columnType: '' }, { column: 'id', columnType: 'INTEGER', value: '1 OR 1=1' });
+    await expect(runs.start(definition)).rejects.toThrow('is not a number');
+    expect(sql('target', "SELECT name FROM sqlite_master WHERE name = 'cust'")).toEqual([]);
+  });
+
+  it('creates the table first, and its indexes once the rows are in', async () => {
+    const [plan] = await planner.plan({ source, target, naming: 'target', tables: [{ source: 'cust' }] });
+    await planner.create(target, plan.table);
+    const definition = await define();
+    expect(definition.tables[0].after).toEqual([]);
+    definition.tables[0].after = plan.table.after;
+    definition.tables[0].where = 'id <= 10';
+    expect((await ended((await runs.start(definition)).id)).progress[0]).toMatchObject({ status: 'done', created: false, written: 10, warnings: [] });
+    expect(sql('target', "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'cust'")).toHaveLength(1);
+
+    const [again] = await planner.plan({ source, target, naming: 'target', tables: [{ source: 'cust', recreate: true }] });
+    expect(again).toMatchObject({ exists: true, table: { action: 'recreate' } });
+    expect(again.table.after).toHaveLength(1);
+    readOnly = true;
+    await expect(planner.create(target, plan.table)).rejects.toThrow('read-only');
+  });
+
+  it('keeps mappings by name', async () => {
+    app.exec(migrations.find((migration) => migration.version === 25)!.up);
+    const mappings = new MigrationMappingsService({ getDatabase: () => app } as unknown as StorageService, { findOne: profile } as unknown as ConnectionsService);
+    const definition = await define();
+    expect(() => mappings.save(definition)).toThrow('name');
+    const first = mappings.save({ ...definition, name: 'Customers' });
+    const second = mappings.save({ ...definition, name: 'customers ', options: { ...OPTIONS, parallel: 7 } });
+    expect(second.id).toBe(first.id);
+    expect(mappings.list()).toEqual([expect.objectContaining({ name: 'customers', sourceType: 'sqlite', tables: 1 })]);
+    expect(mappings.get(first.id).definition.options.parallel).toBe(7);
+    mappings.delete(first.id);
+    expect(mappings.list()).toEqual([]);
   });
 
   it('refuses a condition that ends the query', async () => {
     const definition = await define();
     definition.tables[0].where = '1 = 1); DELETE FROM cust; --';
-    const run = await ended((await runs.start(definition)).id);
-    expect(run.progress[0]).toMatchObject({ status: 'failed', created: false });
+    await expect(runs.start(definition)).rejects.toThrow('more than one statement');
     expect(sql('source', 'SELECT COUNT(*) AS n FROM cust')).toEqual([{ n: 120000 }]);
   });
 
@@ -174,6 +252,48 @@ describe('Migration', () => {
     await expect(runs.start({ ...definition, target: source })).rejects.toThrow('same table');
     readOnly = true;
     await expect(runs.start(definition)).rejects.toThrow('read-only');
+  });
+});
+
+describe('Rules', () => {
+  const side = (type: DatabaseType) => ({ connection: { type }, driver: { dialect: { quoteIdentifier: (name: string) => name } } }) as unknown as Endpoint;
+  const when = (type: DatabaseType, condition: Partial<MigrationCondition>) => {
+    const text = caseSql(side(type), { cases: [{ match: 'all', conditions: [{ column: 'A', columnType: 'VARCHAR(20)', operator: 'eq', value: '', to: '', ...condition }], value: { kind: 'null', value: '', columnType: '' } }], otherwise: { kind: 'null', value: '', columnType: '' } });
+    return /^CASE WHEN (.*) THEN 0 ELSE 1 END$/.exec(text)![1];
+  };
+
+  it('writes values as the source database reads them', () => {
+    expect(when('db2i', { value: "O'Neil\\" })).toBe("T.A = 'O''Neil\\'");
+    expect(when('mysql', { value: "O'Neil\\" })).toBe("T.A = 'O''Neil\\\\'");
+    expect(when('mssql', { value: 'Şube' })).toBe("T.A = N'Şube'");
+    expect(when('oracle', { columnType: 'DATE', operator: 'gte', value: '2024-01-31' })).toBe("T.A >= TIMESTAMP '2024-01-31 00:00:00'");
+    expect(when('db2i', { columnType: 'DATE', operator: 'lt', value: '2024-01-31' })).toBe("T.A < DATE('2024-01-31')");
+    expect(when('db2i', { columnType: 'TIMESTAMP', value: '2024-01-31 10:20' })).toBe("T.A = TIMESTAMP('2024-01-31-10.20.00')");
+    expect(when('db2i', { columnType: 'DECIMAL(8,0)', operator: 'notIn', value: '1, 2' })).toBe('(T.A NOT IN (1, 2) OR T.A IS NULL)');
+    expect(when('oracle', { columnType: 'NUMBER(1,0)', value: 'true' })).toBe('T.A = 1');
+    expect(when('postgresql', { columnType: 'boolean', value: 'true' })).toBe('T.A = TRUE');
+  });
+
+  it('compares texts and empty values', () => {
+    expect(when('oracle', { operator: 'contains', value: '50%_[' })).toBe("T.A LIKE '%50!%!_[%' ESCAPE '!'");
+    expect(when('mssql', { operator: 'startsWith', value: '[' })).toBe("T.A LIKE '![%' ESCAPE '!'");
+    expect(when('db2i', { columnType: 'CHAR(5)', operator: 'endsWith', value: 'X' })).toBe("RTRIM(T.A) LIKE '%X' ESCAPE '!'");
+    expect(when('db2i', { operator: 'empty' })).toBe("(T.A IS NULL OR TRIM(T.A) = '')");
+    expect(when('oracle', { operator: 'notEmpty' })).toBe('NOT (TRIM(T.A) IS NULL)');
+    expect(when('db2i', { columnType: 'INTEGER', operator: 'empty' })).toBe('T.A IS NULL');
+    expect(when('db2i', { operator: 'ne', value: 'A' })).toBe("(T.A <> 'A' OR T.A IS NULL)");
+    expect(() => when('db2i', { columnType: 'INTEGER', operator: 'contains', value: '1' })).toThrow('only texts');
+  });
+
+  it('fits a typed value to its column', () => {
+    const fit = (text: string, type: Parameters<typeof fixedValue>[1], nullable = true) => fixedValue(text, type, { trimChar: true, target: 'oracle', nullable });
+    expect(fit('true', { kind: 'decimal', size: 1, scale: 0 })).toBe('1');
+    expect(fit('false', { kind: 'char', size: 1 })).toBe('N');
+    expect(fit('true', { kind: 'boolean' })).toBe(true);
+    expect(fit('2024-05-01', { kind: 'timestamp' })).toBe('2024-05-01 00:00:00');
+    expect(fit('', { kind: 'varchar', size: 5 }, false)).toBe(' ');
+    expect(() => fit('ABCDEF', { kind: 'varchar', size: 5 })).toThrow('longer than 5');
+    expect(() => fit('31.12.2024', { kind: 'date' })).toThrow('a date like');
   });
 });
 

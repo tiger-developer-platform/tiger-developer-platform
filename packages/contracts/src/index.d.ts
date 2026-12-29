@@ -2017,11 +2017,40 @@ export interface MigrationEndpoint {
   schema: string;
 }
 
+export type MigrationOperator = 'eq' | 'ne' | 'gt' | 'gte' | 'lt' | 'lte' | 'between' | 'in' | 'notIn' | 'startsWith' | 'endsWith' | 'contains' | 'empty' | 'notEmpty';
+
+export interface MigrationCondition {
+  column: string;
+  /** Type of the column in the source: decides how the value is written in SQL. */
+  columnType: string;
+  operator: MigrationOperator;
+  /** `in`, `notIn`: values separated by commas. */
+  value: string;
+  /** Upper limit of `between`. */
+  to: string;
+}
+
+export interface MigrationRuleValue {
+  kind: 'value' | 'column' | 'null';
+  /** The value, or the name of the source column. */
+  value: string;
+  columnType: string;
+}
+
+/** "If … then …, otherwise …": the first case whose conditions hold gives the value. */
+export interface MigrationRule {
+  cases: Array<{ match: 'all' | 'any'; conditions: MigrationCondition[]; value: MigrationRuleValue }>;
+  otherwise: MigrationRuleValue;
+}
+
+/** A column of the target and where its value comes from: `fixed`, else `rule`, else `expression`, else `source`. */
 export interface MigrationColumn {
-  /** Column of the source; null when `expression` gives the value. */
   source: string | null;
-  /** SQL expression of the source database used instead of the column. */
+  /** SQL expression of the source database; `source` may name the column it was made for. */
   expression: string | null;
+  /** The same value for every row. */
+  fixed?: string | null;
+  rule?: MigrationRule | null;
   sourceType: string;
   target: string;
   /** Type in the target, used when the table is created. */
@@ -2029,6 +2058,7 @@ export interface MigrationColumn {
   nullable: boolean;
   /** Part of the primary key: matches rows that are already in the target. */
   key: boolean;
+  /** False: the column is not written (it gets its default), or not created. */
   include: boolean;
 }
 
@@ -2047,7 +2077,7 @@ export interface MigrationTable {
   columns: MigrationColumn[];
   /** CREATE TABLE edited by the user; null: made from the columns. */
   ddl: string | null;
-  /** Statements run once the rows are in (CREATE INDEX). */
+  /** Statements run once the rows are in (CREATE INDEX), for a table that was created for the migration. */
   after: string[];
 }
 
@@ -2084,8 +2114,8 @@ export interface PlanMigrationPayload {
   source: MigrationEndpoint;
   target: MigrationEndpoint;
   naming: MigrationNaming;
-  /** Tables to plan; `target` when the user chose a name. */
-  tables: Array<{ source?: string; query?: string; target?: string }>;
+  /** Tables to plan; `target` when the user chose a name; `recreate`: made anew from the source, also when it exists. */
+  tables: Array<{ source?: string; query?: string; target?: string; recreate?: boolean }>;
 }
 
 export interface MigrationTablePlan {
@@ -2094,7 +2124,9 @@ export interface MigrationTablePlan {
   exists: boolean;
   /** CREATE TABLE made from the columns; also for a table that exists (for "drop and create"). */
   ddl: string;
-  targetColumns: Array<{ name: string; dataType: string; nullable: boolean; hasDefault: boolean; key: boolean }>;
+  /** `generated`: the database computes the value, it cannot be written. */
+  targetColumns: Array<{ name: string; dataType: string; nullable: boolean; hasDefault: boolean; key: boolean; generated: boolean }>;
+  sourceColumns: Array<{ name: string; dataType: string }>;
   /** From the database's statistics; null when it has none. */
   estimatedRows: number | null;
   /** `ranges`: read in parts, in parallel, and a stopped run goes on where it was. */
@@ -2108,8 +2140,33 @@ export interface MigrationPreview {
   sql: string;
   columns: string[];
   rows: Array<Array<string | null>>;
+  /** Per column the source columns a rule or expression looks at; empty when the value is copied as it is. */
+  inputs: string[][];
+  /** Their values, per row and column. */
+  before: Array<Array<Array<string | null>>>;
   /** Rows that match, when they were counted. */
   count: number | null;
+}
+
+/** What there is to say about a table's mapping before it is used. */
+export interface MigrationCheck {
+  warnings: string[];
+  /** A value that does not fit its column; the migration would not start. */
+  problem: string | null;
+}
+
+/** A mapping kept under a name, to use it again for other connections (test, then production). */
+export interface MigrationMapping {
+  id: string;
+  name: string;
+  sourceType: DatabaseType;
+  targetType: DatabaseType;
+  tables: number;
+  updatedAt: string;
+}
+
+export interface MigrationMappingDetail extends MigrationMapping {
+  definition: MigrationDefinition;
 }
 
 export type MigrationTableStatus = 'waiting' | 'preparing' | 'copying' | 'finishing' | 'done' | 'failed' | 'stopped';

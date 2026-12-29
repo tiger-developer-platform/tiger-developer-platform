@@ -1,16 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { sql } from '@codemirror/lang-sql';
-import type { DatabaseType, MigrationColumn, MigrationPreview, MigrationTable, MigrationTablePlan, MigrationTargetAction } from '@tiger-developer-platform/contracts';
+import type { DatabaseType, MigrationCheck, MigrationPreview, MigrationTable, MigrationTablePlan, MigrationTargetAction } from '@tiger-developer-platform/contracts';
 
 import { errorMessage } from '../../../../core/api/client';
 import CodeEditor from '../../../../core/components/CodeEditor';
-import ContextMenu from '../../../../core/components/ContextMenu';
 import { Segmented } from '../../../../core/components/settingsControls';
 import SubTabs from '../../../../core/components/SubTabs';
-import { AlertTriangle, Key, Loader2, Plus, RefreshCw, Sparkles, Trash2 } from '../../../../core/icons';
+import { AlertTriangle, Loader2, Plus, RefreshCw } from '../../../../core/icons';
 import { migrationsApi } from '../../api/migrations';
-import { countText, expressionPresets } from '../../lib/migration';
+import { countText, mappingProblem, originOf, type MappedPlan } from '../../lib/migration';
 import type { SchemaRef } from '../../tabs';
+import ColumnMapping from './ColumnMapping';
 
 interface MigrationTableDetailsProps {
   source: SchemaRef;
@@ -21,23 +21,28 @@ interface MigrationTableDetailsProps {
   /** The user's query, when this is not a table. */
   query: string | undefined;
   onChange: (plan: MigrationTablePlan) => void;
-  onPlanAgain: (patch: { target?: string; query?: string }) => void;
+  onPlanAgain: (patch: { target?: string; query?: string; recreate?: boolean }) => void;
+  /** Runs the CREATE TABLE now. */
+  onCreate: () => void;
+  creating: boolean;
+  createError: string | undefined;
+  /** The target connection is read-only. */
+  readOnly: boolean;
 }
 
-const cell = 'h-7 w-full rounded border border-transparent bg-transparent px-1.5 text-xs text-gray-200 outline-none hover:border-(--c-303541) focus:border-blue-500 disabled:opacity-60';
-
-const quoteFor = (type: DatabaseType) => (name: string) =>
-  type === 'mysql' || type === 'mariadb' || type === 'clickhouse' ? `\`${name.replace(/`/g, '``')}\`` : type === 'mssql' ? `[${name.replace(/\]/g, ']]')}]` : `"${name.replace(/"/g, '""')}"`;
-
 /** One table of the migration: its rows, the columns and the CREATE TABLE. */
-export default function MigrationTableDetails({ source, target, sourceType, targetType, plan, query, onChange, onPlanAgain }: MigrationTableDetailsProps) {
-  const [view, setView] = useState<'rows' | 'columns' | 'ddl'>(query === undefined ? 'columns' : 'rows');
+export default function MigrationTableDetails({ source, target, sourceType, targetType, plan, query, onChange, onPlanAgain, onCreate, creating, createError, readOnly }: MigrationTableDetailsProps) {
+  const creates = !plan.exists || plan.table.action === 'recreate';
+  // A missing table is created first, then mapped.
+  const [view, setView] = useState<'rows' | 'columns' | 'ddl'>(plan.error && query !== undefined ? 'rows' : creates ? 'ddl' : 'columns');
   const [targetName, setTargetName] = useState(plan.table.target);
   const [queryText, setQueryText] = useState(query ?? '');
   const { table } = plan;
-  const creates = !plan.exists || table.action === 'recreate';
   const change = (patch: Partial<MigrationTable>) => onChange({ ...plan, table: { ...table, ...patch } });
-  const included = table.columns.filter((column) => column.include).length;
+  const filled = table.columns.filter((column) => originOf(column) !== 'none').length;
+  const checked = useCheck(source, target, plan);
+  const { lost = [] } = plan as MappedPlan;
+  const notes = [...(lost.length ? [`From the earlier mapping, not possible here because a column is missing: ${lost.join(', ')}.`] : []), ...checked.warnings];
 
   return (
     <>
@@ -63,10 +68,11 @@ export default function MigrationTableDetails({ source, target, sourceType, targ
               label="The target table exists"
               value={table.action}
               options={[['append', 'Add to it'], ['empty', 'Empty it first'], ['recreate', 'Drop and create']]}
-              onChange={(action) => change({ action, ddl: null })}
+              // Dropped and made anew, its columns are those of the source again.
+              onChange={(action) => (action === 'recreate' || table.action === 'recreate' ? onPlanAgain({ recreate: action === 'recreate' }) : change({ action }))}
             />
           ) : (
-            <span className="text-emerald-400">will be created</span>
+            <span className="text-emerald-400">not in the target yet</span>
           ))}
         {!plan.error && (
           <span className="ml-auto text-gray-500" title={plan.method === 'ranges' ? 'Read in parts by its key, in parallel. After a stop it goes on where it was.' : 'It has no single-column number key: read in one go. After a stop it starts again.'}>
@@ -76,24 +82,39 @@ export default function MigrationTableDetails({ source, target, sourceType, targ
       </div>
 
       {plan.error && <p className="shrink-0 border-b border-(--c-252a33) px-4 py-2 text-xs text-red-400">{plan.error}</p>}
-      {plan.warnings.length > 0 && <Warnings items={plan.warnings} />}
+      {checked.problem && <p className="shrink-0 border-b border-(--c-252a33) px-4 py-2 text-xs text-red-400">{checked.problem}</p>}
+      {notes.length > 0 && <Warnings items={notes} />}
 
       <SubTabs
         label="Table settings"
         value={view}
         onChange={setView}
         items={[
-          { id: 'columns', label: 'Columns', badge: plan.error ? null : `${included}/${table.columns.length}`, disabled: Boolean(plan.error) },
+          ...(creates ? [{ id: 'ddl' as const, label: 'Create Table', disabled: Boolean(plan.error) }] : []),
+          { id: 'columns', label: creates ? 'Columns' : 'Mapping', badge: plan.error ? null : `${filled}/${table.columns.length}`, disabled: Boolean(plan.error) },
           { id: 'rows', label: query === undefined ? 'Condition & Preview' : 'Query & Preview' },
-          { id: 'ddl', label: 'Create Table', disabled: Boolean(plan.error) || !creates },
+          ...(!creates && table.after.length ? [{ id: 'ddl' as const, label: 'Indexes' }] : []),
         ]}
       />
 
-      {view === 'columns' && !plan.error && <Columns plan={plan} creates={creates} sourceType={sourceType} onChange={(columns) => change({ columns })} />}
+      {view === 'columns' && !plan.error && <ColumnMapping plan={plan} creates={creates} sourceType={sourceType} onChange={(columns) => change({ columns })} />}
       {(view === 'rows' || plan.error) && (
-        <Rows source={source} plan={plan} isQuery={query !== undefined} queryText={queryText} onQueryText={setQueryText} onReadQuery={() => onPlanAgain({ query: queryText })} onWhere={(where) => change({ where })} />
+        <Rows source={source} target={target} plan={plan} isQuery={query !== undefined} queryText={queryText} onQueryText={setQueryText} onReadQuery={() => onPlanAgain({ query: queryText })} onWhere={(where) => change({ where })} />
       )}
-      {view === 'ddl' && !plan.error && (creates ? <Ddl target={target} table={table} targetType={targetType} onChange={change} /> : <p className="p-4 text-xs text-gray-500">The table exists and is used as it is.</p>)}
+      {view === 'ddl' && !plan.error && (creates ? (
+        <Ddl target={target} table={table} targetType={targetType} onChange={change}>
+          {!plan.exists && (
+            <>
+              <button type="button" disabled={creating || readOnly || Boolean(mappingProblem(table))} onClick={onCreate} className="flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-emerald-600 px-3 text-xs font-medium text-[white] hover:bg-emerald-500 disabled:opacity-50">
+                {creating ? <Loader2 size={12} className="animate-spin" /> : <Plus size={12} />} Create table
+              </button>
+              <span className={createError ? 'text-red-400' : ''}>{createError ?? 'Then map its columns. Left as it is, the table is created when the migration starts.'}</span>
+            </>
+          )}
+        </Ddl>
+      ) : (
+        <Statements table={table} onChange={change} />
+      ))}
     </>
   );
 }
@@ -116,122 +137,9 @@ function Warnings({ items }: { items: string[] }) {
   );
 }
 
-function Columns({ plan, creates, sourceType, onChange }: { plan: MigrationTablePlan; creates: boolean; sourceType: DatabaseType; onChange: (columns: MigrationColumn[]) => void }) {
-  const { columns } = plan.table;
-  const [menu, setMenu] = useState<{ x: number; y: number; index: number } | null>(null);
-  const quote = quoteFor(sourceType);
-  const set = (index: number, patch: Partial<MigrationColumn>) => onChange(columns.map((column, position) => (position === index ? { ...column, ...patch } : column)));
-  const targetTypes = new Map(plan.targetColumns.map((column) => [column.name, column]));
-
-  return (
-    <div className="min-h-0 flex-1 overflow-auto">
-      {menu && (
-        <ContextMenu
-          x={menu.x}
-          y={menu.y}
-          onClose={() => setMenu(null)}
-          items={expressionPresets(sourceType, columns[menu.index], `T.${quote(columns[menu.index].source ?? '')}`).map(({ label, expression }) => ({ label, onSelect: () => set(menu.index, { expression }) }))}
-        />
-      )}
-      <table className="w-full min-w-[600px] table-fixed text-xs">
-        <thead className="sticky top-0 z-10 bg-(--c-14171d)">
-          <tr className="text-left text-[10px] font-medium text-gray-500">
-            <th className="w-9 py-2 pl-4" />
-            <th className="w-[22%] py-2">Source</th>
-            <th className="w-[20%] py-2" title="SQL of the source database that gives the value instead of the column">Expression</th>
-            <th className="w-[20%] py-2">Target</th>
-            <th className="py-2">Type</th>
-            <th className="w-10 py-2 text-center">Null</th>
-            <th className="w-10 py-2 text-center">Key</th>
-          </tr>
-        </thead>
-        <tbody>
-          {columns.map((column, index) => (
-            <tr key={column.source ?? `new-${index}`} className={`border-t border-(--c-252a33) ${column.include ? '' : 'opacity-50'}`}>
-              <td className="pl-4">
-                <input type="checkbox" aria-label={`Copy ${column.source ?? column.target}`} checked={column.include} onChange={(event) => set(index, { include: event.target.checked })} />
-              </td>
-              <td className="truncate py-1 pr-2" title={`${column.source ?? ''} ${column.sourceType}`}>
-                {column.source ? (
-                  <>
-                    <span className="text-gray-200">{column.source}</span> <span className="font-mono text-[10px] text-gray-500">{column.sourceType}</span>
-                  </>
-                ) : (
-                  <button type="button" onClick={() => onChange(columns.filter((_, position) => position !== index))} className="flex items-center gap-1 text-gray-500 hover:text-white">
-                    <Trash2 size={11} /> Expression only
-                  </button>
-                )}
-              </td>
-              <td className="pr-2">
-                <div className="flex items-center">
-                  <input value={column.expression ?? ''} aria-label={`Expression for ${column.target}`} placeholder={column.source ? '' : 'CURRENT_TIMESTAMP'} onChange={(event) => set(index, { expression: event.target.value || null })} className={`${cell} font-mono`} />
-                  {column.source && (
-                    <button
-                      type="button"
-                      title="Usual conversions"
-                      aria-label={`Conversions for ${column.source}`}
-                      onClick={(event) => {
-                        const { left, bottom } = event.currentTarget.getBoundingClientRect();
-                        setMenu({ x: left, y: bottom + 4, index });
-                      }}
-                      className="rounded p-1 text-gray-600 hover:bg-white/5 hover:text-white"
-                    >
-                      <Sparkles size={12} />
-                    </button>
-                  )}
-                </div>
-              </td>
-              <td className="pr-2">
-                {creates && !plan.exists ? (
-                  <input value={column.target} aria-label="Target column" onChange={(event) => set(index, { target: event.target.value })} className={cell} />
-                ) : (
-                  <select
-                    value={targetTypes.has(column.target) ? column.target : ''}
-                    aria-label="Target column"
-                    onChange={(event) => {
-                      const chosen = targetTypes.get(event.target.value);
-                      set(index, chosen ? { target: chosen.name, targetType: chosen.dataType, nullable: chosen.nullable, key: chosen.key, include: true } : { include: false });
-                    }}
-                    className={cell}
-                  >
-                    <option value="">Not copied</option>
-                    {plan.targetColumns.map((item) => (
-                      <option key={item.name} value={item.name}>{item.name}</option>
-                    ))}
-                  </select>
-                )}
-              </td>
-              <td className="pr-2">
-                <input value={column.targetType} aria-label={`Type of ${column.target}`} disabled={!creates} onChange={(event) => set(index, { targetType: event.target.value })} className={`${cell} font-mono`} />
-              </td>
-              <td className="text-center">
-                <input type="checkbox" aria-label={`${column.target} may be NULL`} checked={column.nullable && !column.key} disabled={!creates || column.key} onChange={(event) => set(index, { nullable: event.target.checked })} />
-              </td>
-              <td className="text-center">
-                <button type="button" aria-pressed={column.key} aria-label={`${column.target} is part of the key`} disabled={!creates} onClick={() => set(index, { key: !column.key })} className={`p-1 ${column.key ? 'text-amber-400' : 'text-gray-600 enabled:hover:text-gray-300'}`}>
-                  <Key size={12} />
-                </button>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <button
-        type="button"
-        onClick={() => {
-          const free = plan.targetColumns.find((item) => !columns.some((column) => column.include && column.target === item.name));
-          onChange([...columns, { source: null, expression: '', sourceType: '', target: free?.name ?? 'new_column', targetType: free?.dataType ?? (columns[0]?.targetType || 'INTEGER'), nullable: free?.nullable ?? true, key: false, include: true }]);
-        }}
-        className="m-3 flex items-center gap-1.5 text-[11px] text-blue-400 hover:text-blue-300"
-      >
-        <Plus size={12} /> Column from an expression
-      </button>
-    </div>
-  );
-}
-
 function Rows({
   source,
+  target,
   plan,
   isQuery,
   queryText,
@@ -240,6 +148,7 @@ function Rows({
   onWhere,
 }: {
   source: SchemaRef;
+  target: SchemaRef;
   plan: MigrationTablePlan;
   isQuery: boolean;
   queryText: string;
@@ -248,14 +157,14 @@ function Rows({
   onWhere: (where: string) => void;
 }) {
   const [preview, setPreview] = useState<{ data: MigrationPreview | null; error: string | null; loading: boolean }>({ data: null, error: null, loading: false });
-  const extensions = useMemo(() => sql({ schema: { T: plan.table.columns.flatMap((column) => column.source ?? []) }, defaultTable: 'T' }), [plan.table.columns]);
+  const extensions = useMemo(() => sql({ schema: { T: plan.sourceColumns.map((column) => column.name) }, defaultTable: 'T' }), [plan.sourceColumns]);
   const changedQuery = isQuery && queryText !== (plan.table.query ?? '');
 
   const load = async (count: boolean) => {
     if (plan.error) return;
     setPreview((before) => ({ ...before, loading: true, error: null }));
     try {
-      const data = await migrationsApi.preview(source, plan.table, count);
+      const data = await migrationsApi.preview(source, target, plan.table, count);
       setPreview({ data, error: null, loading: false });
     } catch (error) {
       setPreview({ data: null, error: errorMessage(error, 'The rows could not be read.'), loading: false });
@@ -299,8 +208,11 @@ function Rows({
               <table className="text-xs">
                 <thead className="sticky top-0 bg-(--c-14171d)">
                   <tr>
-                    {preview.data.columns.map((name) => (
-                      <th key={name} className="whitespace-nowrap border-r border-(--c-252a33) px-2 py-1.5 text-left font-medium text-gray-400">{name}</th>
+                    {preview.data.columns.map((name, index) => (
+                      <th key={name} className="whitespace-nowrap border-r border-(--c-252a33) px-2 py-1.5 text-left font-medium text-gray-400">
+                        {name}
+                        {preview.data!.inputs[index].length > 0 && <span className="ml-1 font-normal text-gray-600">from {preview.data!.inputs[index].join(', ')}</span>}
+                      </th>
                     ))}
                   </tr>
                 </thead>
@@ -308,7 +220,10 @@ function Rows({
                   {preview.data.rows.map((row, rowIndex) => (
                     <tr key={rowIndex} className="border-t border-(--c-252a33)">
                       {row.map((value, index) => (
-                        <td key={index} className="max-w-72 truncate border-r border-(--c-252a33) px-2 py-1 text-gray-300">{value ?? <span className="text-gray-600">NULL</span>}</td>
+                        <td key={index} className="max-w-72 truncate border-r border-(--c-252a33) px-2 py-1 text-gray-300">
+                          {preview.data!.inputs[index].length > 0 && <span className="text-gray-500" title={preview.data!.inputs[index].join(', ')}>{preview.data!.before[rowIndex][index].map((before) => before ?? 'NULL').join(', ')} → </span>}
+                          {value ?? <span className="text-gray-600">NULL</span>}
+                        </td>
                       ))}
                     </tr>
                   ))}
@@ -323,7 +238,7 @@ function Rows({
   );
 }
 
-function Ddl({ target, table, targetType, onChange }: { target: SchemaRef; table: MigrationTable; targetType: DatabaseType; onChange: (patch: Partial<MigrationTable>) => void }) {
+function Ddl({ target, table, targetType, onChange, children }: { target: SchemaRef; table: MigrationTable; targetType: DatabaseType; onChange: (patch: Partial<MigrationTable>) => void; children: ReactNode }) {
   const [made, setMade] = useState<{ ddl: string; error: string | null } | null>(null);
   const extensions = useMemo(() => sql(), []);
   const columnsId = JSON.stringify([table.target, table.columns]);
@@ -346,6 +261,7 @@ function Ddl({ target, table, targetType, onChange }: { target: SchemaRef; table
   const edited = table.ddl !== null && table.ddl !== made.ddl;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex shrink-0 items-center gap-3 px-4 pt-2 text-[11px] text-gray-500 empty:hidden">{children}</div>
       <div className="flex shrink-0 items-center gap-3 px-4 py-2 text-[11px] text-gray-500">
         {made.error ? (
           <span className="text-red-400">{made.error}</span>
@@ -361,12 +277,52 @@ function Ddl({ target, table, targetType, onChange }: { target: SchemaRef; table
       <div className="min-h-0 flex-[3] border-y border-(--c-252a33)">
         <CodeEditor value={table.ddl ?? made.ddl} onChange={(ddl) => onChange({ ddl: ddl === made.ddl ? null : ddl })} extensions={extensions} ariaLabel="CREATE TABLE" />
       </div>
-      <div className="px-4 py-2 text-[11px] text-gray-500">Run once the rows are in, because an index slows down loading. Separate statements with an empty line. Foreign keys are not created.</div>
-      <div className="min-h-0 flex-[2] border-t border-(--c-252a33)">
-        <After value={table.after} onChange={(after) => onChange({ after })} extensions={extensions} />
+      <div className="flex min-h-0 flex-[2] flex-col">
+        <Statements table={table} onChange={onChange} />
       </div>
     </div>
   );
+}
+
+/** Indexes of a table that is created for the migration. */
+function Statements({ table, onChange }: { table: MigrationTable; onChange: (patch: Partial<MigrationTable>) => void }) {
+  const extensions = useMemo(() => sql(), []);
+  return (
+    <>
+      <div className="px-4 py-2 text-[11px] text-gray-500">Run once the rows are in, because an index slows down loading. Separate statements with an empty line. Foreign keys are not created.</div>
+      <div className="min-h-0 flex-1 border-t border-(--c-252a33)">
+        <After value={table.after} onChange={(after) => onChange({ after })} extensions={extensions} />
+      </div>
+    </>
+  );
+}
+
+/** Notes on the mapping as it is now; asked for a moment after the last change. */
+function useCheck(source: SchemaRef, target: SchemaRef, plan: MigrationTablePlan): MigrationCheck {
+  const [result, setResult] = useState<{ id: string } & MigrationCheck>({ id: '', warnings: plan.warnings, problem: null });
+  const { table } = plan;
+  const complete = !plan.error && mappingProblem(table) === null;
+  const id = JSON.stringify([table.columns, table.where]);
+  const latest = useRef(table);
+  useEffect(() => {
+    latest.current = table;
+  });
+  useEffect(() => {
+    if (!complete) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      migrationsApi.check(source, target, latest.current).then(
+        (check) => !cancelled && setResult({ id, ...check }),
+        // Starting the migration says what is wrong.
+        () => undefined,
+      );
+    }, 400);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [id, complete, source, target]);
+  return result.id === id || result.id === '' ? result : { warnings: result.warnings, problem: null };
 }
 
 function After({ value, onChange, extensions }: { value: string[]; onChange: (statements: string[]) => void; extensions: ReturnType<typeof sql> }) {

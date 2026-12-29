@@ -30,6 +30,10 @@ export class PlanTableDto {
   @IsString()
   @MaxLength(NAME_MAX)
   target?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  recreate?: boolean;
 }
 
 export class PlanMigrationDto {
@@ -52,6 +56,72 @@ export class PlanMigrationDto {
   tables!: PlanTableDto[];
 }
 
+const OPERATORS = ['eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'between', 'in', 'notIn', 'startsWith', 'endsWith', 'contains', 'empty', 'notEmpty'] as const;
+
+export class ConditionDto {
+  @IsString()
+  @IsNotEmpty({ message: 'Choose the column of the condition.' })
+  @MaxLength(NAME_MAX)
+  column!: string;
+
+  @IsString()
+  @MaxLength(1000)
+  columnType!: string;
+
+  @IsIn(OPERATORS)
+  operator!: (typeof OPERATORS)[number];
+
+  @IsString()
+  @MaxLength(20_000)
+  value!: string;
+
+  @IsString()
+  @MaxLength(4000)
+  to!: string;
+}
+
+export class RuleValueDto {
+  @IsIn(['value', 'column', 'null'])
+  kind!: 'value' | 'column' | 'null';
+
+  @IsString()
+  @MaxLength(20_000)
+  value!: string;
+
+  @IsString()
+  @MaxLength(1000)
+  columnType!: string;
+}
+
+export class RuleCaseDto {
+  @IsIn(['all', 'any'])
+  match!: 'all' | 'any';
+
+  @IsArray()
+  @ArrayMinSize(1, { message: 'A rule needs a condition.' })
+  @ArrayMaxSize(50)
+  @ValidateNested({ each: true })
+  @Type(() => ConditionDto)
+  conditions!: ConditionDto[];
+
+  @ValidateNested()
+  @Type(() => RuleValueDto)
+  value!: RuleValueDto;
+}
+
+export class RuleDto {
+  @IsArray()
+  @ArrayMinSize(1, { message: 'A rule needs a case.' })
+  @ArrayMaxSize(500)
+  @ValidateNested({ each: true })
+  @Type(() => RuleCaseDto)
+  cases!: RuleCaseDto[];
+
+  @ValidateNested()
+  @Type(() => RuleValueDto)
+  otherwise!: RuleValueDto;
+}
+
 export class ColumnDto {
   @ValidateIf((_, value) => value !== null)
   @IsString()
@@ -62,6 +132,16 @@ export class ColumnDto {
   @IsString()
   @MaxLength(SQL_MAX)
   expression!: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20_000)
+  fixed?: string | null;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => RuleDto)
+  rule?: RuleDto | null;
 
   @IsString()
   @MaxLength(1000)
@@ -193,11 +273,15 @@ export class StartMigrationDto {
   options!: OptionsDto;
 }
 
-/** A table of the source or, for its CREATE TABLE, of the target. */
-export class TableAtDto {
+/** A table on its way from the source to the target. */
+export class MappedTableDto {
   @ValidateNested()
   @Type(() => EndpointDto)
-  endpoint!: EndpointDto;
+  source!: EndpointDto;
+
+  @ValidateNested()
+  @Type(() => EndpointDto)
+  target!: EndpointDto;
 
   @ValidateNested()
   @Type(() => TableDto)
@@ -206,4 +290,15 @@ export class TableAtDto {
   @IsOptional()
   @IsBoolean()
   count?: boolean;
+}
+
+/** A table of the target. */
+export class TableAtDto {
+  @ValidateNested()
+  @Type(() => EndpointDto)
+  endpoint!: EndpointDto;
+
+  @ValidateNested()
+  @Type(() => TableDto)
+  table!: TableDto;
 }

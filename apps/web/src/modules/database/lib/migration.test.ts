@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import type { MigrationColumn, MigrationTable, MigrationTablePlan, MigrationTableProgress } from '@tiger-developer-platform/contracts';
+import type { MigrationColumn, MigrationRule, MigrationTable, MigrationTablePlan, MigrationTableProgress } from '@tiger-developer-platform/contracts';
 
-import { DEFAULT_MIGRATION_OPTIONS, destroys, durationText, expressionPresets, remainingMs, runFraction, startProblem, withChoices } from './migration.ts';
+import { DEFAULT_MIGRATION_OPTIONS, destroys, durationText, expressionPresets, isFlagType, mappingProblem, missingColumns, originOf, remainingMs, ruleProblem, ruleText, runFraction, startProblem, unusedColumns, withChoices } from './migration.ts';
 
 const column = (source: string | null, more: Partial<MigrationColumn> = {}): MigrationColumn => ({ source, expression: null, sourceType: 'INT', target: (source ?? 'x').toLowerCase(), targetType: 'integer', nullable: true, key: false, include: true, ...more });
 const plan = (more: Partial<MigrationTablePlan> = {}, table: Partial<MigrationTable> = {}): MigrationTablePlan => ({
   table: { id: '1', source: 'CUST', query: null, where: '', target: 'cust', action: 'append', columns: [column('ID'), column('NAME')], ddl: null, after: [], ...table },
-  exists: false, ddl: '', targetColumns: [], estimatedRows: null, method: 'ranges', warnings: [], error: null, ...more,
+  exists: false, ddl: '', targetColumns: [], sourceColumns: [], estimatedRows: null, method: 'ranges', warnings: [], error: null, ...more,
 });
 const progress = (more: Partial<MigrationTableProgress>): MigrationTableProgress => ({ id: '1', source: '', target: '', status: 'copying', method: 'ranges', created: false, read: 0, written: 0, skipped: 0, rejected: 0, estimatedRows: null, fraction: null, error: null, errors: [], warnings: [], sourceCount: null, targetCount: null, resumable: true, startedAt: null, finishedAt: null, ...more });
 
@@ -27,21 +27,56 @@ describe('migration', () => {
     assert.equal(problem([plan()]), '');
     assert.match(problem([plan(), plan()]), /two tables/);
     assert.match(problem([plan()], { writeMode: 'skip' }), /key/);
-    assert.match(problem([plan({}, { columns: [column(null)] })]), /source/);
+    assert.match(problem([plan({}, { columns: [column(null)] })]), /where its value/);
   });
 
   it('names what is destroyed', () => {
     assert.deepEqual(destroys([plan({}, { action: 'recreate' }), plan({ exists: true }), plan({ exists: true }, { action: 'empty' })]), ['cust: all rows are deleted']);
   });
 
-  it('puts earlier choices on a new plan', () => {
-    const shape = ({ table }: MigrationTablePlan) => table.columns.map(({ target, targetType, include }) => [target, targetType, include]);
-    const earlier = plan({}, { where: 'ID > 5', ddl: 'CREATE …', columns: [column('ID', { targetType: 'bigint' }), column('NAME', { include: false }), column('GONE'), column(null, { expression: '1', target: 'one' })] }).table;
-    const again = withChoices(plan(), earlier);
+  const sources = (...names: string[]) => names.map((name) => ({ name, dataType: 'INT' }));
+  const shape = ({ table }: MigrationTablePlan) => table.columns.map((item) => [item.target, item.source, item.targetType, originOf(item)]);
+  const there = (name: string, more = {}) => ({ name, dataType: 'integer', nullable: true, hasDefault: false, key: false, generated: false, ...more });
+  const rule: MigrationRule = { cases: [{ match: 'any', conditions: [{ column: 'ID', columnType: 'INT', operator: 'eq', value: '1', to: '' }, { column: 'NAME', columnType: 'INT', operator: 'empty', value: '', to: '' }], value: { kind: 'value', value: 'true', columnType: '' } }], otherwise: { kind: 'column', value: 'NAME', columnType: 'INT' } };
+
+  it('puts earlier choices on a table that is created', () => {
+    const earlier = plan({}, { where: 'ID > 5', ddl: 'CREATE …', after: ['CREATE INDEX …'], columns: [column('ID', { targetType: 'bigint' }), column('GONE'), column(null, { fixed: '1', target: 'one' })] }).table;
+    const fresh = plan({ sourceColumns: sources('ID', 'NAME') });
+    const again = withChoices(fresh, earlier);
     assert.equal(again.table.where, 'ID > 5');
-    assert.deepEqual(shape(again), [['id', 'bigint', true], ['name', 'integer', false], ['one', 'integer', true]]);
-    const existing = withChoices(plan({ exists: true, targetColumns: [{ name: 'id', dataType: 'integer', nullable: false, hasDefault: false, key: true }] }), earlier);
-    assert.deepEqual(shape(existing), [['id', 'integer', true], ['name', 'integer', false]]);
+    assert.equal(again.table.ddl, 'CREATE …');
+    assert.deepEqual(shape(again), [['id', 'ID', 'bigint', 'column'], ['one', null, 'integer', 'fixed'], ['name', 'NAME', 'integer', 'column']]);
+    // For another database its own types are taken, and statements that name the old place are not.
+    const other = withChoices(fresh, earlier, { sameType: false });
+    assert.equal(shape(other)[0][2], 'integer');
+    assert.deepEqual([other.table.ddl, other.table.after], [null, []]);
+  });
+
+  it('puts an earlier mapping on a table that exists', () => {
+    const planned = plan({ exists: true, sourceColumns: sources('ID', 'NAME', 'A'), targetColumns: [there('id'), there('a'), there('v'), there('name')] }, { columns: [column('ID'), column('A', { target: 'a' }), column(null, { target: 'v', include: false }), column('NAME')] });
+    const earlier = plan({}, { action: 'recreate', columns: [column('A', { target: 'V' }), column(null, { target: 'name', rule }), column('GONE', { target: 'id' })] }).table;
+    const again = withChoices(planned, earlier);
+    // A goes to v, so it is not matched with a any more; the source of id is gone.
+    assert.deepEqual(shape(again).map(([target, source, , kind]) => [target, source, kind]), [['id', null, 'none'], ['a', null, 'none'], ['v', 'A', 'column'], ['name', null, 'rule']]);
+    assert.equal(again.table.action, 'append');
+    assert.deepEqual(again.lost, ['id']);
+  });
+
+  it('shows what is missing and what is left out', () => {
+    const mapped = plan({ exists: true, sourceColumns: sources('ID', 'NAME', 'REST'), targetColumns: [there('id'), there('must', { nullable: false }), there('auto', { nullable: false, hasDefault: true })] }, { columns: [column(null, { target: 'id', rule }), column(null, { target: 'must', include: false }), column(null, { target: 'auto', include: false })] });
+    assert.deepEqual(missingColumns(mapped), ['must']);
+    assert.deepEqual(unusedColumns(mapped), ['REST']);
+    assert.equal(mappingProblem(mapped.table), null);
+    assert.match(mappingProblem({ ...mapped.table, columns: [column(null, { target: 'x', expression: ' ' })] }) ?? '', /SQL expression/);
+    assert.match(mappingProblem({ ...mapped.table, columns: [column('ID', { target: 'x' }), column('NAME', { target: 'x' })] }) ?? '', /two columns/);
+  });
+
+  it('describes rules', () => {
+    assert.equal(ruleText(rule), 'if ID is 1 or NAME is empty → "true"; otherwise NAME');
+    assert.equal(ruleProblem(rule), null);
+    assert.match(ruleProblem({ ...rule, cases: [{ ...rule.cases[0], conditions: [{ ...rule.cases[0].conditions[0], operator: 'between' }] }] }) ?? '', /upper limit/);
+    assert.ok(['NUMBER(1,0)', 'boolean', 'CHAR(1)', 'bit', 'TINYINT(1)'].every(isFlagType));
+    assert.ok(!['NUMBER(10,0)', 'CHAR(10)', 'bigint'].some(isFlagType));
   });
 
   it('offers conversions that fit the column', () => {

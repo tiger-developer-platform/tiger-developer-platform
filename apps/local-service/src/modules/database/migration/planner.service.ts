@@ -1,17 +1,66 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import type { MigrationColumn, MigrationEndpoint, MigrationPreview, MigrationTable, MigrationTablePlan, PlanMigrationPayload } from '@tiger-developer-platform/contracts';
+import type { DatabaseType, MigrationCheck, MigrationColumn, MigrationEndpoint, MigrationPreview, MigrationTable, MigrationTablePlan, PlanMigrationPayload } from '@tiger-developer-platform/contracts';
 
 import { ConnectionContextService } from '../drivers/connection-context.service';
+import { assertWritable } from '../drivers/read-only';
 import { errorText } from '../drivers/transaction-sessions.service';
-import { columnsOf, estimateRows, indexesOf, rangeKeyOf, rowsOf, type CatalogColumn, type Endpoint } from './catalog';
+import { columnsOf, createTable, estimateRows, indexesOf, rangeKeyOf, rowsOf, type CatalogColumn, type Endpoint } from './catalog';
 import { lossOf, parseType, renderType, targetName } from './column-types';
+import { cellOf, included, selectionOf, type Origin } from './selection';
 import { countSql, fromClause, sourceSelect } from './source-sql';
 import { createIndexDdl, createTableDdl } from './target-ddl';
+import type { CellValue } from './values';
 
 const PREVIEW_ROWS = 50;
 const PREVIEW_TIMEOUT_MS = 60_000;
 /** Tables looked at together. */
 const PLAN_LANES = 4;
+
+/** Copied columns whose type holds less than the source's. */
+function lossesOf(from: DatabaseType, to: DatabaseType, table: MigrationTable): string[] {
+  return included(table).flatMap((column) => {
+    if (typeof column.fixed === 'string' || column.rule || column.expression?.trim() || !column.source) return [];
+    const loss = lossOf(parseType(from, column.sourceType), parseType(to, column.targetType));
+    return loss ? [`${column.source} (${column.sourceType} → ${column.targetType}): ${loss}.`] : [];
+  });
+}
+
+/** The first mistake in a mapping that can be told without reading rows, such as a fixed text for a number. */
+export function mappingProblem(source: Endpoint, target: Endpoint, table: MigrationTable): string | null {
+  let current = '';
+  try {
+    const { expressions, origins } = selectionOf(source, table);
+    sourceSelect(source, table, expressions);
+    included(table).forEach((column, index) => {
+      current = `${column.target}: `;
+      cellOf(origins[index], parseType(target.connection.type, column.targetType), { trimChar: true, target: target.connection.type, nullable: column.nullable });
+    });
+    return null;
+  } catch (error) {
+    return `${current}${errorText(error)}`;
+  }
+}
+
+/** Values as the target gets them where that differs from what is read: rules, fixed values, true and false. */
+function previewCell(origin: Origin, database: DatabaseType, column: MigrationColumn): (row: CellValue[]) => unknown {
+  const type = parseType(database, column.targetType);
+  const convert = (item: Origin): ((row: CellValue[]) => unknown) => {
+    if (item.from === 'rule') {
+      const cases = item.cases.map(convert);
+      return (row) => cases[Number(row[item.index])](row);
+    }
+    if (item.from === 'cell' && type.kind !== 'boolean') return (row) => row[item.index];
+    const cell = cellOf(item, type, { trimChar: true, target: database, nullable: column.nullable });
+    return (row) => {
+      try {
+        return cell(row);
+      } catch (error) {
+        return `⚠ ${errorText(error)}`;
+      }
+    };
+  };
+  return convert(origin);
+}
 
 /** Works out how tables of one database are made and filled in another. Changes nothing. */
 @Injectable()
@@ -38,9 +87,9 @@ export class MigrationPlannerService {
           const draft: MigrationTable = { id: String(index), source: table.source ?? null, query: table.query ?? null, where: '', target: found?.name ?? wanted, action: 'append', columns: [], ddl: null, after: [] };
           try {
             if (found?.type === 'view') throw new Error(`${found.name} is a view in the target.`);
-            plans[index] = await this.planTable(source, target, draft, found !== undefined, payload.naming);
+            plans[index] = await this.planTable(source, target, draft, found !== undefined, found !== undefined && (table.recreate ?? false), payload.naming);
           } catch (error) {
-            plans[index] = { table: draft, exists: found !== undefined, ddl: '', targetColumns: [], estimatedRows: null, method: 'stream', warnings: [], error: errorText(error) };
+            plans[index] = { table: draft, exists: found !== undefined, ddl: '', targetColumns: [], sourceColumns: [], estimatedRows: null, method: 'stream', warnings: [], error: errorText(error) };
           }
         }
       }),
@@ -48,58 +97,58 @@ export class MigrationPlannerService {
     return plans;
   }
 
-  private async planTable(source: Endpoint, target: Endpoint, table: MigrationTable, exists: boolean, naming: PlanMigrationPayload['naming']): Promise<MigrationTablePlan> {
+  private async planTable(source: Endpoint, target: Endpoint, table: MigrationTable, exists: boolean, recreate: boolean, naming: PlanMigrationPayload['naming']): Promise<MigrationTablePlan> {
+    const creates = !exists || recreate;
     const [from, to, indexes, estimatedRows] = await Promise.all([
       table.source ? columnsOf(source, table.source) : this.queryColumns(source, table),
       exists ? columnsOf(target, table.target) : Promise.resolve([]),
-      table.source && !exists ? indexesOf(source, table.source) : Promise.resolve([]),
+      table.source && creates ? indexesOf(source, table.source) : Promise.resolve([]),
       table.source ? estimateRows(source, table.source) : Promise.resolve(null),
     ]);
     if (from.length === 0) throw new Error('The source has no columns, or was not found.');
     const targetType = target.connection.type;
-    const warnings: string[] = [];
 
-    const columns = from.map((column): MigrationColumn => {
-      const name = targetName(column.name, targetType, naming);
-      const match = to.find((item) => item.name === column.name) ?? to.find((item) => item.name.toLowerCase() === column.name.toLowerCase());
-      const type = parseType(source.connection.type, column.dataType);
-      return {
-        source: column.name,
-        expression: null,
-        sourceType: column.dataType,
-        target: match?.name ?? name,
-        targetType: match?.dataType ?? renderType(targetType, type, column.isPrimaryKey),
-        nullable: match ? match.nullable : column.nullable,
-        key: match ? match.isPrimaryKey : column.isPrimaryKey,
-        // The target computes the value itself, or has no such column.
-        include: exists ? match !== undefined && !match.generated : true,
-      };
-    });
+    const columns = creates
+      ? from.map(
+          (column): MigrationColumn => ({
+            source: column.name,
+            expression: null,
+            sourceType: column.dataType,
+            target: targetName(column.name, targetType, naming),
+            targetType: renderType(targetType, parseType(source.connection.type, column.dataType), column.isPrimaryKey),
+            nullable: column.nullable,
+            key: column.isPrimaryKey,
+            include: true,
+          }),
+        )
+      : // Columns the target computes itself are not offered.
+        to.filter((column) => !column.generated).map((column): MigrationColumn => {
+          const match = from.find((item) => item.name === column.name) ?? from.find((item) => item.name.toLowerCase() === column.name.toLowerCase());
+          return {
+            source: match?.name ?? null,
+            expression: null,
+            sourceType: match?.dataType ?? '',
+            target: column.name,
+            targetType: column.dataType,
+            nullable: column.nullable,
+            key: column.isPrimaryKey,
+            include: match !== undefined,
+          };
+        });
+    if (columns.length === 0) throw new Error(`${table.target} has no columns that can be written.`);
     table.columns = columns;
+    if (recreate) table.action = 'recreate';
 
-    for (const column of columns) {
-      if (!column.include) {
-        if (exists) warnings.push(`${column.source}: the target has no such column that can be written; it is left out.`);
-        continue;
-      }
-      const loss = lossOf(parseType(source.connection.type, column.sourceType), parseType(targetType, column.targetType));
-      if (loss) warnings.push(`${column.source} (${column.sourceType} → ${column.targetType}): ${loss}.`);
-    }
-    for (const column of to) {
-      if (!column.nullable && column.defaultValue === null && !column.generated && !columns.some((item) => item.include && item.target === column.name)) {
-        warnings.push(`${column.name}: the target needs a value, and the source has no such column. Give an expression for it.`);
-      }
-    }
-
-    if (!exists) table.after = createIndexDdl(targetType, target.driver.dialect, target.schema, table.target, columns, indexes);
+    if (creates) table.after = createIndexDdl(targetType, target.driver.dialect, target.schema, table.target, columns, indexes);
     return {
       table,
       exists,
       ddl: this.ddl(target, table),
-      targetColumns: to.map((column) => ({ name: column.name, dataType: column.dataType, nullable: column.nullable, hasDefault: column.defaultValue !== null || column.generated, key: column.isPrimaryKey })),
+      targetColumns: to.map((column) => ({ name: column.name, dataType: column.dataType, nullable: column.nullable, hasDefault: column.defaultValue !== null || column.generated, key: column.isPrimaryKey, generated: column.generated })),
+      sourceColumns: from.map((column) => ({ name: column.name, dataType: column.dataType })),
       estimatedRows,
       method: table.source && (await rangeKeyOf(source, table.source, from).catch(() => null)) ? 'ranges' : 'stream',
-      warnings,
+      warnings: lossesOf(source.connection.type, targetType, table),
       error: null,
     };
   }
@@ -134,11 +183,32 @@ export class MigrationPlannerService {
     return this.ddl(await this.endpoint(target), table);
   }
 
+  /** Runs the CREATE TABLE, so that the mapping can be made with the real table. */
+  async create(targetRef: MigrationEndpoint, table: MigrationTable): Promise<void> {
+    const target = await this.endpoint(targetRef);
+    assertWritable(target.connection);
+    await createTable(target, table);
+  }
+
+  async check(sourceRef: MigrationEndpoint, targetRef: MigrationEndpoint, table: MigrationTable): Promise<MigrationCheck> {
+    const [source, target] = await Promise.all([this.endpoint(sourceRef), this.endpoint(targetRef)]);
+    return { warnings: lossesOf(source.connection.type, target.connection.type, table), problem: mappingProblem(source, target, table) };
+  }
+
   /** First rows a table's copy would read, and how many there are. */
-  async preview(sourceRef: MigrationEndpoint, table: MigrationTable, count: boolean): Promise<MigrationPreview> {
-    const source = await this.endpoint(sourceRef);
-    const sql = sourceSelect(source, table);
-    const included = table.columns.filter((column) => column.include);
+  async preview(sourceRef: MigrationEndpoint, targetRef: MigrationEndpoint, table: MigrationTable, count: boolean): Promise<MigrationPreview> {
+    const [source, target] = await Promise.all([this.endpoint(sourceRef), this.endpoint(targetRef)]);
+    const { expressions, origins } = selectionOf(source, table);
+    const used = included(table);
+    const inputs = used.map((column) => {
+      if (typeof column.fixed === 'string') return [];
+      if (column.rule) return [...new Set(column.rule.cases.flatMap((item) => item.conditions.map((condition) => condition.column)))];
+      return column.expression?.trim() && column.source ? [column.source] : [];
+    });
+    // Read after the selection, only to be shown beside the result.
+    const shown = [...new Set(inputs.flat())];
+    const sql = sourceSelect(source, table, [...expressions, ...shown.map((name) => `T.${source.driver.dialect.quoteIdentifier(name)}`)]);
+    const cells = used.map((column, index) => previewCell(origins[index], target.connection.type, column));
     const [{ columns, rows }, counted] = await Promise.all([
       source.driver.executeQuery(source.connection, source.password, sql, [], { maxRows: PREVIEW_ROWS, timeoutMs: PREVIEW_TIMEOUT_MS }),
       count ? rowsOf(source, countSql(source, table)) : Promise.resolve(null),
@@ -146,8 +216,13 @@ export class MigrationPlannerService {
     const text = (value: unknown) => (value === null || value === undefined ? null : typeof value === 'object' ? JSON.stringify(value) : String(value).slice(0, 500));
     return {
       sql,
-      columns: included.map((column) => column.target),
-      rows: rows.map((row) => columns.map((name) => text(row[name]))),
+      columns: used.map((column) => column.target),
+      rows: rows.map((row) => {
+        const values = columns.map((name) => row[name] as CellValue);
+        return cells.map((cell) => text(cell(values)));
+      }),
+      inputs,
+      before: rows.map((row) => inputs.map((names) => names.map((name) => text(row[columns[expressions.length + shown.indexOf(name)]])))),
       count: counted ? Number(counted[0]?.n) : null,
     };
   }

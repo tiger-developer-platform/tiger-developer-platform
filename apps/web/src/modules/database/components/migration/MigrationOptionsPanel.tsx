@@ -58,7 +58,7 @@ export default function MigrationOptionsPanel({
       <div>
         <label htmlFor="migration-parallel" className={fieldLabel}>Parallel connections</label>
         <NumberField id="migration-parallel" value={options.parallel} min={1} max={8} onChange={(parallel) => set({ parallel })} suffix="per side" />
-        <p className={hintClass}>More is faster, and more load on both databases.</p>
+        <p className={hintClass}>More is faster, and more load on both databases. Tables under about 50,000 rows are read by one.</p>
       </div>
 
       <div>

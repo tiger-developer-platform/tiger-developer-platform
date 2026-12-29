@@ -55,6 +55,40 @@ function timestampText(text: string, type: ColumnType): string {
   return `${day} ${pad(utc.getUTCHours())}:${pad(utc.getUTCMinutes())}:${pad(utc.getUTCSeconds())}${fraction(digits, type.scale)}`;
 }
 
+/** A value the user typed, as the target column takes it; an error when it does not fit. */
+export function fixedValue(text: string | null, to: ColumnType, options: ConvertOptions): CellValue {
+  if (text === null) return null;
+  const refuse = (what: string) => new Error(`"${text.slice(0, 50)}" is not ${what}`);
+  const typed = text.trim();
+  const flag = /^(true|false)$/i.test(typed) ? /^true$/i.test(typed) : null;
+  let value = text;
+  switch (to.kind) {
+    case 'integer':
+    case 'decimal':
+    case 'float':
+      // Databases without a type for true and false keep them as 1 and 0.
+      value = flag === null ? typed : String(Number(flag));
+      if (!(to.kind === 'integer' ? /^[+-]?\d+$/ : /^[+-]?\d+(\.\d+)?(e[+-]?\d+)?$/i).test(value)) throw refuse(to.kind === 'integer' ? 'a whole number' : 'a number');
+      break;
+    case 'boolean':
+      if (!typed) throw refuse('true or false');
+      break;
+    case 'date':
+    case 'timestamp':
+    case 'timestamptz':
+      if (!DATE_TIME.test(typed)) throw refuse('a date like 2024-12-31 or 2024-12-31 23:59:59');
+      break;
+    case 'time':
+      if (!TIME.test(typed)) throw refuse('a time like 23:59:59');
+      break;
+    case 'char':
+    case 'varchar':
+      if (to.size === 1 && flag !== null) value = flag ? 'Y' : 'N';
+      if (to.size !== undefined && value.length > to.size) throw new Error(`"${text.slice(0, 50)}" is longer than ${to.size} characters`);
+  }
+  return converter({ kind: 'text' }, to, options)(value);
+}
+
 /** Function that turns the values of a source column into what the target column takes. */
 export function converter(from: ColumnType, to: ColumnType, options: ConvertOptions): (value: CellValue) => CellValue {
   const { target } = options;

@@ -92,13 +92,22 @@ MongoDB is supported with mongosh syntax; see [Database notes](#database-notes).
 
 ### Data migration
 
-**View > Data Migration**, or **Copy to Another Database…** on a table or schema in the explorer, copies tables between any two SQL databases.
+**Migration** below the explorer (also **View > Data Migration…**), or **Copy to Another Database…** on a table or schema, copies tables between any two SQL databases.
 
 1. Choose where the data comes from and where it goes, and select the tables. A query can be a source too.
-2. For each table, check the **Columns** (target name and type, and an SQL expression of the source where the value has to change, such as a date kept as the number `20240131`), write a condition under **Condition & Preview** to copy only some rows, and read or edit the `CREATE TABLE` under **Create Table**. A table that exists in the target can be added to, emptied first, or dropped and created again.
-3. Start. The run goes on in the background, also when its tab is closed. A stopped or failed run is found under **Earlier runs** and goes on where it was, also after the app was closed.
+2. A table that is missing in the target gets a `CREATE TABLE` with fitting types. Edit it if you like and press **Create table**, or **Create … missing tables** for all of them. Tables left as they are get created when the migration starts. A table that exists can be added to, emptied first, or dropped and created again.
+3. Under **Mapping**, every column of the target shows where its value comes from. Columns of the same name are matched; change any of them to:
+   - another **source column**; one column can fill several. The sparkle button has the usual conversions, such as a date kept as the number `20240131`.
+   - a **rule**: "if STATUS is A then true, otherwise false", with as many cases and conditions as needed, on any column. A row without a value counts as "is not A".
+   - a **fixed value** for every row, or an **SQL expression** of the source database (the table is called `T`).
 
-**Speed.** A table with a single-column number key (or, on IBM i, any table with one member) is read in parts by several connections at once; others are read in one go. Rows are written the way each database loads fastest: `COPY` on PostgreSQL, multi-row `INSERT` on MySQL, array binding on Oracle, JSON rowsets on SQL Server, JDBC batches on IBM i and Db2. Indexes are created after the rows. Foreign keys, triggers, defaults and identity settings are not copied.
+   Columns left empty get their default. Those that need a value are red. In rules and fixed values, `true` and `false` are written the way the column holds them: 1 and 0 in a number, `Y` and `N` in a one-letter text.
+4. Write a condition under **Condition & Preview** to copy only some rows, and look at the result: for rules and expressions the old value is shown beside the new one.
+5. Start. The run goes on in the background, also when its tab is closed. A stopped or failed run is found under **Earlier runs** and goes on where it was, also after the app was closed.
+
+**Mappings** keeps a mapping under a name. Used again, it takes the connections chosen on the screen, so that what was tried in a test database can be run in production; there it never empties or drops a table by itself.
+
+**Speed.** Tables under about 50,000 rows are read by one connection. A larger table with a single-column number key (or, on IBM i, any table with one member) is read in parts by several connections at once; others are read in one go. Rows are written the way each database loads fastest: `COPY` on PostgreSQL, multi-row `INSERT` on MySQL, array binding on Oracle, JSON rowsets on SQL Server, JDBC batches on IBM i and Db2. Indexes are created after the rows. Foreign keys, triggers, defaults and identity settings are not copied.
 
 **Locks.** The source is only read, over connections of its own and in a way that takes no row locks where the database allows it: without commitment control on IBM i, from row versions on Oracle, PostgreSQL and MySQL, and on SQL Server when snapshot isolation is on. Otherwise SQL Server and Db2 take short shared locks, unless **Read uncommitted rows** is on. The target gets short transactions (**Rows per commit**), so no lock is held for long; emptying or dropping a table locks it for a moment. A **speed limit** spares a system people are working on.
 
