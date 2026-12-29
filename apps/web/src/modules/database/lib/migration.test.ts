@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 
 import type { MigrationColumn, MigrationRule, MigrationTable, MigrationTablePlan, MigrationTableProgress } from '@tiger-developer-platform/contracts';
 
-import { DEFAULT_MIGRATION_OPTIONS, destroys, durationText, expressionPresets, fromColumn, isFlagType, isNumberType, mappingProblem, missingColumns, originOf, remainingMs, ruleProblem, ruleText, runFraction, startProblem, unusedColumns, withChoices } from './migration.ts';
+import { bytesText, sideSpeed, DEFAULT_MIGRATION_OPTIONS, destroys, durationText, expressionPresets, fromColumn, isFlagType, isNumberType, mappingProblem, missingColumns, originOf, remainingMs, ruleProblem, ruleText, runFraction, startProblem, unusedColumns, withChoices } from './migration.ts';
 
 const column = (source: string | null, more: Partial<MigrationColumn> = {}): MigrationColumn => ({ source, expression: null, sourceType: 'INT', target: (source ?? 'x').toLowerCase(), targetType: 'integer', nullable: true, key: false, include: true, ...more });
 const plan = (more: Partial<MigrationTablePlan> = {}, table: Partial<MigrationTable> = {}): MigrationTablePlan => ({
@@ -19,6 +19,19 @@ describe('migration', () => {
     assert.equal(remainingMs({ progress: [progress({ fraction: 0.25 })], activeMs: 10_000, status: 'running' }), 30_000);
     assert.equal(remainingMs({ progress: [progress({ fraction: 0.25 }), progress({ status: 'waiting' })], activeMs: 10_000, status: 'running' }), null);
     assert.equal(durationText(3_725_000), '1 h 2 min');
+  });
+
+  it('writes sizes', () => {
+    assert.deepEqual([0, 999, 1500, 99_960, 999_600, 12_345_678, 5e12].map(bytesText), ['0 B', '999 B', '1.5 KB', '100 KB', '1.0 MB', '12.3 MB', '5.0 TB']);
+  });
+
+  it('tells the speed of each side', () => {
+    const stats = { peakSource: 4, peakTarget: 4, batches: 10, rowsRead: 50_000, rowsWritten: 40_000, bytes: 5_000_000, readMs: 200, writeMs: 4000, retries: 0 };
+    const side = { open: 4, limit: null, others: 6 };
+    const activity = { parallel: 4, slower: null, parts: null, step: null, connections: [], source: { ...side, busy: 0.25, rowsPerSecond: 2000 }, target: { ...side, busy: 0.95, rowsPerSecond: 1900 } };
+    assert.deepEqual(sideSpeed({ activity, activeMs: 20_000 }, stats, 'source'), { now: 2000, possible: 8000, average: 2500, bytesPerSecond: 200_000, batchMs: 20 });
+    assert.deepEqual(sideSpeed({ activity, activeMs: 20_000 }, stats, 'target'), { now: 1900, possible: null, average: 2000, bytesPerSecond: 190_000, batchMs: 400 });
+    assert.deepEqual(sideSpeed({ activity: null, activeMs: 20_000 }, stats, 'target'), { now: null, possible: null, average: 2000, bytesPerSecond: 200_000, batchMs: 400 });
   });
 
   it('tells why it cannot start', () => {

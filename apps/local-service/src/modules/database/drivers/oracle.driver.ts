@@ -7,7 +7,7 @@ import { randomBytes } from 'node:crypto';
 import { ConnectionProfile } from '../connections/connections.service';
 import type { ActivityAction, ActivitySnapshot } from '@tiger-developer-platform/contracts';
 import { type ActivityRow, ORACLE_ACTIVITY_SQL, oracleActivity, oracleSessionId } from './activity';
-import { ACQUIRE_TIMEOUT_MS, EDIT_STATEMENT_TIMEOUT_MS, POOL_SIZE } from './connection-limits';
+import { ACQUIRE_TIMEOUT_MS, connectionShares, EDIT_STATEMENT_TIMEOUT_MS } from './connection-limits';
 import {
   DriverSession,
   assertAffectedRows,
@@ -196,7 +196,7 @@ export class OracleDriver implements DatabaseDriver {
   };
 
   private getPool(connection: ConnectionProfile, password: string | null) {
-    return this.pools.get(connection, password, () => this.createPool(connection, password, POOL_SIZE));
+    return this.pools.get(connection, password, () => this.createPool(connection, password, connectionShares(connection).pool));
   }
 
   private async createPool(connection: ConnectionProfile, password: string | null, size: number) {

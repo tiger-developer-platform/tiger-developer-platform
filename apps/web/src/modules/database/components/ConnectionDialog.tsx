@@ -67,6 +67,8 @@ export interface ConnectionConfig {
   environment?: ConnectionEnvironment | null;
   /** Allow read statements only. */
   readOnly?: boolean;
+  /** Most connections the app may open; null for no limit. */
+  maxConnections?: number | null;
   /** MongoDB settings (auth database, DNS seed list). */
   mongo?: MongoConnectionOptions;
 }
@@ -149,6 +151,7 @@ export default function ConnectionDialog({
       : null,
   );
   const [readOnly, setReadOnly] = useState(initialOptions.readOnly === true);
+  const [maxConnections, setMaxConnections] = useState(String(initialOptions.maxConnections ?? ''));
   const [authSource, setAuthSource] = useState(initialOptions.mongo?.authSource ?? '');
   const [srv, setSrv] = useState(initialOptions.mongo?.srv === true);
 
@@ -223,6 +226,9 @@ export default function ConnectionDialog({
     else setDatabase(path);
   };
 
+  // ClickHouse and MongoDB do not count sessions per user this way.
+  const hasConnectionLimit = info.server && type !== 'clickhouse' && type !== 'mongodb';
+
   const buildConfig = (): ConnectionConfig => ({
     name,
     type,
@@ -237,6 +243,7 @@ export default function ConnectionDialog({
       username,
       ...(password && { password }),
       sslMode,
+      maxConnections: hasConnectionLimit && maxConnections !== '' ? Number(maxConnections) : null,
       ssh: { ...ssh, enabled: ssh.enabled && Boolean(ssh.host && ssh.username) },
       ...(sshSecret && { sshSecret }),
     }),
@@ -636,6 +643,27 @@ export default function ConnectionDialog({
                       {sslMode === 'prefer' && info.sslNoNegotiation
                         ? `${info.label} does not negotiate SSL automatically, so Prefer connects without SSL. Choose Require to use TLS.`
                         : sslModes.find(([value]) => value === sslMode)?.[2]}
+                    </p>
+                  </div>
+                )}
+
+                {hasConnectionLimit && (
+                  <div>
+                    <label className={labelClass} htmlFor="connection-max">Connection limit</label>
+                    <input
+                      id="connection-max"
+                      type="number"
+                      min={5}
+                      max={200}
+                      step={1}
+                      value={maxConnections}
+                      placeholder="No limit"
+                      onChange={(event) => setMaxConnections(event.target.value)}
+                      className={inputClass}
+                    />
+                    <p className={hintClass}>
+                      Most connections the app opens here at once, 5 or more. Set it below the sessions the database allows your user. Up to half, at most 5,
+                      are for the explorer and query tabs, one is for the Activity Monitor, and data migrations share the rest.
                     </p>
                   </div>
                 )}

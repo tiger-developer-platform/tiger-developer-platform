@@ -126,6 +126,7 @@ export function buildConnectionsFile(
       const exportedOptions: ConnectionOptions = {
         ...(stored.environment && { environment: stored.environment }),
         ...(stored.readOnly && { readOnly: true }),
+        ...(stored.maxConnections && { maxConnections: stored.maxConnections }),
         ...(stored.mongo && { mongo: stored.mongo }),
         ...(stored.ssh?.enabled && {
           ssh: {
@@ -201,6 +202,7 @@ function sanitizeOptions(raw: unknown): ConnectionOptions {
     options.environment = raw.environment as ConnectionEnvironment;
   }
   if (raw.readOnly === true) options.readOnly = true;
+  if (Number.isInteger(raw.maxConnections) && Number(raw.maxConnections) >= 5 && Number(raw.maxConnections) <= 200) options.maxConnections = Number(raw.maxConnections);
   if (isObject(raw.mongo)) {
     const authSource = text(raw.mongo.authSource, 200);
     options.mongo = {

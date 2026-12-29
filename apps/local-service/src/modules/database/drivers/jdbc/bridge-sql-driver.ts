@@ -11,6 +11,7 @@ import type {
 import { PoolRegistry } from '../pool-registry';
 import { withResultSets, writeSet } from '../result-sets';
 import { splitOracleScript, stripTrailingSemicolons } from '../sql-splitter';
+import { connectionShares } from '../connection-limits';
 import { JdbcBridge, type JdbcQueryResult } from './jdbc-bridge';
 
 type Row = Record<string, unknown>;
@@ -76,6 +77,7 @@ export abstract class BridgeSqlDriver {
       url,
       user: connection.username,
       password,
+      poolSize: connectionShares(connection).pool,
       properties: { ...properties, ...extra },
       driverClass: this.custom?.driverClass || driverClass,
       ...(this.custom && { jars: this.custom.jars }),

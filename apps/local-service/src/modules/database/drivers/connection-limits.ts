@@ -1,3 +1,5 @@
+import { parseOptions, type ConnectionProfile } from '../connections/connections.service';
+
 /**
  * Database connection limits. The pool of each connection profile opens at most
  * POOL_SIZE connections (idle ones close after 60 s). Manual transaction tabs
@@ -7,6 +9,28 @@
  */
 export const POOL_SIZE = 5;
 export const MAX_DEDICATED_CONNECTIONS = 3;
+
+export interface ConnectionShares {
+  /** Size of the pool of the explorer, query tabs and scripts. */
+  pool: number;
+  /** Of the pool, how many may be held for long. */
+  dedicated: number;
+  /** For the Activity Monitor and for cancelling, which must work when the pool is full. */
+  monitor: number;
+  /** Connections of all migrations together; Infinity without a limit. */
+  migrations: number;
+}
+
+/**
+ * Splits the connections a profile may open. The shares are fixed, so that no
+ * part of the app can wait for a connection that another one holds.
+ */
+export function connectionShares(connection: Pick<ConnectionProfile, 'options_json'>): ConnectionShares {
+  const most = parseOptions(connection.options_json).maxConnections;
+  if (!most) return { pool: POOL_SIZE, dedicated: MAX_DEDICATED_CONNECTIONS, monitor: 1, migrations: Infinity };
+  const pool = Math.min(POOL_SIZE, Math.max(2, Math.floor(most / 2)));
+  return { pool, dedicated: Math.min(MAX_DEDICATED_CONNECTIONS, pool - 1), monitor: 1, migrations: Math.max(2, most - pool - 1) };
+}
 
 /** Maximum wait for a connection when the pool is full. */
 export const ACQUIRE_TIMEOUT_MS = 15_000;

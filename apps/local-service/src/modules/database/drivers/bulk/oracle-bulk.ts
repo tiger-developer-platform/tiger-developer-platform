@@ -23,6 +23,16 @@ async function connect(attributes: oracledb.ConnectionAttributes): Promise<Conne
   }
 }
 
+/** The session's SID; needs no privilege, unlike V$SESSION. */
+async function sessionOf(connection: Connection): Promise<string | null> {
+  try {
+    const { rows } = await connection.execute<string[]>(`SELECT SYS_CONTEXT('USERENV', 'SID') FROM DUAL`, [], { outFormat: oracledb.OUT_FORMAT_ARRAY });
+    return rows?.[0]?.[0] ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** Dates as text, so that they are not converted to this computer's time zone. */
 export function oracleSelect(expression: string, type: ColumnType): string {
   if (type.kind === 'timestamp') return `TO_CHAR(${expression}, '${DATE_TIME}${type.scale ? '.FF9' : ''}')`;
@@ -34,7 +44,9 @@ export function oracleSelect(expression: string, type: ColumnType): string {
 
 export async function openOracleReader(attributes: oracledb.ConnectionAttributes): Promise<BulkReader> {
   const connection = await connect(attributes);
+  const session = await sessionOf(connection);
   return {
+    session,
     async *read(sql, limits) {
       // Oracle's readers take no locks, and see the data as it was when the query started.
       const size = Math.min(limits.rows, 5000);
@@ -90,7 +102,9 @@ export async function openOracleWriter(attributes: oracledb.ConnectionAttributes
     await connection.close().catch(() => undefined);
     throw error;
   }
+  const session = await sessionOf(connection);
   return {
+    session,
     async write(rows) {
       const { columns } = target;
       const sizes = columns.map(() => 1);

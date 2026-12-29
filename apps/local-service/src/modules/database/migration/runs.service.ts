@@ -1,12 +1,15 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import type { MigrationDefinition, MigrationRun, MigrationRunStatus, MigrationRunSummary, MigrationTable, MigrationTableProgress } from '@tiger-developer-platform/contracts';
+import type { MigrationDefinition, MigrationRun, MigrationRunStatus, MigrationRunSummary, MigrationStats, MigrationTable, MigrationTableProgress } from '@tiger-developer-platform/contracts';
 import { randomUUID } from 'node:crypto';
 
 import { StorageService } from '../../../core/storage/storage.service';
 import { ConnectionsService } from '../connections/connections.service';
 import type { BulkReader } from '../drivers/bulk/bulk';
+import { connectionShares } from '../drivers/connection-limits';
 import { assertWritable } from '../drivers/read-only';
 import { errorText } from '../drivers/transaction-sessions.service';
+import type { Endpoint } from './catalog';
+import { newStats, RunMonitor, sessionLimit } from './monitor';
 import { mappingProblem, MigrationPlannerService } from './planner.service';
 import { StoppedError, TableCopy, type CopyContext, type TableState } from './table-copy';
 
@@ -20,6 +23,7 @@ interface RunState {
   tables: TableState[];
   timeline: number[];
   timelineStep: number;
+  stats?: MigrationStats;
 }
 
 interface RunRow {
@@ -43,6 +47,7 @@ interface ActiveRun {
   state: RunState;
   stopping: boolean;
   readers: Set<BulkReader>;
+  monitor: RunMonitor;
   /** When this part of the run began, and the time spent before it. */
   began: number;
   activeBefore: number;
@@ -123,19 +128,25 @@ export class MigrationRunsService implements OnModuleInit, OnModuleDestroy {
 
   get(id: string): MigrationRun {
     const active = this.active.get(id);
-    if (active) return this.detail(this.summary(active), active.definition, active.state);
+    if (active) {
+      const { state } = active;
+      const current = state.tables.find(({ progress }) => progress.status === 'copying');
+      const parts = current?.key ? { done: current.parts.filter((part) => part.state === 'done').length, total: current.parts.length } : null;
+      return { ...this.detail(this.summary(active), active.definition, state), activity: active.monitor.activity(parts) };
+    }
     const row = this.row(id);
     return this.detail(this.rowSummary(row), JSON.parse(row.definition_json) as MigrationDefinition, JSON.parse(row.state_json) as RunState);
   }
 
   async start(definition: MigrationDefinition): Promise<MigrationRun> {
-    await this.check(definition);
+    const parallel = await this.check(definition);
     const [source, target] = [definition.source, definition.target].map(({ connectionId, schema }) => `${this.connections.findOne(connectionId).name} · ${schema}`);
     const id = randomUUID();
     const state: RunState = {
       tables: definition.tables.map((table) => ({ progress: newProgress(table), key: null, parts: [{ range: null, last: null, state: 'waiting' }], fresh: false, targetKey: false })),
       timeline: [],
       timelineStep: 1,
+      stats: newStats(),
     };
     const run: MigrationRunSummary = {
       id,
@@ -156,7 +167,7 @@ export class MigrationRunsService implements OnModuleInit, OnModuleDestroy {
       )
       .run(id, run.name, source, target, run.tables, JSON.stringify(definition), JSON.stringify(state), run.startedAt);
     this.db.prepare("DELETE FROM migration_runs WHERE status NOT IN ('running', 'stopping') AND id NOT IN (SELECT id FROM migration_runs ORDER BY started_at DESC LIMIT ?)").run(KEPT_RUNS);
-    this.launch(run, definition, state, false);
+    this.launch(run, definition, state, parallel, false);
     return this.get(id);
   }
 
@@ -169,10 +180,10 @@ export class MigrationRunsService implements OnModuleInit, OnModuleDestroy {
     const open = state.tables.filter(({ progress }) => progress.status !== 'done');
     if (open.length === 0) throw new BadRequestException('All tables were copied.');
     if (!open.some(({ progress }) => progress.resumable)) throw new BadRequestException('The remaining tables cannot go on where they stopped. Start a new migration that empties them first.');
-    await this.check(definition);
+    const parallel = await this.check(definition);
     if (this.active.has(id)) throw new ConflictException('The migration is running.');
     const run: MigrationRunSummary = { ...this.rowSummary(row), status: 'running', finishedAt: null };
-    this.launch(run, definition, state, true);
+    this.launch(run, definition, state, parallel, true);
     return this.get(id);
   }
 
@@ -194,7 +205,8 @@ export class MigrationRunsService implements OnModuleInit, OnModuleDestroy {
 
   // -------------------------------------------------------------------------
 
-  private async check(definition: MigrationDefinition): Promise<void> {
+  /** Refuses what cannot run; returns the connections per side it may open. */
+  private async check(definition: MigrationDefinition): Promise<number> {
     if (this.active.size >= MAX_RUNNING) throw new ConflictException(`${MAX_RUNNING} migrations are running. Wait for one to end, or stop it.`);
     const [source, target] = await Promise.all([this.planner.endpoint(definition.source), this.planner.endpoint(definition.target)]);
     assertWritable(target.connection);
@@ -209,10 +221,31 @@ export class MigrationRunsService implements OnModuleInit, OnModuleDestroy {
       const problem = mappingProblem(source, target, table);
       if (problem) throw new BadRequestException(problem.startsWith(table.target) ? problem : `${table.target} · ${problem}`);
     }
+    return this.parallelFor(definition, source, target);
   }
 
-  private launch(run: MigrationRunSummary, definition: MigrationDefinition, state: RunState, resumed: boolean): void {
-    const active: ActiveRun = { run, definition, state, stopping: false, readers: new Set(), began: Date.now(), activeBefore: run.activeMs, savedAt: 0 };
+  /** Connections per side within the limits of both profiles and what other migrations use of them. */
+  private parallelFor({ options }: MigrationDefinition, source: Endpoint, target: Endpoint): number {
+    const sides = [source, target].map(({ connection }) => connection);
+    const wanted = target.bulk.parallelWrites ? options.parallel : 1;
+    let parallel = wanted;
+    for (const connection of sides) {
+      const uses = sides.filter(({ id }) => id === connection.id).length;
+      let used = 0;
+      for (const { definition, monitor } of this.active.values()) {
+        used += monitor.parallel * [definition.source, definition.target].filter(({ connectionId }) => connectionId === connection.id).length;
+      }
+      const free = connectionShares(connection).migrations - used;
+      parallel = Math.min(parallel, Math.floor(free / uses));
+      if (parallel < 1) throw new ConflictException(`Another migration uses the connections that ${connection.name} may open. Wait for it to end, or raise the limit in the settings of the connection.`);
+    }
+    return parallel;
+  }
+
+  private launch(run: MigrationRunSummary, definition: MigrationDefinition, state: RunState, parallel: number, resumed: boolean): void {
+    // Runs of earlier versions lack some figures.
+    state.stats = { ...newStats(), ...state.stats };
+    const active: ActiveRun = { run, definition, state, stopping: false, readers: new Set(), monitor: new RunMonitor(state.stats, parallel), began: Date.now(), activeBefore: run.activeMs, savedAt: 0 };
     this.active.set(run.id, active);
     this.save(active);
     this.logger.log(`Migration ${resumed ? 'resumed' : 'started'}: ${run.name} (${run.id})`);
@@ -234,9 +267,19 @@ export class MigrationRunsService implements OnModuleInit, OnModuleDestroy {
     const { definition, state } = active;
     const [source, target] = await Promise.all([this.planner.endpoint(definition.source), this.planner.endpoint(definition.target)]);
 
+    const { monitor } = active;
+    for (const [side, { connection }] of [['source', source], ['target', target]] as const) {
+      const shares = connectionShares(connection);
+      monitor.others[side] = shares.pool + shares.monitor;
+    }
+    // Only shown: the copy does not wait for them.
+    void sessionLimit(source).then((limit) => (monitor.limits.source = limit), () => undefined);
+    void sessionLimit(target).then((limit) => (monitor.limits.target = limit), () => undefined);
+
     let writtenInStep = 0;
     let seconds = 0;
     const clock = setInterval(() => {
+      monitor.tick();
       // A point covers `timelineStep` seconds, which grows with the run.
       if (++seconds < state.timelineStep) return;
       state.timeline.push(Math.round(writtenInStep / seconds));
@@ -251,7 +294,7 @@ export class MigrationRunsService implements OnModuleInit, OnModuleDestroy {
     const context: CopyContext = {
       source,
       target,
-      options: definition.options,
+      options: { ...definition.options, parallel: monitor.parallel },
       stopping: () => active.stopping,
       onWritten: (rows) => {
         writtenInStep += rows;
@@ -270,6 +313,7 @@ export class MigrationRunsService implements OnModuleInit, OnModuleDestroy {
         }
       },
       readers: active.readers,
+      monitor,
     };
     try {
       for (const [index, table] of definition.tables.entries()) {
@@ -339,5 +383,7 @@ export class MigrationRunsService implements OnModuleInit, OnModuleDestroy {
     progress: state.tables.map(({ progress }) => progress),
     timeline: state.timeline,
     timelineStep: state.timelineStep,
+    activity: null,
+    stats: state.stats ? { ...newStats(), ...state.stats } : null,
   });
 }

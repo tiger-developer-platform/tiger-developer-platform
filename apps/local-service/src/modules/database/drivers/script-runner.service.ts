@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import type { QueryResult, ResultSet, ScriptEvent } from '@tiger-developer-platform/contracts';
 
 import { QueryHistoryService } from '../queries/query-history.service';
+import { connectionShares } from './connection-limits';
 import {
   assertSqlDriver,
   ConnectionContext,
@@ -123,7 +124,7 @@ export class ScriptRunnerService {
     let releaseSlot = () => undefined as void;
     if (!manual && !batchReason && driver.openSession) {
       // A pool connection is held for the duration of the script and counts toward the limit.
-      releaseSlot = this.sessions.reserveDedicated(connection.id, connection.type);
+      releaseSlot = this.sessions.reserveDedicated(connection.id, connection.type, connectionShares(connection).dedicated);
       try {
         session = await driver.openSession(connection, password);
       } catch (error) {

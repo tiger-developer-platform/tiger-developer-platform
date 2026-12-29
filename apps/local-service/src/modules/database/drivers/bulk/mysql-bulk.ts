@@ -52,6 +52,7 @@ export async function openMySqlReader(options: ConnectionOptions, kill: (threadI
   const connection = await connect(options, 'SET SESSION net_write_timeout = 3600, wait_timeout = 28800');
   let reading = false;
   return {
+    session: String(connection.threadId),
     async *read(sql, limits) {
       const core = (connection as unknown as { connection: { query(options: object): { stream(options: object): Readable } } }).connection;
       // Rows come as they are read: neither side keeps the whole result. InnoDB reads take no row locks.
@@ -83,6 +84,7 @@ export async function openMySqlWriter(options: ConnectionOptions, target: BulkTa
   const sql = insertSql('mysql', mysqlDialect, target, target.columns.map(() => '?')).replace(/VALUES \(\?(?:, \?)*\)/, 'VALUES ?');
 
   return {
+    session: String(connection.threadId),
     async write(rows) {
       const parts: CellValue[][][] = [[]];
       let bytes = 0;

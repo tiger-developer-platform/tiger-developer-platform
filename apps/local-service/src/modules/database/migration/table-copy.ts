@@ -5,6 +5,7 @@ import { errorText, isConnectionLost } from '../drivers/transaction-sessions.ser
 import { columnsOf, createTable, estimateRows, indexesOf, rangeKeyOf, rowsOf, runStatement, tableRef, type Endpoint, type RangeKey } from './catalog';
 import { parseType } from './column-types';
 import { cellOf, included, selectionOf, type Selection } from './selection';
+import type { RunMonitor, WatchedConnection } from './monitor';
 import { nextValues, sequenceProblem } from './sequences';
 import { countSql, sourceSelect, type KeyRange } from './source-sql';
 import { fixedValue, type CellValue } from './values';
@@ -60,6 +61,7 @@ export interface CopyContext {
   pace(rows: number): Promise<void>;
   /** Readers that can be interrupted by a stop. */
   readers: Set<BulkReader>;
+  monitor: RunMonitor;
 }
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -128,6 +130,8 @@ export class TableCopy {
   private targetColumns: BulkColumn[] = [];
   private selection: Selection = { expressions: [], origins: [] };
   /** Takes the value of each target column out of a row of the source. */
+  /** The connections of the readers, for the screen. */
+  private readonly watched = new Map<BulkReader, WatchedConnection>();
   private cells: Array<(row: CellValue[]) => CellValue> = [];
   /** Columns that are numbered by a sequence of the target. */
   private sequences: Array<{ index: number; name: string; convert: (value: string) => CellValue }> = [];
@@ -157,6 +161,7 @@ export class TableCopy {
       await this.describeColumns();
       this.assertRunning();
       progress.status = 'copying';
+      this.context.monitor.step = null;
       this.context.save(true);
       await this.copy(goOn && this.state.key !== null);
       progress.status = 'finishing';
@@ -169,6 +174,7 @@ export class TableCopy {
       progress.status = stopped ? 'stopped' : 'failed';
       progress.error = stopped ? null : errorText(error);
     }
+    this.context.monitor.step = null;
     progress.resumable = progress.status !== 'done' && this.canGoOn();
     progress.finishedAt = new Date().toISOString();
     this.context.save(true);
@@ -204,6 +210,7 @@ export class TableCopy {
       progress.created = true;
       state.fresh = true;
     } else if (table.action === 'empty') {
+      this.context.monitor.step = `Emptying ${table.target}`;
       await this.emptyTarget();
       state.fresh = true;
     }
@@ -340,42 +347,72 @@ export class TableCopy {
   private async openReader(): Promise<BulkReader> {
     const { source, options, readers } = this.context;
     this.assertRunning();
-    const reader = await source.bulk.openReader(source.connection, source.password, { readUncommitted: options.readUncommitted });
-    readers.add(reader);
-    return reader;
+    const watched = this.context.monitor.open('source', this.progress.source);
+    try {
+      const reader = await source.bulk.openReader(source.connection, source.password, { readUncommitted: options.readUncommitted });
+      watched.session = reader.session ?? null;
+      watched.is('waiting');
+      this.watched.set(reader, watched);
+      readers.add(reader);
+      return reader;
+    } catch (error) {
+      watched.closed();
+      throw error;
+    }
   }
 
   private async closeReader(reader: BulkReader): Promise<void> {
     this.context.readers.delete(reader);
     await reader.close().catch(() => undefined);
+    this.watched.get(reader)?.closed();
+    this.watched.delete(reader);
   }
 
   /** Reads a query and writes its rows, both at the same time. */
   private async copyRows(reader: BulkReader, sql: string, mode: MigrationOptions['writeMode'], writers: number, part: CopyPart | null): Promise<void> {
-    const { target } = this.context;
+    const { target, monitor } = this.context;
+    const source = this.watched.get(reader);
     const queue = new BatchQueue(writers + 1);
     const bulkTarget: BulkTarget = { schema: target.schema, table: this.table.target, columns: this.targetColumns, mode };
 
     const read = async () => {
-      for await (const batch of reader.read(sql, this.limits)) {
-        this.assertRunning();
-        this.progress.read += batch.length;
-        await queue.put(batch);
+      source?.is('reading');
+      try {
+        for await (const batch of reader.read(sql, this.limits)) {
+          this.assertRunning();
+          this.progress.read += batch.length;
+          monitor.batch(batch);
+          if (source) source.rows += batch.length;
+          source?.is('waiting');
+          await queue.put(batch);
+          source?.is('reading');
+        }
+      } finally {
+        source?.is('waiting');
       }
       queue.end();
     };
     const write = async () => {
       let writer: BulkWriter | null = null;
+      let watched: WatchedConnection | null = null;
       try {
         for (let batch = await queue.take(); batch; batch = await queue.take()) {
           this.assertRunning();
           // Opened with the first rows: most parts of a filtered table may be empty.
+          watched ??= monitor.open('target', this.table.target);
           writer ??= await target.bulk.openWriter(target.connection, target.password, bulkTarget);
+          watched.session = writer.session ?? null;
+          watched.is('writing');
           await this.writeBatch(writer, batch, part);
+          watched.rows += batch.length;
+          monitor.wrote(batch.length);
+          watched.is('pausing');
           await this.context.pace(batch.length);
+          watched.is('waiting');
         }
       } finally {
         await writer?.close().catch(() => undefined);
+        watched?.closed();
       }
     };
     // One that fails stops the other; both have ended when this returns.
@@ -442,6 +479,7 @@ export class TableCopy {
       }
       if (isConnectionLost(error)) throw error;
       if (TRANSIENT.test(errorText(error)) && attempt < RETRIES) {
+        this.context.monitor.stats.retries++;
         await wait(200 * 2 ** attempt);
         this.assertRunning();
         await this.writeRows(writer, rows, keys, part, attempt + 1);
@@ -493,8 +531,9 @@ export class TableCopy {
     const { target, source, options } = this.context;
     const { progress, table } = this;
     if (table.after.length) {
-      for (const statement of table.after) {
+      for (const [index, statement] of table.after.entries()) {
         this.assertRunning();
+        this.context.monitor.step = `Creating index ${index + 1} of ${table.after.length} on ${table.target}`;
         if (!statement.trim()) continue;
         try {
           await runStatement(target, statement.trim().replace(/;+$/, ''));
@@ -506,6 +545,7 @@ export class TableCopy {
     }
     if (!options.verify) return;
     this.assertRunning();
+    this.context.monitor.step = `Counting the rows of ${table.target}`;
     try {
       const count = async (side: Endpoint, sql: string) => Number((await rowsOf(side, sql))[0]?.n);
       [progress.sourceCount, progress.targetCount] = await Promise.all([

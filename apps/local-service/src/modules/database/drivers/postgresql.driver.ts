@@ -11,7 +11,7 @@ import type {
 import { ConnectionProfile } from '../connections/connections.service';
 import type { ActivityAction, ActivitySnapshot, ServerMessage } from '@tiger-developer-platform/contracts';
 import { APP_NAME, integerId, POSTGRES_ACTIVITY_SQL, postgresActivity } from './activity';
-import { EDIT_LOCK_TIMEOUT_MS, EDIT_STATEMENT_TIMEOUT_MS, POOL_SIZE } from './connection-limits';
+import { EDIT_LOCK_TIMEOUT_MS, EDIT_STATEMENT_TIMEOUT_MS, connectionShares } from './connection-limits';
 import {
   CompletionData,
   DatabaseColumn,
@@ -268,7 +268,7 @@ export class PostgreSqlDriver implements DatabaseDriver {
         user: connection.username!,
         password,
         ssl,
-        max: POOL_SIZE,
+        max: connectionShares(connection).pool,
         idleTimeoutMillis: 60_000,
         connectionTimeoutMillis: 10_000,
         application_name: 'Tiger Developer Platform',

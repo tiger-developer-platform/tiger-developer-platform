@@ -58,7 +58,7 @@ describe('connection export', () => {
   const connections = [
     profile({
       collection_id: 'col1',
-      options_json: JSON.stringify({ environment: 'production', readOnly: true, ssh }),
+      options_json: JSON.stringify({ environment: 'production', readOnly: true, maxConnections: 10, ssh }),
     }),
     profile({ name: 'Warehouse', type: 'db2', port: 50000, driver_id: 'drv1' }),
   ];
@@ -77,6 +77,7 @@ describe('connection export', () => {
     assert.equal(file.connections[0].collection, 0);
     assert.deepEqual(file.connections[0].options?.environment, 'production');
     assert.equal(file.connections[0].options?.readOnly, true);
+    assert.equal(file.connections[0].options?.maxConnections, 10);
     assert.equal(file.connections[1].driver?.maven, 'com.ibm.db2:jcc:11.5.9.0');
   });
 
@@ -105,6 +106,7 @@ describe('connection export', () => {
       options: {
         environment: 'production',
         readOnly: true,
+        maxConnections: 10,
         ssh: { enabled: true, host: 'bastion', port: 22, username: 'ozgur', authMethod: 'privateKey' },
       },
     });
@@ -138,7 +140,7 @@ describe('connection import', () => {
           host: 'h',
           database: 'd',
           password: 'leaked',
-          options: { readOnly: 'yes', environment: 'prod', evil: 1 },
+          options: { readOnly: 'yes', maxConnections: 2, environment: 'prod', evil: 1 },
         },
       ]),
     );

@@ -6,7 +6,7 @@ import type { config as MssqlConfig, IRecordSet } from 'mssql';
 import { ConnectionProfile } from '../connections/connections.service';
 import type { ActivityAction, ActivitySnapshot, ServerMessage } from '@tiger-developer-platform/contracts';
 import { type ActivityRow, integerId, MSSQL_ACTIVITY_SQL, mssqlActivity } from './activity';
-import { ACQUIRE_TIMEOUT_MS, EDIT_LOCK_TIMEOUT_MS, POOL_SIZE } from './connection-limits';
+import { ACQUIRE_TIMEOUT_MS, connectionShares, EDIT_LOCK_TIMEOUT_MS } from './connection-limits';
 import {
   DriverSession,
   assertAffectedRows,
@@ -211,7 +211,7 @@ export class MssqlDriver implements DatabaseDriver {
   private config(
     connection: ConnectionProfile,
     password: string | null,
-    poolSize = POOL_SIZE,
+    poolSize = connectionShares(connection).pool,
   ): MssqlConfig {
     if (!connection.host || !connection.port || !connection.username) {
       throw new Error('Invalid SQL Server connection configuration.');

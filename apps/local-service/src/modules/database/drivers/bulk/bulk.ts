@@ -22,6 +22,8 @@ export interface BulkReader {
   /** Interrupts a query that is running. */
   cancel(): Promise<void>;
   close(): Promise<void>;
+  /** Number of the session in the database, for its administrator. */
+  readonly session?: string | null;
 }
 
 export interface BulkColumn {
@@ -47,6 +49,7 @@ export interface BulkWriter {
    */
   write(rows: CellValue[][]): Promise<number>;
   close(): Promise<void>;
+  readonly session?: string | null;
 }
 
 /** The database has no transactions for this table: the first `saved` rows of the batch were saved. */

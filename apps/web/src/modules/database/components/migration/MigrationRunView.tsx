@@ -6,6 +6,7 @@ import { ChevronDown, ChevronLeft, ChevronRight, Play, Square, Undo2 } from '../
 import { migrationsApi } from '../../api/migrations';
 import { aboutText, countText, durationText, remainingMs, runFraction } from '../../lib/migration';
 import type { TableTab } from '../../tabs';
+import RunDetails from './RunDetails';
 import { RunStatus } from './RunStatus';
 
 const POLL_MS = 1000;
@@ -133,6 +134,7 @@ export default function MigrationRunView({ runId, active, onBack, onUseAgain, on
           />
         ))}
       </div>
+      <RunDetails run={run} />
     </div>
   );
 }

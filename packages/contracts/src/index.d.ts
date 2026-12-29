@@ -44,6 +44,8 @@ export interface ConnectionOptions {
   environment?: ConnectionEnvironment | null;
   /** When true, only read statements run; data changes are rejected. */
   readOnly?: boolean;
+  /** Most connections the app opens to this database at once (at least 5); null: no limit. */
+  maxConnections?: number | null;
   /** MongoDB-specific settings. */
   mongo?: MongoConnectionOptions;
 }
@@ -2224,10 +2226,74 @@ export interface MigrationRunSummary {
   activeMs: number;
 }
 
+/** One connection a running migration has open. */
+export interface MigrationConnection {
+  id: number;
+  side: 'source' | 'target';
+  table: string;
+  /** `waiting`: for the other side; `pausing`: for the speed limit. */
+  state: 'connecting' | 'reading' | 'writing' | 'waiting' | 'pausing';
+  /** Time in this state. */
+  sinceMs: number;
+  /** Rows read or handed to the database. */
+  rows: number;
+  /** Number of the session in the database, where it is known. */
+  session: string | null;
+}
+
+export interface MigrationSide {
+  open: number;
+  /** Share of the last seconds its connections worked instead of waiting, 0–1; null when it cannot be told. */
+  busy: number | null;
+  /** Rows read or written per second over about the last ten seconds; null when it cannot be told. */
+  rowsPerSecond: number | null;
+  /** Sessions the database allows the user at once; null: no limit, or not known. */
+  limit: number | null;
+  /** Connections the rest of the app may open beside the migration. */
+  others: number;
+}
+
+/** What a migration is doing right now. */
+export interface MigrationActivity {
+  /** Connections per side it may open: fewer than chosen where a connection's own limit asks for it. */
+  parallel: number;
+  source: MigrationSide;
+  target: MigrationSide;
+  /** What holds the copy up: a database, or the speed limit; null when neither stands out. */
+  slower: 'source' | 'target' | 'limit' | null;
+  /** Parts of the present table, when it is read in parts. */
+  parts: { done: number; total: number } | null;
+  /** Work beside the rows, such as creating an index. */
+  step: string | null;
+  connections: MigrationConnection[];
+}
+
+/** Figures of the whole run, also after its end. */
+export interface MigrationStats {
+  /** Most connections that were open at once. */
+  peakSource: number;
+  peakTarget: number;
+  batches: number;
+  rowsRead: number;
+  /** Rows handed to the target, also those that were there already or refused. */
+  rowsWritten: number;
+  /** Approximate size of the rows that were read. */
+  bytes: number;
+  /** Time spent reading and writing, summed over the connections. */
+  readMs: number;
+  writeMs: number;
+  /** Batches written again after a lock or deadlock. */
+  retries: number;
+}
+
 export interface MigrationRun extends MigrationRunSummary {
   definition: MigrationDefinition;
   progress: MigrationTableProgress[];
   /** Rows written per second, one entry per `timelineStep` seconds. */
   timeline: number[];
   timelineStep: number;
+  /** Null when the migration is not running. */
+  activity: MigrationActivity | null;
+  /** Null for runs of versions that did not keep them. */
+  stats: MigrationStats | null;
 }

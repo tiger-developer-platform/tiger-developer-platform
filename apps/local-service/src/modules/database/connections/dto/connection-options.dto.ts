@@ -71,6 +71,12 @@ export class ConnectionOptionsDto {
   readOnly?: boolean;
 
   @IsOptional()
+  @IsInt()
+  @Min(5)
+  @Max(200)
+  maxConnections?: number | null;
+
+  @IsOptional()
   @ValidateNested()
   @Type(() => MongoOptionsDto)
   mongo?: MongoOptionsDto;

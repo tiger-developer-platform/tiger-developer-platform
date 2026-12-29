@@ -27,12 +27,16 @@ async function connect(config: PoolConfig, settings: string[]): Promise<Client> 
   return client;
 }
 
+/** The server process, as pg_stat_activity shows it. */
+const sessionOf = (client: Client) => String((client as unknown as { processID: number | null }).processID ?? '') || null;
+
 const COMMON = ["TIME ZONE 'UTC'", "DateStyle = 'ISO, YMD'", 'idle_in_transaction_session_timeout = 0'];
 
 export async function openPostgresReader(config: PoolConfig): Promise<BulkReader> {
   // All rows will be read: the plan must not be chosen for the first ones.
   const client = await connect(config, [...COMMON, 'cursor_tuple_fraction = 1', "bytea_output = 'hex'"]);
   return {
+    session: sessionOf(client),
     async *read(sql, limits) {
       await client.query('BEGIN READ ONLY');
       try {
@@ -122,6 +126,7 @@ export async function openPostgresWriter(config: PoolConfig, target: BulkTarget)
   }
 
   return {
+    session: sessionOf(client),
     async write(rows) {
       const data = Buffer.from(copyText(rows), 'utf8');
       if (target.mode === 'insert') {

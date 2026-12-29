@@ -42,6 +42,7 @@ export function mergeOptions(
     if (patch.ssh !== undefined) merged.ssh = patch.ssh;
     if (patch.environment !== undefined) merged.environment = patch.environment ?? null;
     if (patch.readOnly !== undefined) merged.readOnly = patch.readOnly === true;
+    if (patch.maxConnections !== undefined) merged.maxConnections = patch.maxConnections ?? null;
     if (patch.mongo !== undefined) merged.mongo = patch.mongo;
     return merged;
 }

@@ -19,7 +19,7 @@ import {
   MYSQL_LOCK_WAIT_SQL,
   mysqlActivity,
 } from './activity';
-import { acquireWithTimeout, EDIT_LOCK_TIMEOUT_MS, POOL_SIZE } from './connection-limits';
+import { acquireWithTimeout, connectionShares, EDIT_LOCK_TIMEOUT_MS } from './connection-limits';
 import {
   DriverSession,
   CompletionData,
@@ -398,8 +398,8 @@ export class MySqlDriver implements DatabaseDriver {
         password: password ?? '',
         ssl: ssl ? (ssl as PoolOptions['ssl']) : undefined,
         connectTimeout: 10_000,
-        connectionLimit: POOL_SIZE,
-        maxIdle: POOL_SIZE,
+        connectionLimit: connectionShares(connection).pool,
+        maxIdle: connectionShares(connection).pool,
         idleTimeout: 60_000,
         enableKeepAlive: true,
         multipleStatements: true,

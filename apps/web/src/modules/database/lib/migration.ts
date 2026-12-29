@@ -1,4 +1,4 @@
-import type { DatabaseType, MigrationColumn, MigrationCondition, MigrationOperator, MigrationOptions, MigrationRule, MigrationRuleValue, MigrationRun, MigrationTable, MigrationTablePlan, MigrationTableProgress } from '@tiger-developer-platform/contracts';
+import type { DatabaseType, MigrationActivity, MigrationColumn, MigrationCondition, MigrationOperator, MigrationOptions, MigrationRule, MigrationRuleValue, MigrationRun, MigrationTable, MigrationTablePlan, MigrationTableProgress, MigrationStats } from '@tiger-developer-platform/contracts';
 
 export const DEFAULT_MIGRATION_OPTIONS: MigrationOptions = {
   writeMode: 'insert',
@@ -47,6 +47,55 @@ export function durationText(ms: number): string {
   if (seconds < 60) return `${seconds} s`;
   if (seconds < 3600) return `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
   return `${Math.floor(seconds / 3600)} h ${Math.floor((seconds % 3600) / 60)} min`;
+}
+
+const BYTE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB'];
+
+export function bytesText(bytes: number): string {
+  let value = Math.max(0, bytes);
+  let unit = 0;
+  while (value >= 999.5 && unit < BYTE_UNITS.length - 1) {
+    value /= 1000;
+    unit++;
+  }
+  return `${unit === 0 || value >= 99.95 ? Math.round(value) : value.toFixed(1)} ${BYTE_UNITS[unit]}`;
+}
+
+export interface SideSpeed {
+  /** Rows per second now; null when it cannot be told or the run has ended. */
+  now: number | null;
+  /** What the side could do if it never waited for the other one; null when it hardly waits. */
+  possible: number | null;
+  /** Rows per second over the whole run. */
+  average: number;
+  bytesPerSecond: number;
+  batchMs: number | null;
+}
+
+/** Speed of one side of a run. */
+export function sideSpeed(run: Pick<MigrationRun, 'activity' | 'activeMs'>, stats: MigrationStats, side: 'source' | 'target'): SideSpeed {
+  const live = run.activity?.[side];
+  const now = live?.rowsPerSecond ?? null;
+  const busy = live?.busy ?? null;
+  const rows = side === 'source' ? stats.rowsRead : stats.rowsWritten;
+  const average = run.activeMs > 0 ? Math.round((rows / run.activeMs) * 1000) : 0;
+  const rowBytes = stats.rowsRead > 0 ? stats.bytes / stats.rowsRead : 0;
+  return {
+    now,
+    // Below 2 % the time is too short to tell.
+    possible: now !== null && busy !== null && busy >= 0.02 && busy < 0.9 ? Math.round(now / busy) : null,
+    average,
+    bytesPerSecond: (now ?? average) * rowBytes,
+    batchMs: stats.batches > 0 ? (side === 'source' ? stats.readMs : stats.writeMs) / stats.batches : null,
+  };
+}
+
+/** What holds a copy up, in a sentence. */
+export function slowerText(slower: MigrationActivity['slower']): string {
+  if (slower === 'source') return 'The source is the slower side: the target waits for rows';
+  if (slower === 'target') return 'The target is the slower side: rows wait to be written';
+  if (slower === 'limit') return 'Held back by the speed limit';
+  return '';
 }
 
 export const countText = (count: number) => count.toLocaleString('en-US');

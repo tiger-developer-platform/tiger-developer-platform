@@ -19,6 +19,7 @@ import { MigrationMappingsService } from './mappings.service';
 import { MigrationPlannerService } from './planner.service';
 import { MigrationRunsService } from './runs.service';
 import { caseSql } from './rules';
+import { newStats, RunMonitor } from './monitor';
 import * as sequences from './sequences';
 import { splitRange } from './table-copy';
 import { fixedValue } from './values';
@@ -96,7 +97,9 @@ describe('Migration', () => {
     const definition = await define();
     const run = await ended((await runs.start(definition)).id);
     expect(run.progress[0]).toMatchObject({ status: 'done', method: 'ranges', created: true, read: 120000, written: 120000, rejected: 0, sourceCount: 120000, targetCount: 120000, warnings: [], error: null });
-    expect(run).toMatchObject({ status: 'done', rows: 120000 });
+    expect(run).toMatchObject({ status: 'done', rows: 120000, stats: { peakSource: 1, peakTarget: 1, retries: 0, rowsRead: 120000, rowsWritten: 120000 } });
+    expect(run.stats!.batches).toBeGreaterThanOrEqual(120);
+    expect(runs.get(run.id).activity).toBeNull();
     exec('source', `ATTACH '${file('target')}' AS t; CREATE TABLE lost AS SELECT id, name, rtrim(code), amount, photo, city FROM main.cust EXCEPT SELECT * FROM t.cust`);
     expect(sql('source', 'SELECT * FROM lost')).toEqual([]);
     expect(sql('target', "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'cust'")).toHaveLength(1);
@@ -297,6 +300,60 @@ describe('Migration', () => {
     await expect(runs.start({ ...definition, target: source })).rejects.toThrow('same table');
     readOnly = true;
     await expect(runs.start(definition)).rejects.toThrow('read-only');
+  });
+});
+
+describe('Run monitor', () => {
+  it('counts connections and tells the slower side', () => {
+    let now = 0;
+    const stats = newStats();
+    const monitor = new RunMonitor(stats, 2, () => now);
+    const reader = monitor.open('source', 'A');
+    const writers = [monitor.open('target', 'B'), monitor.open('target', 'B')];
+    reader.is('reading');
+    for (const writer of writers) writer.is('waiting');
+    for (let second = 0; second < 10; second++) {
+      now += 800;
+      reader.is('waiting');
+      writers[0].is('writing');
+      now += 200;
+      writers[0].is('waiting');
+      reader.is('reading');
+      monitor.tick();
+    }
+    const { source, target, slower, connections } = monitor.activity(null);
+    expect([source.open, target.open, slower]).toEqual([1, 2, 'source']);
+    expect(source.busy).toBeCloseTo(0.8);
+    expect(target.busy).toBeCloseTo(0.1);
+    expect(connections[0]).toMatchObject({ side: 'source', state: 'reading', sinceMs: 0 });
+    expect(stats).toMatchObject({ peakSource: 1, peakTarget: 2, readMs: 8000, writeMs: 2000 });
+
+    for (let second = 0; second < 20; second++) {
+      reader.is('waiting');
+      for (const writer of writers) writer.is('pausing');
+      now += 1000;
+      monitor.tick();
+    }
+    expect(monitor.activity(null).slower).toBe('limit');
+    for (let second = 0; second < 30; second++) {
+      monitor.batch(Array.from({ length: 500 }, () => ['x']));
+      monitor.wrote(400);
+      now += 1000;
+      monitor.tick();
+    }
+    const speeds = monitor.activity(null);
+    expect(Math.abs(speeds.source.rowsPerSecond! - 500)).toBeLessThan(40);
+    expect(Math.abs(speeds.target.rowsPerSecond! - 400)).toBeLessThan(40);
+    expect(stats).toMatchObject({ rowsRead: 15_000, rowsWritten: 12_000 });
+    writers[1].closed();
+    expect(monitor.activity(null).target.open).toBe(1);
+    expect(stats.peakTarget).toBe(2);
+  });
+
+  it('estimates the size of a batch from some of its rows', () => {
+    const stats = newStats();
+    new RunMonitor(stats, 1).batch(Array.from({ length: 1000 }, () => ['x'.repeat(100), null]));
+    expect(stats).toMatchObject({ batches: 1, bytes: 108_000 });
   });
 });
 

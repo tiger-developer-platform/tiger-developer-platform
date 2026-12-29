@@ -11,7 +11,7 @@ import type { Subscription } from 'rxjs';
 import { ConnectionEventsService } from '../connections/connection-events.service';
 import type { ConnectionContext } from './connection-context.service';
 import type { DriverSession, QueryOptions } from './database-driver.interface';
-import { MAX_DEDICATED_CONNECTIONS } from './connection-limits';
+import { connectionShares, MAX_DEDICATED_CONNECTIONS } from './connection-limits';
 import { transactionEffect } from './read-only';
 import { attachMessages, messagesOf } from './server-messages';
 
@@ -67,8 +67,8 @@ export class TransactionSessionsService implements OnModuleDestroy {
    * Reserves a long-lived pool connection for a connection profile (script
    * execution); the returned function releases it. Throws when the limit is reached.
    */
-  reserveDedicated(connectionId: string, type: string): () => void {
-    this.assertCapacity(connectionId, type);
+  reserveDedicated(connectionId: string, type: string, most = MAX_DEDICATED_CONNECTIONS): () => void {
+    this.assertCapacity(connectionId, type, most);
     this.reserved.set(connectionId, (this.reserved.get(connectionId) ?? 0) + 1);
     let released = false;
     return () => {
@@ -81,16 +81,16 @@ export class TransactionSessionsService implements OnModuleDestroy {
   }
 
   /** Keeps manual transaction sessions and scripts from exhausting the pool. */
-  private assertCapacity(connectionId: string, type: string): void {
+  private assertCapacity(connectionId: string, type: string, most: number): void {
     // SQLite sessions open a separate connection to the file; there is no pool limit.
     if (type === 'sqlite') return;
     let used = this.reserved.get(connectionId) ?? 0;
     for (const entry of this.sessions.values()) {
       if (entry.connectionId === connectionId && !entry.closed) used++;
     }
-    if (used >= MAX_DEDICATED_CONNECTIONS) {
+    if (used >= most) {
       throw new ConflictException(
-        `${used} tabs already hold their own connection to this database (open manual transactions or running scripts). ` +
+        `${used} ${used === 1 ? 'tab already holds its' : 'tabs already hold their'} own connection to this database (open manual transactions or running scripts). ` +
           'Commit or roll back one of them, or wait for a script to finish. ' +
           'The rest of the connections are kept free so that browsing and other queries are never blocked.',
       );
@@ -229,7 +229,7 @@ export class TransactionSessionsService implements OnModuleDestroy {
       );
     }
 
-    this.assertCapacity(connection.id, connection.type);
+    this.assertCapacity(connection.id, connection.type, connectionShares(connection).dedicated);
 
     const entry: SessionEntry = {
       connectionId: connection.id,

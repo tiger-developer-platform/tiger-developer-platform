@@ -25,7 +25,7 @@ export function serverFields(config: ConnectionConfig) {
     port: config.port,
     username: config.username,
     sslMode: config.sslMode,
-    options: { ...options, ssh: config.ssh, ...(config.mongo && { mongo: config.mongo }) },
+    options: { ...options, ssh: config.ssh, maxConnections: config.maxConnections ?? null, ...(config.mongo && { mongo: config.mongo }) },
   };
 }
 

@@ -42,6 +42,7 @@ import {
 } from '../sql-splitter';
 import type { BulkAccess } from '../bulk/bulk';
 import { jdbcBulk } from '../bulk/jdbc-bulk';
+import { connectionShares } from '../connection-limits';
 import { JdbcBridge, type JdbcQueryResult } from './jdbc-bridge';
 
 const DIALECTS: Record<JdbcDatabaseType, SqlDialect> = {
@@ -122,6 +123,7 @@ export class GenericJdbcDriver implements DatabaseDriver {
       url: buildJdbcUrl(this.runtime.urlTemplate, connection),
       user: connection.username,
       password,
+      poolSize: connectionShares(connection).pool,
       jars: this.runtime.jars,
       driverClass: this.runtime.driverClass ?? undefined,
     };
