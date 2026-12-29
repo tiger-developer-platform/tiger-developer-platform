@@ -19,6 +19,7 @@ import { MigrationMappingsService } from './mappings.service';
 import { MigrationPlannerService } from './planner.service';
 import { MigrationRunsService } from './runs.service';
 import { caseSql } from './rules';
+import * as sequences from './sequences';
 import { splitRange } from './table-copy';
 import { fixedValue } from './values';
 
@@ -141,6 +142,50 @@ describe('Migration', () => {
       { id: 3, v: 'Müşteri 3', again: 'Müşteri 3', active: 1, town: 'İzmir', origin: 'AS400', twice: 6 },
       { id: 4, v: 'Müşteri 4', again: 'Müşteri 4', active: 0, town: null, origin: 'AS400', twice: 8 },
     ]);
+  });
+
+  it('numbers the rows with a sequence of the target', async () => {
+    exec('target', 'CREATE TABLE people (no INTEGER PRIMARY KEY, name TEXT NOT NULL); INSERT INTO people VALUES (1, \'old\')');
+    const definition = await define({ writeMode: 'insert' }, { source: 'cust', target: 'people' });
+    const [table] = definition.tables;
+    table.action = 'empty';
+    table.where = 'id <= 60000';
+    Object.assign(table.columns.find((column) => column.target === 'no')!, { include: true, sequence: 'people_seq' });
+    expect((await planner.check(source, target, table)).problem).toMatch(/no sequences/);
+    // Nothing is emptied when it cannot work.
+    expect((await ended((await runs.start(definition)).id)).progress[0]).toMatchObject({ status: 'failed', error: expect.stringMatching(/no sequences/) });
+    expect(sql('target', 'SELECT * FROM people')).toEqual([{ no: 1, name: 'old' }]);
+
+    let last = 1000;
+    jest.spyOn(sequences, 'sequenceProblem').mockResolvedValue(null);
+    const taken = jest.spyOn(sequences, 'nextValues').mockImplementation(async (_, __, count) => Array.from({ length: count }, () => String(++last)));
+    try {
+      expect((await planner.preview(source, target, table, false)).rows[0]).toEqual(['next of people_seq', 'Müşteri 1']);
+      expect(taken).not.toHaveBeenCalled();
+      expect((await ended((await runs.start(definition)).id)).progress[0]).toMatchObject({ status: 'done', method: 'ranges', written: 60000, error: null });
+      expect(sql('target', 'SELECT COUNT(DISTINCT no) AS n, MIN(no) AS low, MAX(no) AS high, COUNT(DISTINCT name) AS names FROM people')).toEqual([{ n: 60000, low: 1001, high: 61000, names: 60000 }]);
+      // New numbers do not tell which rows are there already.
+      definition.options.writeMode = 'skip';
+      table.action = 'append';
+      expect((await ended((await runs.start(definition)).id)).progress[0]).toMatchObject({ status: 'failed', written: 0, error: expect.stringMatching(/no key/) });
+    } finally {
+      jest.restoreAllMocks();
+    }
+  });
+
+  it('knows the columns the database numbers', async () => {
+    exec('target', 'CREATE TABLE a (no INTEGER PRIMARY KEY, b INTEGER NOT NULL); CREATE TABLE c (x INTEGER, y INTEGER, PRIMARY KEY (x, y))');
+    const plans = await planner.plan({ source, target, naming: 'target', tables: [{ source: 'cust', target: 'a' }, { source: 'cust', target: 'c' }] });
+    expect(plans.map((plan) => plan.targetColumns.map((column) => [column.name, column.numbered, column.hasDefault]))).toEqual([[['no', true, true], ['b', false, false]], [['x', false, false], ['y', false, false]]]);
+  });
+
+  it('takes numbers of a sequence in every database', () => {
+    const next = (type: Parameters<typeof sequences.nextValuesSql>[0]) => sequences.nextValuesSql(type, '"S"."Q"', 3);
+    expect(next('postgresql')).toContain(`nextval('"S"."Q"')`);
+    expect(next('oracle')).toBe('SELECT TO_CHAR("S"."Q".NEXTVAL) AS "value" FROM DUAL CONNECT BY LEVEL <= 3');
+    expect(next('mssql')).toMatch(/NEXT VALUE FOR "S"."Q".*r\.n <= 3/);
+    expect(next('db2i')).toMatch(/WHERE N < 3\) SELECT VARCHAR\(NEXT VALUE FOR "S"."Q"\)/);
+    expect(next('mysql')).toBeNull();
   });
 
   it('refuses values that do not fit before anything is changed', async () => {

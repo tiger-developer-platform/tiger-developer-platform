@@ -5,8 +5,9 @@ import { errorText, isConnectionLost } from '../drivers/transaction-sessions.ser
 import { columnsOf, createTable, estimateRows, indexesOf, rangeKeyOf, rowsOf, runStatement, tableRef, type Endpoint, type RangeKey } from './catalog';
 import { parseType } from './column-types';
 import { cellOf, included, selectionOf, type Selection } from './selection';
+import { nextValues, sequenceProblem } from './sequences';
 import { countSql, sourceSelect, type KeyRange } from './source-sql';
-import type { CellValue } from './values';
+import { fixedValue, type CellValue } from './values';
 
 /** Rows of one part of a table; the size at which work is shared between connections and taken up again. */
 const ROWS_PER_RANGE = 200_000;
@@ -128,6 +129,8 @@ export class TableCopy {
   private selection: Selection = { expressions: [], origins: [] };
   /** Takes the value of each target column out of a row of the source. */
   private cells: Array<(row: CellValue[]) => CellValue> = [];
+  /** Columns that are numbered by a sequence of the target. */
+  private sequences: Array<{ index: number; name: string; convert: (value: string) => CellValue }> = [];
 
   constructor(
     private readonly context: CopyContext,
@@ -190,6 +193,8 @@ export class TableCopy {
     const { table, state, progress } = this;
     // Shows a mistake in a condition or an expression before the target is changed.
     sourceSelect(source, table, this.selection.expressions);
+    const problem = await sequenceProblem(target, table);
+    if (problem) throw new Error(problem);
 
     const existing = await columnsOf(target, table.target).catch(() => []);
     const reference = tableRef(target, table.target);
@@ -269,13 +274,18 @@ export class TableCopy {
       return { name: column.target, dataType: found.dataType, type: parseType(type, found.dataType), key: false };
     });
     const keys = [...existing.values()].filter((column) => column.isPrimaryKey).map((column) => column.name);
-    const names = new Set(used.map((column) => column.target));
+    // A new number does not tell whether the row is there already.
+    const names = new Set(used.filter((column) => !column.sequence).map((column) => column.target));
     const unique = keys.length ? [keys] : (await indexesOf(target, this.table.target)).filter((index) => index.unique).map((index) => index.columns);
     const key = type === 'clickhouse' ? undefined : unique.find((columns) => columns.length > 0 && columns.every((name) => names.has(name)));
     for (const column of this.targetColumns) column.key = key?.includes(column.name) ?? false;
     this.state.targetKey = key !== undefined;
-    if (options.writeMode !== 'insert' && !key) throw new Error(`${this.table.target} has no key in the target: rows that are there already cannot be ${options.writeMode === 'skip' ? 'skipped' : 'updated'}.`);
-    this.cells = used.map((column, index) => cellOf(this.selection.origins[index], this.targetColumns[index].type, { trimChar: options.trimChar, target: type, nullable: existing.get(column.target)!.nullable }));
+    if (options.writeMode !== 'insert' && !key) throw new Error(`${this.table.target} has no key in the target that is filled from the source: rows that are there already cannot be ${options.writeMode === 'skip' ? 'skipped' : 'updated'}.`);
+    const convertOptions = (column: string) => ({ trimChar: options.trimChar, target: type, nullable: existing.get(column)!.nullable });
+    this.cells = used.map((column, index) => cellOf(this.selection.origins[index], this.targetColumns[index].type, convertOptions(column.target)));
+    this.sequences = this.selection.origins.flatMap((origin, index) =>
+      origin.from === 'sequence' ? [{ index, name: origin.name, convert: (value: string) => fixedValue(value, this.targetColumns[index].type, convertOptions(used[index].target)) }] : [],
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -389,10 +399,13 @@ export class TableCopy {
       if (rows.length === 0) return;
       await this.writeRows(writer, rows.splice(0), keys.splice(0), part);
     };
-    for (const row of batch) {
+    const numbers: string[][] = [];
+    for (const { name } of this.sequences) numbers.push(await nextValues(this.context.target, name, batch.length));
+    for (const [position, row] of batch.entries()) {
       let converted: CellValue[];
       try {
         converted = this.cells.map((cell) => cell(row));
+        this.sequences.forEach(({ index, convert }, which) => (converted[index] = convert(numbers[which][position])));
       } catch (error) {
         await flush();
         this.reject(this.selection.origins.map((origin) => (origin.from === 'cell' ? row[origin.index] : null)), error);

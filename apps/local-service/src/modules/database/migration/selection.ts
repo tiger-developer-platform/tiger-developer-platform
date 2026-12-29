@@ -11,6 +11,8 @@ export type Origin =
   /** A cell of the row that was read. */
   | { from: 'cell'; index: number; type: ColumnType }
   | { from: 'fixed'; text: string | null }
+  /** Numbers are taken from the target for each batch (see TableCopy). */
+  | { from: 'sequence'; name: string }
   /** The cell has the number of the case that holds. */
   | { from: 'rule'; index: number; cases: Origin[] };
 
@@ -36,6 +38,7 @@ export function selectionOf(side: Endpoint, table: MigrationTable): Selection {
   };
   const ruleValue = ({ kind, value, columnType }: MigrationRuleValue): Origin => (kind === 'column' ? columnCell(value, columnType) : { from: 'fixed', text: kind === 'null' ? null : value });
   const originOf = (column: MigrationColumn): Origin => {
+    if (column.sequence) return { from: 'sequence', name: column.sequence };
     if (typeof column.fixed === 'string') return { from: 'fixed', text: column.fixed };
     if (column.rule) return { from: 'rule', index: cell(caseSql(side, column.rule)), cases: [...column.rule.cases.map((item) => item.value), column.rule.otherwise].map(ruleValue) };
     if (column.expression?.trim()) return { from: 'cell', index: cell(`(${column.expression.trim()})`), type: { kind: 'text' } };
@@ -45,7 +48,7 @@ export function selectionOf(side: Endpoint, table: MigrationTable): Selection {
 
   const origins = included(table).map(originOf);
   if (origins.length === 0) throw new BadRequestException(`${table.target}: no columns are selected.`);
-  // Fixed values only: the rows still have to be counted out.
+  // Fixed values and sequences only: the rows still have to be counted out.
   if (expressions.length === 0) expressions.push('1');
   return { expressions, origins };
 }
@@ -55,6 +58,11 @@ export function cellOf(origin: Origin, to: ColumnType, options: ConvertOptions):
   if (origin.from === 'fixed') {
     const value = fixedValue(origin.text, to, options);
     return () => value;
+  }
+  if (origin.from === 'sequence') {
+    // Shows early that the column cannot hold a number; the number itself is put in later.
+    fixedValue('1', to, options);
+    return () => null;
   }
   const { index } = origin;
   if (origin.from === 'cell') {

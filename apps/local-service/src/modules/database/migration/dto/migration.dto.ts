@@ -143,6 +143,12 @@ export class ColumnDto {
   @Type(() => RuleDto)
   rule?: RuleDto | null;
 
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(NAME_MAX)
+  sequence?: string | null;
+
   @IsString()
   @MaxLength(1000)
   sourceType!: string;

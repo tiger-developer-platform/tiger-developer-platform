@@ -91,6 +91,7 @@ export const fromColumn = (column: MigrationColumn, source: { name: string; data
   expression: null,
   fixed: null,
   rule: null,
+  sequence: null,
   include: source !== undefined,
 });
 
@@ -103,10 +104,11 @@ export function destroys(plans: MigrationTablePlan[]): string[] {
 }
 
 /** Where a column's value comes from. */
-export type OriginKind = 'none' | 'column' | 'fixed' | 'rule' | 'sql';
+export type OriginKind = 'none' | 'column' | 'fixed' | 'rule' | 'sql' | 'sequence';
 
 export function originOf(column: MigrationColumn): OriginKind {
   if (!column.include) return 'none';
+  if (column.sequence) return 'sequence';
   if (typeof column.fixed === 'string') return 'fixed';
   if (column.rule) return 'rule';
   if (column.expression !== null) return 'sql';
@@ -114,6 +116,9 @@ export function originOf(column: MigrationColumn): OriginKind {
 }
 
 export const isTextType = (type: string) => type === '' || /CHAR|TEXT|CLOB|GRAPHIC|STRING|ENUM|NAME/i.test(type);
+
+/** Types a number of a sequence is usually kept in. */
+export const isNumberType = (type: string) => /INT|NUM|DEC|SERIAL/i.test(type) && !/INTERVAL/i.test(type);
 
 /** Types that hold true and false, also in databases without a type for it. */
 export const isFlagType = (type: string) => /^(bool|bit$|bit\(1\)|tinyint\(1\)|(number|numeric|decimal)\(1(,\s*0)?\)|n?char\(1\)|n?varchar2?\(1\))/i.test(type.trim());
@@ -214,8 +219,12 @@ export function startProblem(plans: MigrationTablePlan[], options: MigrationOpti
 /** `lost`: columns of an earlier mapping that could not be used again. */
 export type MappedPlan = MigrationTablePlan & { lost?: string[] };
 
-/** Puts the choices of an earlier mapping on a table that was looked at again. */
-export function withChoices(plan: MigrationTablePlan, earlier: MigrationTable, { sameType = true, keepStatements = true } = {}): MappedPlan {
+/**
+ * Puts the choices of an earlier mapping on a table that was looked at again.
+ * For another table (`otherTable`) columns of the same name are matched first;
+ * rules, fixed values and expressions stay with the columns that have them, sequences do not.
+ */
+export function withChoices(plan: MigrationTablePlan, earlier: MigrationTable, { sameType = true, keepStatements = true, otherTable = false } = {}): MappedPlan {
   if (plan.error) return plan;
   const types = new Map(plan.sourceColumns.map((column) => [column.name, column.dataType]));
   const creates = !plan.exists || plan.table.action === 'recreate';
@@ -248,15 +257,18 @@ export function withChoices(plan: MigrationTablePlan, earlier: MigrationTable, {
     columns = plan.table.columns.map((column) => {
       const before = filled.get(column.target.toLowerCase());
       const choice = before && usable(before);
+      // A sequence belongs to the table it was chosen for.
+      if (otherTable && before && originOf(before) === 'sequence') return column;
+      if (otherTable && column.source && (!before || originOf(before) === 'column')) return column;
       if (choice) return { ...choice, target: column.target, targetType: column.targetType, nullable: column.nullable, key: column.key };
       // Left empty on purpose, or its source column goes elsewhere.
-      if (before || empty.has(column.target.toLowerCase()) || taken.has(column.source)) return { ...column, source: null, sourceType: '', include: false };
+      if (before || (!otherTable && empty.has(column.target.toLowerCase())) || taken.has(column.source)) return { ...column, source: null, sourceType: '', include: false };
       return column;
     });
   }
   const action = plan.table.action === 'recreate' ? 'recreate' : earlier.action === 'recreate' ? 'append' : earlier.action;
   const statements = creates && keepStatements && sameType;
   const names = new Set(columns.filter((column) => column.include).map((column) => column.target.toLowerCase()));
-  const lost = earlier.columns.filter((column) => column.include && !names.has(column.target.toLowerCase())).map((column) => column.target);
+  const lost = earlier.columns.filter((column) => column.include && !names.has(column.target.toLowerCase()) && !(otherTable && ['column', 'sequence'].includes(originOf(column)))).map((column) => column.target);
   return { ...plan, lost, table: { ...plan.table, where: earlier.where, action, columns, ddl: statements ? earlier.ddl : null, after: statements ? earlier.after : creates ? plan.table.after : [] } };
 }

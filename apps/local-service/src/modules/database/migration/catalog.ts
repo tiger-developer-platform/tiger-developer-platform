@@ -14,6 +14,8 @@ export interface Endpoint extends ConnectionContext {
 export interface CatalogColumn extends DatabaseColumn {
   /** The database computes the value: it cannot be written. */
   generated: boolean;
+  /** Rows without a value get the next number. */
+  numbered: boolean;
 }
 
 const QUERY = { maxRows: 100_000, timeoutMs: 60_000 };
@@ -47,7 +49,7 @@ async function columnDetails(side: Endpoint, table: string): Promise<Array<Recor
     case 'postgresql':
       return rowsOf(
         side,
-        `SELECT a.attname AS name, a.attgenerated <> '' AS generated,
+        `SELECT a.attname AS name, a.attgenerated <> '' AS generated, a.attidentity <> '' AS numbered,
                 CASE t.typtype WHEN 'd' THEN format_type(t.typbasetype, t.typtypmod) WHEN 'e' THEN 'character varying(255)' ELSE format_type(a.atttypid, a.atttypmod) END AS type
          FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_type t ON t.oid = a.atttypid
          WHERE n.nspname = ${first} AND c.relname = ${second} AND a.attnum > 0 AND NOT a.attisdropped`,
@@ -64,7 +66,7 @@ async function columnDetails(side: Endpoint, table: string): Promise<Array<Recor
     case 'mssql':
       return rowsOf(
         side,
-        `SELECT c.name, CASE WHEN c.is_computed = 1 OR t.name = 'timestamp' THEN 1 ELSE 0 END AS generated,
+        `SELECT c.name, CASE WHEN c.is_computed = 1 OR t.name = 'timestamp' THEN 1 ELSE 0 END AS generated, CAST(c.is_identity AS int) AS numbered,
                 CASE WHEN t.name IN ('datetime2', 'datetimeoffset', 'time') THEN t.name + '(' + CAST(c.scale AS varchar(3)) + ')' END AS type
          FROM sys.columns c JOIN sys.types t ON t.user_type_id = c.system_type_id
          JOIN sys.objects o ON o.object_id = c.object_id JOIN sys.schemas s ON s.schema_id = o.schema_id
@@ -75,25 +77,36 @@ async function columnDetails(side: Endpoint, table: string): Promise<Array<Recor
     case 'mariadb':
       return rowsOf(
         side,
-        `SELECT COLUMN_NAME AS name, NULL AS type, (EXTRA LIKE '%VIRTUAL%' OR EXTRA LIKE '%STORED%') AS generated
+        `SELECT COLUMN_NAME AS name, NULL AS type, (EXTRA LIKE '%VIRTUAL%' OR EXTRA LIKE '%STORED%') AS \`generated\`, EXTRA LIKE '%auto_increment%' AS numbered
          FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ${first} AND TABLE_NAME = ${second}`,
         values,
       );
+    case 'db2':
+      return rowsOf(side, `SELECT COLNAME AS "name", CASE WHEN IDENTITY = 'Y' THEN 1 ELSE 0 END AS "numbered" FROM SYSCAT.COLUMNS WHERE TABSCHEMA = ${first} AND TABNAME = ${second}`, values);
+    case 'db2i':
+      return rowsOf(side, `SELECT COLUMN_NAME AS "name", CASE WHEN IS_IDENTITY = 'YES' THEN 1 ELSE 0 END AS "numbered" FROM QSYS2.SYSCOLUMNS WHERE TABLE_SCHEMA = ${first} AND TABLE_NAME = ${second}`, values);
     default:
       return [];
   }
 }
 
+const isSet = (value: unknown) => value === true || Number(value ?? 0) === 1;
+/** Defaults that take a sequence; Oracle shows its identity columns this way too. */
+const SEQUENCE_DEFAULT = /\bnextval\b|\bnext value for\b/i;
+
 export async function columnsOf(side: Endpoint, table: string): Promise<CatalogColumn[]> {
   const columns = await side.driver.getColumns(side.connection, side.password, side.schema, table);
   // Only makes the types more exact; without it the driver's are used.
   const details = new Map((await columnDetails(side, table).catch(() => [])).map((row) => [String(row.name), row]));
+  // SQLite numbers the rows of a table whose only key column is an INTEGER.
+  const rowId = side.connection.type === 'sqlite' && columns.filter((column) => column.isPrimaryKey).length === 1;
   return columns.map((column) => {
     const detail = details.get(column.name);
     return {
       ...column,
       dataType: detail?.type ? String(detail.type) : column.dataType,
-      generated: detail ? detail.generated === true || Number(detail.generated) === 1 : false,
+      generated: isSet(detail?.generated),
+      numbered: isSet(detail?.numbered) || SEQUENCE_DEFAULT.test(column.defaultValue ?? '') || (rowId && column.isPrimaryKey && /^integer$/i.test(column.dataType)),
     };
   });
 }

@@ -2051,6 +2051,8 @@ export interface MigrationColumn {
   /** The same value for every row. */
   fixed?: string | null;
   rule?: MigrationRule | null;
+  /** Sequence in the schema of the target: every row gets its next number. */
+  sequence?: string | null;
   sourceType: string;
   target: string;
   /** Type in the target, used when the table is created. */
@@ -2124,8 +2126,11 @@ export interface MigrationTablePlan {
   exists: boolean;
   /** CREATE TABLE made from the columns; also for a table that exists (for "drop and create"). */
   ddl: string;
-  /** `generated`: the database computes the value, it cannot be written. */
-  targetColumns: Array<{ name: string; dataType: string; nullable: boolean; hasDefault: boolean; key: boolean; generated: boolean }>;
+  /**
+   * `generated`: the database computes the value, it cannot be written.
+   * `numbered`: rows without a value get the next number (identity, auto increment, or a sequence as the default).
+   */
+  targetColumns: Array<{ name: string; dataType: string; nullable: boolean; hasDefault: boolean; key: boolean; generated: boolean; numbered: boolean }>;
   sourceColumns: Array<{ name: string; dataType: string }>;
   /** From the database's statistics; null when it has none. */
   estimatedRows: number | null;

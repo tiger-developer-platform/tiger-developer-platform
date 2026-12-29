@@ -11,6 +11,7 @@ import { migrationsApi } from '../../api/migrations';
 import { countText, mappingProblem, originOf, type MappedPlan } from '../../lib/migration';
 import type { SchemaRef } from '../../tabs';
 import ColumnMapping from './ColumnMapping';
+import TargetTablePicker from './TargetTablePicker';
 
 interface MigrationTableDetailsProps {
   source: SchemaRef;
@@ -35,7 +36,6 @@ export default function MigrationTableDetails({ source, target, sourceType, targ
   const creates = !plan.exists || plan.table.action === 'recreate';
   // A missing table is created first, then mapped.
   const [view, setView] = useState<'rows' | 'columns' | 'ddl'>(plan.error && query !== undefined ? 'rows' : creates ? 'ddl' : 'columns');
-  const [targetName, setTargetName] = useState(plan.table.target);
   const [queryText, setQueryText] = useState(query ?? '');
   const { table } = plan;
   const change = (patch: Partial<MigrationTable>) => onChange({ ...plan, table: { ...table, ...patch } });
@@ -49,18 +49,7 @@ export default function MigrationTableDetails({ source, target, sourceType, targ
       <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-(--c-252a33) px-4 py-2.5 text-xs">
         <span className="font-semibold text-gray-100">{table.source ?? 'Query'}</span>
         <span className="text-gray-500">→</span>
-        <input
-          value={targetName}
-          aria-label="Target table"
-          onChange={(event) => setTargetName(event.target.value)}
-          onBlur={() => {
-            const next = targetName.trim();
-            if (next && next !== table.target) onPlanAgain({ target: next });
-            else setTargetName(table.target);
-          }}
-          onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()}
-          className="h-7 w-56 rounded-md border border-(--c-303541) bg-(--c-1c2029) px-2 text-gray-200 outline-none focus:border-blue-500"
-        />
+        <TargetTablePicker target={target} value={table.target} onPick={(name) => onPlanAgain({ target: name })} />
         {!plan.error &&
           (plan.exists ? (
             <Segmented<MigrationTargetAction>
@@ -97,7 +86,7 @@ export default function MigrationTableDetails({ source, target, sourceType, targ
         ]}
       />
 
-      {view === 'columns' && !plan.error && <ColumnMapping plan={plan} creates={creates} sourceType={sourceType} onChange={(columns) => change({ columns })} />}
+      {view === 'columns' && !plan.error && <ColumnMapping plan={plan} target={target} creates={creates} sourceType={sourceType} onChange={(columns) => change({ columns })} />}
       {(view === 'rows' || plan.error) && (
         <Rows source={source} target={target} plan={plan} isQuery={query !== undefined} queryText={queryText} onQueryText={setQueryText} onReadQuery={() => onPlanAgain({ query: queryText })} onWhere={(where) => change({ where })} />
       )}

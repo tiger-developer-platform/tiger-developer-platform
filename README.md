@@ -95,11 +95,15 @@ MongoDB is supported with mongosh syntax; see [Database notes](#database-notes).
 **Migration** below the explorer (also **View > Data Migration…**), or **Copy to Another Database…** on a table or schema, copies tables between any two SQL databases.
 
 1. Choose where the data comes from and where it goes, and select the tables. A query can be a source too.
-2. A table that is missing in the target gets a `CREATE TABLE` with fitting types. Edit it if you like and press **Create table**, or **Create … missing tables** for all of them. Tables left as they are get created when the migration starts. A table that exists can be added to, emptied first, or dropped and created again.
+2. The rows go to the table of the same name. To choose another one, click the name after the arrow (`CUSTPF → …`): it lists the tables of the target schema, and a name that is not there makes a new table.
+   A table that is missing in the target gets a `CREATE TABLE` with fitting types. Edit it if you like and press **Create table**, or **Create … missing tables** for all of them. Tables left as they are get created when the migration starts. A table that exists can be added to, emptied first, or dropped and created again.
 3. Under **Mapping**, every column of the target shows where its value comes from. Columns of the same name are matched; change any of them to:
    - another **source column**; one column can fill several. The sparkle button has the usual conversions, such as a date kept as the number `20240131`.
    - a **rule**: "if STATUS is A then true, otherwise false", with as many cases and conditions as needed, on any column. A row without a value counts as "is not A".
    - a **fixed value** for every row, or an **SQL expression** of the source database (the table is called `T`).
+   - the next number of a **sequence** in the target schema (PostgreSQL, Oracle, SQL Server, Db2, IBM i), listed for number and key columns.
+
+   For an ID, copy the source's column when other tables point to it. For new numbers, choose a sequence, or leave the column as **Numbered by the database** where the target has an identity, auto-increment or sequence default. Copied again, the same rows then get new numbers and are there twice. After copying the source's own IDs, move the target's counter past the highest one yourself.
 
    Columns left empty get their default. Those that need a value are red. In rules and fixed values, `true` and `false` are written the way the column holds them: 1 and 0 in a number, `Y` and `N` in a one-letter text.
 4. Write a condition under **Condition & Preview** to copy only some rows, and look at the result: for rules and expressions the old value is shown beside the new one.

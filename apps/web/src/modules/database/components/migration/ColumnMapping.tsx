@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { DatabaseType, MigrationColumn, MigrationTablePlan } from '@tiger-developer-platform/contracts';
 
 import ContextMenu from '../../../../core/components/ContextMenu';
 import { Key, Pencil, Plus, Sparkles, Trash2 } from '../../../../core/icons';
-import { expressionPresets, fromColumn, isFlagType, missingColumns, originOf, ruleText, unusedColumns } from '../../lib/migration';
+import { connectionsApi } from '../../api/connections';
+import { expressionPresets, fromColumn, isFlagType, isNumberType, missingColumns, originOf, ruleText, unusedColumns } from '../../lib/migration';
+import type { SchemaRef } from '../../tabs';
 import RuleDialog from './RuleDialog';
 
 const cell = 'h-7 w-full rounded border border-transparent bg-transparent px-1.5 text-xs text-gray-200 outline-none hover:border-(--c-303541) focus:border-blue-500 disabled:opacity-60';
@@ -13,10 +15,11 @@ const quoteFor = (type: DatabaseType) => (name: string) =>
   type === 'mysql' || type === 'mariadb' || type === 'clickhouse' ? `\`${name.replace(/`/g, '``')}\`` : type === 'mssql' ? `[${name.replace(/\]/g, ']]')}]` : `"${name.replace(/"/g, '""')}"`;
 
 /** Every column of the target and where its value comes from. For a table that is still to be created, also its names and types. */
-export default function ColumnMapping({ plan, creates, sourceType, onChange }: { plan: MigrationTablePlan; creates: boolean; sourceType: DatabaseType; onChange: (columns: MigrationColumn[]) => void }) {
+export default function ColumnMapping({ plan, target, creates, sourceType, onChange }: { plan: MigrationTablePlan; target: SchemaRef; creates: boolean; sourceType: DatabaseType; onChange: (columns: MigrationColumn[]) => void }) {
   const { columns } = plan.table;
   const [menu, setMenu] = useState<{ x: number; y: number; index: number } | null>(null);
   const [ruleOf, setRuleOf] = useState<number | null>(null);
+  const sequences = useSequences(target);
   const reference = (name: string) => `T.${quoteFor(sourceType)(name)}`;
   const set = (index: number, patch: Partial<MigrationColumn>) => onChange(columns.map((column, position) => (position === index ? { ...column, ...patch } : column)));
   const missing = new Set(missingColumns(plan));
@@ -27,9 +30,10 @@ export default function ColumnMapping({ plan, creates, sourceType, onChange }: {
 
   const choose = (index: number, value: string) => {
     const column = columns[index];
-    const plain = { ...column, fixed: null, rule: null, expression: null, include: true };
+    const plain = { ...column, fixed: null, rule: null, sequence: null, expression: null, include: true };
     if (value === 'none') set(index, fromColumn(column, undefined));
     else if (value === 'fixed') set(index, { ...plain, source: null, sourceType: '', fixed: isFlagType(column.targetType) ? 'true' : '' });
+    else if (value.startsWith('s:')) set(index, { ...plain, source: null, sourceType: '', sequence: value.slice(2) });
     else if (value === 'sql') set(index, { ...plain, expression: column.source ? reference(column.source) : '' });
     // The column changes once the rule is there.
     else if (value === 'rule') setRuleOf(index);
@@ -55,7 +59,7 @@ export default function ColumnMapping({ plan, creates, sourceType, onChange }: {
           first={columns[ruleOf].source ?? sameName(columns[ruleOf])?.name ?? null}
           onClose={() => setRuleOf(null)}
           onSave={(rule) => {
-            set(ruleOf, { source: null, sourceType: '', expression: null, fixed: null, rule, include: true });
+            set(ruleOf, { source: null, sourceType: '', expression: null, fixed: null, sequence: null, rule, include: true });
             setRuleOf(null);
           }}
         />
@@ -113,13 +117,21 @@ export default function ColumnMapping({ plan, creates, sourceType, onChange }: {
                   </>
                 )}
                 <td className="py-0.5 pr-2">
-                  <select value={kind === 'column' ? `c:${column.source}` : kind} aria-label={`Value of ${column.target}`} onChange={(event) => choose(index, event.target.value)} className={`${boxed} ${kind === 'none' ? 'text-gray-500' : 'text-gray-200'}`}>
-                    <option value="none">{creates ? 'Not created' : 'Not filled'}</option>
+                  <select value={kind === 'column' ? `c:${column.source}` : kind === 'sequence' ? `s:${column.sequence}` : kind} aria-label={`Value of ${column.target}`} onChange={(event) => choose(index, event.target.value)} className={`${boxed} ${kind === 'none' ? 'text-gray-500' : 'text-gray-200'}`}>
+                    <option value="none">{creates ? 'Not created' : detail?.numbered ? 'Numbered by the database' : 'Not filled'}</option>
                     <optgroup label="Other">
                       <option value="rule">Rule (if … then …)</option>
                       <option value="fixed">Fixed value</option>
                       <option value="sql">SQL expression</option>
                     </optgroup>
+                    {(kind === 'sequence' || (sequences.length > 0 && (column.key || isNumberType(column.targetType)))) && (
+                      <optgroup label="Next number of a target sequence">
+                        {kind === 'sequence' && !sequences.includes(column.sequence!) && <option value={`s:${column.sequence}`}>{column.sequence}</option>}
+                        {sequences.map((name) => (
+                          <option key={name} value={`s:${name}`}>{name}</option>
+                        ))}
+                      </optgroup>
+                    )}
                     <optgroup label="Source columns">
                       {kind === 'column' && !known && <option value={`c:${column.source}`}>{column.source} (missing)</option>}
                       {plan.sourceColumns.map((item) => (
@@ -130,7 +142,8 @@ export default function ColumnMapping({ plan, creates, sourceType, onChange }: {
                 </td>
                 <td className="pr-3">
                   <div className="flex items-center gap-1">
-                    {kind === 'none' && !creates && (missing.has(column.target) ? <span className="px-1.5 text-red-400">needs a value</span> : <span className="px-1.5 text-gray-600">{detail?.hasDefault ? 'gets its default' : 'stays NULL'}</span>)}
+                    {kind === 'none' && !creates && (missing.has(column.target) ? <span className="px-1.5 text-red-400">needs a value</span> : <span className="px-1.5 text-gray-600">{detail?.numbered ? 'every row gets the next number' : detail?.hasDefault ? 'gets its default' : 'stays NULL'}</span>)}
+                    {kind === 'sequence' && <span className="min-w-0 flex-1 truncate px-1.5 text-gray-500" title={`Numbers are taken from ${column.sequence} in the target. Copied again, the same rows get new numbers.`}>next number of the sequence</span>}
                     {kind === 'column' && <span className="min-w-0 flex-1 truncate px-1.5 font-mono text-[10px] text-gray-500">{column.sourceType}</span>}
                     {kind === 'fixed' && <input value={column.fixed!} aria-label={`Fixed value of ${column.target}`} placeholder="empty text" list={isFlagType(column.targetType) ? 'mapping-flags' : undefined} onChange={(event) => set(index, { fixed: event.target.value })} className={`${boxed} text-gray-200`} />}
                     {kind === 'sql' && <input value={column.expression!} aria-label={`Expression for ${column.target}`} placeholder="CURRENT_TIMESTAMP, T.A || T.B …" onChange={(event) => set(index, { expression: event.target.value })} className={`${boxed} font-mono text-gray-200`} title="SQL of the source database; its table is called T" />}
@@ -187,4 +200,21 @@ export default function ColumnMapping({ plan, creates, sourceType, onChange }: {
       </div>
     </div>
   );
+}
+
+/** Sequences in the schema of the target; none for databases without them. */
+function useSequences({ connectionId, schema }: SchemaRef): string[] {
+  const [names, setNames] = useState<string[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    connectionsApi.getSchemaObjects(connectionId, schema).then(
+      ({ objects }) => !cancelled && setNames(objects.filter((object) => object.type === 'sequence').map((object) => object.name)),
+      // The other origins can be used without them.
+      () => !cancelled && setNames([]),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [connectionId, schema]);
+  return names;
 }

@@ -7,6 +7,7 @@ import { errorText } from '../drivers/transaction-sessions.service';
 import { columnsOf, createTable, estimateRows, indexesOf, rangeKeyOf, rowsOf, type CatalogColumn, type Endpoint } from './catalog';
 import { lossOf, parseType, renderType, targetName } from './column-types';
 import { cellOf, included, selectionOf, type Origin } from './selection';
+import { sequenceProblem } from './sequences';
 import { countSql, fromClause, sourceSelect } from './source-sql';
 import { createIndexDdl, createTableDdl } from './target-ddl';
 import type { CellValue } from './values';
@@ -19,7 +20,7 @@ const PLAN_LANES = 4;
 /** Copied columns whose type holds less than the source's. */
 function lossesOf(from: DatabaseType, to: DatabaseType, table: MigrationTable): string[] {
   return included(table).flatMap((column) => {
-    if (typeof column.fixed === 'string' || column.rule || column.expression?.trim() || !column.source) return [];
+    if (column.sequence || typeof column.fixed === 'string' || column.rule || column.expression?.trim() || !column.source) return [];
     const loss = lossOf(parseType(from, column.sourceType), parseType(to, column.targetType));
     return loss ? [`${column.source} (${column.sourceType} → ${column.targetType}): ${loss}.`] : [];
   });
@@ -49,6 +50,8 @@ function previewCell(origin: Origin, database: DatabaseType, column: MigrationCo
       const cases = item.cases.map(convert);
       return (row) => cases[Number(row[item.index])](row);
     }
+    // Not taken from the sequence just to be shown.
+    if (item.from === 'sequence') return () => `next of ${item.name}`;
     if (item.from === 'cell' && type.kind !== 'boolean') return (row) => row[item.index];
     const cell = cellOf(item, type, { trimChar: true, target: database, nullable: column.nullable });
     return (row) => {
@@ -144,7 +147,7 @@ export class MigrationPlannerService {
       table,
       exists,
       ddl: this.ddl(target, table),
-      targetColumns: to.map((column) => ({ name: column.name, dataType: column.dataType, nullable: column.nullable, hasDefault: column.defaultValue !== null || column.generated, key: column.isPrimaryKey, generated: column.generated })),
+      targetColumns: to.map((column) => ({ name: column.name, dataType: column.dataType, nullable: column.nullable, hasDefault: column.defaultValue !== null || column.generated || column.numbered, key: column.isPrimaryKey, generated: column.generated, numbered: column.numbered })),
       sourceColumns: from.map((column) => ({ name: column.name, dataType: column.dataType })),
       estimatedRows,
       method: table.source && (await rangeKeyOf(source, table.source, from).catch(() => null)) ? 'ranges' : 'stream',
@@ -175,6 +178,7 @@ export class MigrationPlannerService {
       isForeignKey: false,
       position: index + 1,
       generated: false,
+      numbered: false,
     }));
   }
 
@@ -192,7 +196,7 @@ export class MigrationPlannerService {
 
   async check(sourceRef: MigrationEndpoint, targetRef: MigrationEndpoint, table: MigrationTable): Promise<MigrationCheck> {
     const [source, target] = await Promise.all([this.endpoint(sourceRef), this.endpoint(targetRef)]);
-    return { warnings: lossesOf(source.connection.type, target.connection.type, table), problem: mappingProblem(source, target, table) };
+    return { warnings: lossesOf(source.connection.type, target.connection.type, table), problem: mappingProblem(source, target, table) ?? (await sequenceProblem(target, table)) };
   }
 
   /** First rows a table's copy would read, and how many there are. */
@@ -201,7 +205,7 @@ export class MigrationPlannerService {
     const { expressions, origins } = selectionOf(source, table);
     const used = included(table);
     const inputs = used.map((column) => {
-      if (typeof column.fixed === 'string') return [];
+      if (column.sequence || typeof column.fixed === 'string') return [];
       if (column.rule) return [...new Set(column.rule.cases.flatMap((item) => item.conditions.map((condition) => condition.column)))];
       return column.expression?.trim() && column.source ? [column.source] : [];
     });

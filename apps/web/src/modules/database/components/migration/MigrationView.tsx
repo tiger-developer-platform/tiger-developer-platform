@@ -35,7 +35,7 @@ interface Item {
   /** Dropped and created again: its columns are those of the source, not of the table that is there. */
   recreate?: boolean;
   /** Choices of an earlier mapping, put on the plan when it arrives. */
-  earlier?: { table: MigrationTable; sameType?: boolean; keepStatements?: boolean };
+  earlier?: { table: MigrationTable; sameType?: boolean; keepStatements?: boolean; otherTable?: boolean };
   /** Indexes of a table that was created here: made once the rows are in. */
   after?: string[];
 }
@@ -145,9 +145,11 @@ export default function MigrationView({ tab, connections, active, onChange, onOp
       if (!plan || plan.error) return item.earlier;
       // The mapping was for other columns; only the condition still fits.
       if (patch.recreate !== undefined) return { table: { ...plan.table, columns: [] }, keepStatements: false };
-      return { table: plan.table, keepStatements: patch.target === undefined };
+      // Another table: it is not emptied just because the one before was to be.
+      if (patch.target !== undefined) return { table: { ...plan.table, action: 'append' }, keepStatements: false, otherTable: true };
+      return { table: plan.table };
     };
-    setItems((before) => before.map((item) => (item.key === key ? { ...item, after: undefined, ...patch, earlier: choices(item) } : item)));
+    setItems((before) => before.map((item) => (item.key === key ? { ...item, after: undefined, ...(patch.target !== undefined && { recreate: undefined }), ...patch, earlier: choices(item) } : item)));
     forget([key]);
   };
 

@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 
 import type { MigrationColumn, MigrationRule, MigrationTable, MigrationTablePlan, MigrationTableProgress } from '@tiger-developer-platform/contracts';
 
-import { DEFAULT_MIGRATION_OPTIONS, destroys, durationText, expressionPresets, isFlagType, mappingProblem, missingColumns, originOf, remainingMs, ruleProblem, ruleText, runFraction, startProblem, unusedColumns, withChoices } from './migration.ts';
+import { DEFAULT_MIGRATION_OPTIONS, destroys, durationText, expressionPresets, fromColumn, isFlagType, isNumberType, mappingProblem, missingColumns, originOf, remainingMs, ruleProblem, ruleText, runFraction, startProblem, unusedColumns, withChoices } from './migration.ts';
 
 const column = (source: string | null, more: Partial<MigrationColumn> = {}): MigrationColumn => ({ source, expression: null, sourceType: 'INT', target: (source ?? 'x').toLowerCase(), targetType: 'integer', nullable: true, key: false, include: true, ...more });
 const plan = (more: Partial<MigrationTablePlan> = {}, table: Partial<MigrationTable> = {}): MigrationTablePlan => ({
@@ -62,6 +62,14 @@ describe('migration', () => {
     assert.deepEqual(again.lost, ['id']);
   });
 
+  it('matches the same names when another table is chosen', () => {
+    const planned = plan({ exists: true, sourceColumns: sources('ID', 'NAME', 'A'), targetColumns: [there('id'), there('a'), there('v'), there('name')] }, { columns: [column('ID'), column('A'), column(null, { target: 'v', include: false }), column('NAME')] });
+    const earlier = plan({}, { columns: [column('A', { target: 'V' }), column('ID', { target: 'name' }), column(null, { target: 'a', include: false }), column('NAME', { target: 'other' }), column(null, { target: 'fix', fixed: '1' }), column(null, { target: 'id', rule })] }).table;
+    const again = withChoices(planned, earlier, { otherTable: true });
+    assert.deepEqual(shape(again).map(([target, source, , kind]) => [target, source, kind]), [['id', null, 'rule'], ['a', 'A', 'column'], ['v', 'A', 'column'], ['name', 'NAME', 'column']]);
+    assert.deepEqual(again.lost, ['fix']);
+  });
+
   it('shows what is missing and what is left out', () => {
     const mapped = plan({ exists: true, sourceColumns: sources('ID', 'NAME', 'REST'), targetColumns: [there('id'), there('must', { nullable: false }), there('auto', { nullable: false, hasDefault: true })] }, { columns: [column(null, { target: 'id', rule }), column(null, { target: 'must', include: false }), column(null, { target: 'auto', include: false })] });
     assert.deepEqual(missingColumns(mapped), ['must']);
@@ -69,6 +77,20 @@ describe('migration', () => {
     assert.equal(mappingProblem(mapped.table), null);
     assert.match(mappingProblem({ ...mapped.table, columns: [column(null, { target: 'x', expression: ' ' })] }) ?? '', /SQL expression/);
     assert.match(mappingProblem({ ...mapped.table, columns: [column('ID', { target: 'x' }), column('NAME', { target: 'x' })] }) ?? '', /two columns/);
+  });
+
+  it('leaves the numbering to the database or a sequence', () => {
+    const numbered = plan({ exists: true, sourceColumns: sources('ID'), targetColumns: [{ ...there('no', { nullable: false }), hasDefault: true, numbered: true }] }, { columns: [column(null, { target: 'no', include: false })] });
+    assert.deepEqual(missingColumns(numbered), []);
+    const sequence = column(null, { target: 'no', sequence: 'no_seq' });
+    assert.equal(originOf(sequence), 'sequence');
+    assert.equal(mappingProblem({ ...numbered.table, columns: [sequence] }), null);
+    assert.equal(withChoices(numbered, { ...numbered.table, columns: [sequence] }).table.columns[0].sequence, 'no_seq');
+    // Not for another table: that one has its own numbers.
+    assert.equal(originOf(withChoices(numbered, { ...numbered.table, columns: [sequence] }, { otherTable: true }).table.columns[0]), 'none');
+    assert.equal(originOf(fromColumn(sequence, { name: 'ID', dataType: 'INT' })), 'column');
+    assert.ok(['bigint', 'NUMBER(10,0)', 'DECIMAL(9,0)'].every(isNumberType));
+    assert.ok(!isNumberType('character varying(20)'));
   });
 
   it('describes rules', () => {
