@@ -179,8 +179,8 @@ function Bar({ fraction, running, failed, thin }: { fraction: number | null; run
 function TableProgress({ table, onOpen }: { table: MigrationTableProgress; onOpen: () => void }) {
   const notes = table.errors.length + table.warnings.length + (table.error ? 1 : 0);
   const [open, setOpen] = useState<boolean | null>(null);
-  const shown = notes > 0 && (open ?? table.status === 'failed');
   const running = ['preparing', 'copying', 'finishing'].includes(table.status);
+  const shown = notes > 0 && (open ?? (table.status === 'failed' || (running && table.warnings.length > 0)));
   const fraction = table.status === 'done' ? 1 : table.status === 'waiting' ? 0 : (table.fraction ?? (table.estimatedRows ? Math.min(0.99, table.read / table.estimatedRows) : null));
   const counts = [
     `${countText(table.written)} rows`,

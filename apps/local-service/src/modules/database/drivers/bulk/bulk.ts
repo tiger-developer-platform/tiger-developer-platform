@@ -32,6 +32,8 @@ export interface BulkColumn {
   dataType: string;
   type: ColumnType;
   key: boolean;
+  /** Expression the database computes the value with, instead of one from the rows; only where `nextValue` is there. */
+  value?: string;
 }
 
 export interface BulkTarget {
@@ -69,6 +71,8 @@ export interface BulkAccess {
   readonly parallelWrites: boolean;
   /** Expression that returns a column in the form of CellValue, where the client library would round or shift it. */
   select?(expression: string, type: ColumnType): string;
+  /** The next number of a sequence, for the VALUES of a plain INSERT: saves asking for the numbers first. */
+  readonly nextValue?: (sequence: string) => string;
   openReader(connection: ConnectionProfile, password: string | null, options: { readUncommitted: boolean }): Promise<BulkReader>;
   openWriter(connection: ConnectionProfile, password: string | null, target: BulkTarget): Promise<BulkWriter>;
 }

@@ -100,6 +100,8 @@ export interface QueryOptions {
    * Query timeout in milliseconds.
    */
   timeoutMs: number;
+  /** Rows to fetch per round trip, for results of a known size; a hint. */
+  fetchSize?: number;
   /**
    * Default schema. When set, unqualified table names are resolved in this
    * schema; the session setting is reset before the connection returns to the pool.

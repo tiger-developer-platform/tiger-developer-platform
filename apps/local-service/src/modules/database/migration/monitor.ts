@@ -36,8 +36,10 @@ export class WatchedConnection {
   is(state: State): void {
     if (state === this.state) return;
     this.count();
+    const opened = this.state === 'connecting';
     this.state = state;
     this.since = this.counted;
+    if (opened) this.monitor.opened(this.side);
   }
 
   /** Adds the time since the last call to that of the present state. */
@@ -76,12 +78,15 @@ export class RunMonitor {
   open(side: Side, table: string): WatchedConnection {
     const connection = new WatchedConnection(this, ++this.lastId, side, table);
     this.connections.add(connection);
-    const peak = side === 'source' ? 'peakSource' : 'peakTarget';
-    this.stats[peak] = Math.max(this.stats[peak], this.openOn(side));
     return connection;
   }
 
-  private openOn = (side: Side) => [...this.connections].filter((connection) => connection.side === side).length;
+  opened(side: Side): void {
+    const peak = side === 'source' ? 'peakSource' : 'peakTarget';
+    this.stats[peak] = Math.max(this.stats[peak], this.openOn(side));
+  }
+
+  private openOn = (side: Side) => [...this.connections].filter((connection) => connection.side === side && connection.state !== 'connecting').length;
 
   spent(side: Side, state: State, ms: number): void {
     if (state === 'reading') this.stats.readMs += ms;

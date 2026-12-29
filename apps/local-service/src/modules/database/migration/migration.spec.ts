@@ -9,9 +9,9 @@ import { migrations } from '../../../core/storage/migrations';
 import type { ConnectionProfile, ConnectionsService } from '../connections/connections.service';
 import type { ConnectionContextService } from '../drivers/connection-context.service';
 import { mssqlInsert } from '../drivers/bulk/mssql-bulk';
-import { oraclePlaceholder, oracleValue } from '../drivers/bulk/oracle-bulk';
+import { oracleInsert, oraclePlaceholder, oracleValue } from '../drivers/bulk/oracle-bulk';
 import { copyText } from '../drivers/bulk/postgresql-bulk';
-import { insertSql, type BulkTarget } from '../drivers/bulk/bulk';
+import { insertSql, type BulkAccess, type BulkTarget } from '../drivers/bulk/bulk';
 import { db2iDialect, oracleDialect } from '../drivers/sql-dialects';
 import { SqliteDriver } from '../drivers/sqlite.driver';
 import type { Endpoint } from './catalog';
@@ -171,6 +171,74 @@ describe('Migration', () => {
       definition.options.writeMode = 'skip';
       table.action = 'append';
       expect((await ended((await runs.start(definition)).id)).progress[0]).toMatchObject({ status: 'failed', written: 0, error: expect.stringMatching(/no key/) });
+    } finally {
+      jest.restoreAllMocks();
+    }
+  });
+
+  /** The target with other bulk access: SQLite itself has neither sequences nor a limit of sessions. */
+  const withBulk = (change: (bulk: BulkAccess) => Partial<BulkAccess>, side: 'source' | 'target' = 'target') => {
+    const real = planner.endpoint.bind(planner);
+    return jest.spyOn(planner, 'endpoint').mockImplementation(async (endpoint) => {
+      const found = await real(endpoint);
+      const changed = endpoint.connectionId === (side === 'target' ? target : source).connectionId;
+      return changed ? { ...found, bulk: { ...found.bulk, ...change(found.bulk) } } : found;
+    });
+  };
+
+  it('lets the INSERT take the numbers where the database can', async () => {
+    exec('target', 'CREATE TABLE people (no INTEGER PRIMARY KEY, name TEXT NOT NULL)');
+    const definition = await define({ writeMode: 'insert' }, { source: 'cust', target: 'people' });
+    definition.tables[0].where = 'id <= 3000';
+    Object.assign(definition.tables[0].columns.find((column) => column.target === 'no')!, { include: true, sequence: 'people_seq' });
+    jest.spyOn(sequences, 'sequenceProblem').mockResolvedValue(null);
+    const taken = jest.spyOn(sequences, 'nextValues');
+    const values = new Set<unknown>();
+    // Without a value for "no", SQLite numbers the row itself.
+    withBulk((bulk) => ({
+      nextValue: (sequence) => `${sequence}.NEXTVAL`,
+      openWriter: (connection, password, to) => {
+        values.add(to.columns.find((column) => column.name === 'no')!.value);
+        return bulk.openWriter(connection, password, to);
+      },
+    }));
+    try {
+      expect((await ended((await runs.start(definition)).id)).progress[0]).toMatchObject({ status: 'done', written: 3000, error: null });
+      expect([...values]).toEqual(['"main"."people_seq".NEXTVAL']);
+      expect(taken).not.toHaveBeenCalled();
+      expect(sql('target', 'SELECT COUNT(*) AS n, COUNT(DISTINCT name) AS names FROM people')).toEqual([{ n: 3000, names: 3000 }]);
+    } finally {
+      jest.restoreAllMocks();
+    }
+  });
+
+  it.each([
+    // One writer at most, and readers that take the place of a writer.
+    ['reads in parts', {}, 1, 'done'],
+    ['reads in one go', { query: true }, 2, 'done'],
+    ['has no writer at all', {}, 0, 'failed'],
+  ] as const)('goes on with fewer connections: %s', async (_, how, room, status) => {
+    const definition = await define({ parallel: 4 });
+    const [table] = definition.tables;
+    if ('query' in how) Object.assign(table, { source: null, query: 'SELECT * FROM cust' });
+    let writers = 0;
+    withBulk((bulk) => ({
+      parallelWrites: true,
+      openWriter: async (...parameters) => {
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        if (writers >= room) throw new Error('ORA-02391: exceeded simultaneous SESSIONS_PER_USER limit');
+        writers++;
+        const writer = await bulk.openWriter(...parameters);
+        return { ...writer, write: (rows) => writer.write(rows), close: async () => (writers--, writer.close()) };
+      },
+    }));
+    try {
+      const run = await ended((await runs.start(definition)).id);
+      expect(run.progress[0]).toMatchObject({ status, written: room ? 120000 : 0, rejected: 0 });
+      if (room) {
+        expect(run.progress[0]).toMatchObject({ read: 120000, sourceCount: 120000, targetCount: 120000, warnings: [expect.stringMatching(/^Fewer connections.*ORA-02391/)] });
+        expect(run.stats!.peakTarget).toBeLessThanOrEqual(room);
+      } else expect(run.progress[0].error).toMatch(/ORA-02391/);
     } finally {
       jest.restoreAllMocks();
     }
@@ -417,6 +485,10 @@ describe('Bulk statements', () => {
     expect(insertSql('oracle', oracleDialect, target('update'), [':1', ':2'])).toBe(
       'MERGE INTO "S"."T" t USING (SELECT :1 AS "ID", :2 AS "NAME" FROM DUAL) s ON (t."ID" = s."ID") WHEN MATCHED THEN UPDATE SET t."NAME" = s."NAME" WHEN NOT MATCHED THEN INSERT ("ID", "NAME") VALUES (s."ID", s."NAME")',
     );
+    const numbered = target('insert');
+    numbered.columns[0].value = '"S"."Q".NEXTVAL';
+    expect(oracleInsert(numbered)).toEqual({ sql: 'INSERT INTO "S"."T" ("ID", "NAME") VALUES ("S"."Q".NEXTVAL, :1)', sent: [1] });
+    expect(oracleInsert(target('insert'))).toEqual({ sql: 'INSERT INTO "S"."T" ("ID", "NAME") VALUES (:1, :2)', sent: [0, 1] });
     expect(insertSql('db2i', db2iDialect, target('skip'), ['?', '?'])).toBe(
       'MERGE INTO "S"."T" t USING (VALUES (CAST(? AS INTEGER), CAST(? AS VARCHAR(5)))) AS s ("ID", "NAME") ON (t."ID" = s."ID") WHEN NOT MATCHED THEN INSERT ("ID", "NAME") VALUES (s."ID", s."NAME")',
     );

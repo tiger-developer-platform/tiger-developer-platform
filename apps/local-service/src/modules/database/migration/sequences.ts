@@ -26,7 +26,7 @@ export function nextValuesSql(database: DatabaseType, sequence: string, count: n
 export async function nextValues(target: Endpoint, sequence: string, count: number): Promise<string[]> {
   const sql = nextValuesSql(target.connection.type, tableRef(target, sequence), count);
   if (!sql) throw new BadRequestException('The target database has no sequences.');
-  const values = (await rowsOf(target, sql)).map((row) => String(row.value).trim());
+  const values = (await rowsOf(target, sql, [], count + 1)).map((row) => String(row.value).trim());
   if (values.length !== count) throw new Error(`Sequence ${sequence} gave ${values.length} numbers instead of ${count}.`);
   return values;
 }

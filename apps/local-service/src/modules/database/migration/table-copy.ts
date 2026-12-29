@@ -64,6 +64,15 @@ export interface CopyContext {
   monitor: RunMonitor;
 }
 
+/** A connection could not be opened: the others can go on without it. */
+class NotOpenedError extends Error {
+  constructor(readonly reason: unknown) {
+    super(errorText(reason));
+  }
+}
+
+const FEWER = 'Fewer connections than chosen could be opened';
+
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** Splits a key's values into parts of equal width. */
@@ -104,6 +113,16 @@ class BatchQueue {
     this.wake();
   }
 
+  /** Gives back a batch that could not be written. */
+  putBack(batch: CellValue[][]): void {
+    this.batches.unshift(batch);
+    this.wake();
+  }
+
+  get left(): number {
+    return this.batches.length;
+  }
+
   end(): void {
     this.ended = true;
     this.wake();
@@ -129,9 +148,9 @@ export class TableCopy {
   private readonly limits: BatchLimits;
   private targetColumns: BulkColumn[] = [];
   private selection: Selection = { expressions: [], origins: [] };
-  /** Takes the value of each target column out of a row of the source. */
   /** The connections of the readers, for the screen. */
   private readonly watched = new Map<BulkReader, WatchedConnection>();
+  /** Takes the value of each target column out of a row of the source. */
   private cells: Array<(row: CellValue[]) => CellValue> = [];
   /** Columns that are numbered by a sequence of the target. */
   private sequences: Array<{ index: number; name: string; convert: (value: string) => CellValue }> = [];
@@ -151,6 +170,7 @@ export class TableCopy {
     progress.startedAt ??= new Date().toISOString();
     progress.finishedAt = null;
     progress.error = null;
+    progress.warnings = progress.warnings.filter((warning) => !warning.startsWith(FEWER));
     try {
       progress.status = 'preparing';
       this.selection = selectionOf(this.context.source, this.table);
@@ -303,31 +323,57 @@ export class TableCopy {
     const { source, options } = this.context;
     if (this.state.key) {
       const open = this.state.parts.filter((part) => part.state !== 'done');
-      const lanes = Math.max(1, Math.min(open.length, this.context.target.bulk.parallelWrites ? options.parallel : 1));
+      let lanes = Math.max(1, Math.min(open.length, this.context.target.bulk.parallelWrites ? options.parallel : 1));
       const failures: unknown[] = [];
-      await Promise.all(
-        Array.from({ length: lanes }, async () => {
-          const reader = await this.openReader();
-          try {
-            for (let part = open.shift(); part && failures.length === 0; part = open.shift()) {
-              // Rows after the last saved state may be in the target already.
-              const mode = resumed && part.state === 'started' && this.state.targetKey && options.writeMode === 'insert' ? 'skip' : options.writeMode;
-              part.state = 'started';
-              this.context.save(true);
+      let finished = 0;
+      const work = async () => {
+        const reader = await this.openReader();
+        try {
+          for (let part = open.shift(); part && failures.length === 0; part = open.shift()) {
+            const before = part.state;
+            // Rows after the last saved state may be in the target already.
+            const mode = resumed && part.state === 'started' && this.state.targetKey && options.writeMode === 'insert' ? 'skip' : options.writeMode;
+            part.state = 'started';
+            this.context.save(true);
+            try {
               await this.copyRows(reader, sourceSelect(source, this.table, this.selection.expressions, { key: this.state.key!, range: part.range!, after: part.last }), mode, 1, part);
-              part.state = 'done';
-              this.updateFraction();
+            } catch (error) {
+              if (error instanceof NotOpenedError) {
+                // None of its rows were written: another lane takes it.
+                part.state = before;
+                open.unshift(part);
+              }
+              throw error;
             }
-          } finally {
-            await this.closeReader(reader);
+            part.state = 'done';
+            finished++;
+            this.updateFraction();
           }
-        }).map((lane) =>
-          lane.catch((error: unknown) => {
-            failures.push(error);
-          }),
-        ),
-      );
-      if (failures.length) throw failures[0];
+        } finally {
+          await this.closeReader(reader);
+        }
+      };
+      while (open.length) {
+        const [had, tried] = [finished, lanes];
+        const refused: NotOpenedError[] = [];
+        await Promise.all(
+          Array.from({ length: tried }, () =>
+            work().catch((error: unknown) => {
+              if (!(error instanceof NotOpenedError)) return void failures.push(error);
+              refused.push(error);
+              if (refused.length < tried) this.warnFewer(tried - refused.length, error);
+            }),
+          ),
+        );
+        if (failures.length) throw failures[0];
+        if (!open.length || !refused.length) continue;
+        // Parts were given back after the other lanes had ended, or no lane got both of its connections: readers may have taken those the writers needed.
+        if (finished === had && tried === 1) throw refused[0].reason;
+        lanes = Math.max(1, finished === had ? Math.floor(tried / 2) : tried - refused.length);
+        this.warnFewer(lanes, refused[0]);
+        await wait(500);
+        this.assertRunning();
+      }
       return;
     }
 
@@ -344,6 +390,11 @@ export class TableCopy {
     part.state = 'done';
   }
 
+  private warnFewer(left: number, error: NotOpenedError): void {
+    const { progress } = this;
+    progress.warnings = [...progress.warnings.filter((warning) => !warning.startsWith(FEWER)), `${FEWER}, so the copy goes on with ${left} per side: ${error.message}`];
+  }
+
   private async openReader(): Promise<BulkReader> {
     const { source, options, readers } = this.context;
     this.assertRunning();
@@ -357,7 +408,7 @@ export class TableCopy {
       return reader;
     } catch (error) {
       watched.closed();
-      throw error;
+      throw new NotOpenedError(error);
     }
   }
 
@@ -373,14 +424,23 @@ export class TableCopy {
     const { target, monitor } = this.context;
     const source = this.watched.get(reader);
     const queue = new BatchQueue(writers + 1);
-    const bulkTarget: BulkTarget = { schema: target.schema, table: this.table.target, columns: this.targetColumns, mode };
+    // Asking for the numbers takes round trips, which cost most over a slow network.
+    const inline = mode === 'insert' && this.sequences.length > 0 ? target.bulk.nextValue : undefined;
+    const columns = this.targetColumns.map((column, index) => {
+      const sequence = inline && this.sequences.find((item) => item.index === index);
+      return sequence ? { ...column, value: inline(tableRef(target, sequence.name)) } : column;
+    });
+    const bulkTarget: BulkTarget = { schema: target.schema, table: this.table.target, columns, mode };
+    let read = 0;
+    let unopened = 0;
 
-    const read = async () => {
+    const readRows = async () => {
       source?.is('reading');
       try {
         for await (const batch of reader.read(sql, this.limits)) {
           this.assertRunning();
           this.progress.read += batch.length;
+          read += batch.length;
           monitor.batch(batch);
           if (source) source.rows += batch.length;
           source?.is('waiting');
@@ -400,10 +460,19 @@ export class TableCopy {
           this.assertRunning();
           // Opened with the first rows: most parts of a filtered table may be empty.
           watched ??= monitor.open('target', this.table.target);
-          writer ??= await target.bulk.openWriter(target.connection, target.password, bulkTarget);
+          try {
+            writer ??= await target.bulk.openWriter(target.connection, target.password, bulkTarget);
+          } catch (error) {
+            const failure = new NotOpenedError(error);
+            if (++unopened >= writers) throw failure;
+            // The other writers take its rows.
+            queue.putBack(batch);
+            this.warnFewer(writers - unopened, failure);
+            return;
+          }
           watched.session = writer.session ?? null;
           watched.is('writing');
-          await this.writeBatch(writer, batch, part);
+          await this.writeBatch(writer, batch, part, !inline);
           watched.rows += batch.length;
           monitor.wrote(batch.length);
           watched.is('pausing');
@@ -416,7 +485,7 @@ export class TableCopy {
       }
     };
     // One that fails stops the other; both have ended when this returns.
-    const guarded = [read(), ...Array.from({ length: writers }, write)].map((work) =>
+    const guarded = [readRows(), ...Array.from({ length: writers }, write)].map((work) =>
       work.catch((error: unknown) => {
         queue.fail(error);
         throw error;
@@ -424,10 +493,19 @@ export class TableCopy {
     );
     const results = await Promise.allSettled(guarded);
     const failed = results.find((result) => result.status === 'rejected');
-    if (failed) throw failed.reason;
+    if (failed) {
+      // The part is read again from its beginning.
+      if (part && failed.reason instanceof NotOpenedError) this.progress.read -= read;
+      throw failed.reason;
+    }
+    // Given back when the other writers had ended already.
+    if (queue.left) {
+      unopened = writers - 1;
+      await write();
+    }
   }
 
-  private async writeBatch(writer: BulkWriter, batch: CellValue[][], part: CopyPart | null): Promise<void> {
+  private async writeBatch(writer: BulkWriter, batch: CellValue[][], part: CopyPart | null, numbered: boolean): Promise<void> {
     const width = this.selection.expressions.length;
     const rows: CellValue[][] = [];
     // Key of each converted row, to know how far the target is when a later one fails.
@@ -437,12 +515,13 @@ export class TableCopy {
       await this.writeRows(writer, rows.splice(0), keys.splice(0), part);
     };
     const numbers: string[][] = [];
-    for (const { name } of this.sequences) numbers.push(await nextValues(this.context.target, name, batch.length));
+    const sequences = numbered ? this.sequences : [];
+    for (const { name } of sequences) numbers.push(await nextValues(this.context.target, name, batch.length));
     for (const [position, row] of batch.entries()) {
       let converted: CellValue[];
       try {
         converted = this.cells.map((cell) => cell(row));
-        this.sequences.forEach(({ index, convert }, which) => (converted[index] = convert(numbers[which][position])));
+        sequences.forEach(({ index, convert }, which) => (converted[index] = convert(numbers[which][position])));
       } catch (error) {
         await flush();
         this.reject(this.selection.origins.map((origin) => (origin.from === 'cell' ? row[origin.index] : null)), error);
@@ -500,7 +579,7 @@ export class TableCopy {
     const { progress, table } = this;
     const { maxErrors } = this.context.options;
     const used = included(table);
-    const shown = used.map((column, index) => ({ column, value: row[index] })).filter(({ column }, index) => (used.some((item) => item.key) ? column.key : index < 4));
+    const shown = used.map((column, index) => ({ column, value: row[index] })).filter(({ column }, index) => !column.sequence && (used.some((item) => item.key && !item.sequence) ? column.key : index < 4));
     const text = shown.map(({ column, value }) => `${column.target} = ${value === null ? 'NULL' : Buffer.isBuffer(value) ? `${value.length} bytes` : String(value).slice(0, 80)}`).join(', ');
     const entry = { message: errorText(error), row: text };
     if (progress.errors.length < KEPT_ERRORS) progress.errors.push(entry);

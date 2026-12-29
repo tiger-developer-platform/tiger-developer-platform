@@ -191,6 +191,7 @@ export class OracleDriver implements DatabaseDriver {
   readonly bulk: BulkAccess = {
     parallelWrites: true,
     select: oracleSelect,
+    nextValue: (sequence) => `${sequence}.NEXTVAL`,
     openReader: (connection, password) => openOracleReader(this.bulkAttributes(connection, password)),
     openWriter: (connection, password, target) => openOracleWriter(this.bulkAttributes(connection, password), target),
   };
@@ -459,6 +460,7 @@ export class OracleDriver implements DatabaseDriver {
             autoCommit: !session,
             // Rows beyond the limit are never fetched from the database.
             maxRows: options.maxRows + 1,
+            ...(options.fetchSize && { fetchArraySize: options.fetchSize, prefetchRows: options.fetchSize }),
           })
           .catch((error: unknown) => {
             // The error position (offset) is relative to this statement.

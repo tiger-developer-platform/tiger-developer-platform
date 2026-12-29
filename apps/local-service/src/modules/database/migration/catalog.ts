@@ -24,8 +24,8 @@ const DDL_TIMEOUT_MS = 12 * 3_600_000;
 
 export const tableRef = ({ driver, schema }: Endpoint, table: string) => `${driver.dialect.quoteIdentifier(schema)}.${driver.dialect.quoteIdentifier(table)}`;
 
-export async function rowsOf(side: Endpoint, sql: string, parameters: unknown[] = []): Promise<Array<Record<string, unknown>>> {
-  const { rows } = await side.driver.executeQuery(side.connection, side.password, sql, parameters, QUERY);
+export async function rowsOf(side: Endpoint, sql: string, parameters: unknown[] = [], fetchSize?: number): Promise<Array<Record<string, unknown>>> {
+  const { rows } = await side.driver.executeQuery(side.connection, side.password, sql, parameters, { ...QUERY, ...(fetchSize && { fetchSize }) });
   // Oracle, Db2 and IBM i return the names in upper case.
   return rows.map((row) => Object.fromEntries(Object.entries(row).map(([name, value]) => [name.toLowerCase(), value])));
 }

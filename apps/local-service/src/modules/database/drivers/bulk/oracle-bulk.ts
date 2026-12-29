@@ -93,11 +93,23 @@ export function oracleValue(type: ColumnType, value: CellValue): string | Buffer
   return withFraction ? text.replace(/^(\d+-\d\d-\d\d \d\d:\d\d:\d\d)(?!\.)/, '$1.0') : text;
 }
 
+/** The INSERT or MERGE, and the columns whose values are sent with it. */
+export function oracleInsert(target: BulkTarget): { sql: string; sent: number[] } {
+  const sent: number[] = [];
+  const placeholders = target.columns.map((column, index) => {
+    if (column.value !== undefined) return column.value;
+    sent.push(index);
+    return oraclePlaceholder(column.type, sent.length);
+  });
+  return { sql: insertSql('oracle', oracleDialect, target, placeholders), sent };
+}
+
 export async function openOracleWriter(attributes: oracledb.ConnectionAttributes, target: BulkTarget): Promise<BulkWriter> {
   const connection = await connect(attributes);
   let sql: string;
+  let sent: number[];
   try {
-    sql = insertSql('oracle', oracleDialect, target, target.columns.map((column, index) => oraclePlaceholder(column.type, index + 1)));
+    ({ sql, sent } = oracleInsert(target));
   } catch (error) {
     await connection.close().catch(() => undefined);
     throw error;
@@ -106,11 +118,11 @@ export async function openOracleWriter(attributes: oracledb.ConnectionAttributes
   return {
     session,
     async write(rows) {
-      const { columns } = target;
+      const columns = sent.map((index) => target.columns[index]);
       const sizes = columns.map(() => 1);
       const binds = rows.map((row) =>
-        row.map((value, index) => {
-          const bind = oracleValue(columns[index].type, value);
+        columns.map((column, index) => {
+          const bind = oracleValue(column.type, row[sent[index]]);
           if (bind !== null) sizes[index] = Math.max(sizes[index], Buffer.byteLength(bind as string));
           return bind;
         }),
