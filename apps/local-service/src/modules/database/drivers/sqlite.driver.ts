@@ -2,6 +2,7 @@
 import Database from 'better-sqlite3';
 
 import { ConnectionProfile } from '../connections/connections.service';
+import { exactNumber } from './exact-number';
 import {
   DriverSession,
   CompletionData,
@@ -60,13 +61,16 @@ function readRows(
   const rows: Record<string, unknown>[] = [];
   let truncated = false;
 
-  for (const row of statement.iterate(...(parameters as any[]))) {
+  // Integers of more than 53 bits would be rounded.
+  statement.safeIntegers();
+  for (const row of statement.iterate(...(parameters as any[])) as Iterable<Record<string, unknown>>) {
     if (rows.length >= maxRows) {
       truncated = true;
       break;
     }
 
-    rows.push(row as Record<string, unknown>);
+    for (const name in row) if (typeof row[name] === 'bigint') row[name] = exactNumber(String(row[name]));
+    rows.push(row);
   }
 
   const columnTypes = typeList(statement.columns().map((column) => column.type));

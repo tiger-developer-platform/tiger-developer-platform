@@ -1,6 +1,7 @@
 import type { DatabaseColumn } from '@tiger-developer-platform/contracts';
+import oracledb from 'oracledb';
 
-import { oracleConnectString, planRowsToNodes } from './oracle.driver';
+import { oracleConnectString, oracleFetchType, planRowsToNodes } from './oracle.driver';
 import { oracleDialect, renderStatement } from './sql-dialects';
 import { splitOracleScript } from './sql-splitter';
 import { buildRowChangeStatements } from './table-data/row-changes';
@@ -8,6 +9,17 @@ import { buildTableDataQuery } from './table-data/table-data-query';
 import { makeProfile } from './test-helpers';
 
 describe('Oracle support', () => {
+  it('reads numbers that JavaScript would round as text', () => {
+    const { type, converter } = oracleFetchType({ dbType: oracledb.DB_TYPE_NUMBER, precision: 18 })!;
+    expect(type).toBe(oracledb.DB_TYPE_VARCHAR);
+    expect(['202112010000000044', '44', '.5', null].map(converter)).toEqual(['202112010000000044', 44, 0.5, null]);
+    // A NUMBER without a precision can have any number of digits.
+    expect(oracleFetchType({ dbType: oracledb.DB_TYPE_NUMBER, precision: 0 })).toBeDefined();
+    expect(oracleFetchType({ dbType: oracledb.DB_TYPE_NUMBER, precision: 10 })).toBeUndefined();
+    expect(oracleFetchType({ dbType: oracledb.DB_TYPE_VARCHAR })).toBeUndefined();
+    expect(oracledb.fetchTypeHandler).toBe(oracleFetchType);
+  });
+
   describe('splitOracleScript', () => {
     it('strips trailing semicolons from plain statements', () => {
       expect(splitOracleScript('SELECT 1 FROM DUAL;\nSELECT 2 FROM DUAL;')).toEqual([

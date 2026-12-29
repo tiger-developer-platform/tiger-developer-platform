@@ -37,6 +37,7 @@ import { readSet, withResultSets, writeSet } from './result-sets';
 import { attachMessages, ServerMessageCollector, withMessages } from './server-messages';
 import type { BulkAccess } from './bulk/bulk';
 import { openOracleReader, openOracleWriter, oracleSelect } from './bulk/oracle-bulk';
+import { exactNumber } from './exact-number';
 import { PoolRegistry } from './pool-registry';
 import { oracleDialect } from './sql-dialects';
 import { splitOracleScript, stripTrailingSemicolons } from './sql-splitter';
@@ -45,6 +46,15 @@ type Row = Record<string, unknown>;
 
 // Return CLOB/NCLOB columns as text instead of streams (Lob).
 oracledb.fetchAsString = [oracledb.CLOB, oracledb.NCLOB];
+
+/** Numbers with more digits than a JavaScript number holds are returned as text. */
+export function oracleFetchType(column: { dbType?: unknown; precision?: number }): { type: oracledb.DbType; converter: (value: string | null) => number | string | null } | undefined {
+  if (column.dbType !== oracledb.DB_TYPE_NUMBER) return undefined;
+  if (column.precision && column.precision <= 15) return undefined;
+  return { type: oracledb.DB_TYPE_VARCHAR, converter: (value) => (value === null || value === undefined ? null : exactNumber(value)) };
+}
+
+oracledb.fetchTypeHandler = oracleFetchType as typeof oracledb.fetchTypeHandler;
 
 /** After a timeout the connection is unusable and is not returned to the pool. */
 const CALL_TIMEOUT = /DPI-1067|NJS-123|call timeout/i;

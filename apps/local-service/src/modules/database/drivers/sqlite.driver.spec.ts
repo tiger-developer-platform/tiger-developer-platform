@@ -53,6 +53,14 @@ describe('SqliteDriver', () => {
     expect(result.truncated).toBe(false);
   });
 
+  it('shows integers of more than 53 bits exactly, and finds their rows again', async () => {
+    const run = (sql: string, parameters: unknown[] = []) => driver.executeQuery(profile, null, sql, parameters, options);
+    await run('INSERT INTO users VALUES (202112010000000044, \'big\')');
+    const { rows } = await run('SELECT id, id - 202112010000000000 AS rest, 1.5 AS part FROM users WHERE id > 1000');
+    expect(rows).toEqual([{ id: '202112010000000044', rest: 44, part: 1.5 }]);
+    expect((await run('SELECT name FROM users WHERE id = ?', [rows[0].id])).rows).toEqual([{ name: 'big' }]);
+  });
+
   it('resolves unqualified tables to the selected default schema', async () => {
     const otherFile = path.join(directory, 'other.sqlite');
     const seed = new Database(otherFile);

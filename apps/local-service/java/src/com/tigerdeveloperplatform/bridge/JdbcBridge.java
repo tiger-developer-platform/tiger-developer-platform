@@ -629,6 +629,8 @@ public final class JdbcBridge {
     /** Converts a JDBC value to a JSON-compatible type. */
     static Object convert(Object value) throws SQLException {
         if (value == null || value instanceof String || value instanceof Boolean) return value;
+        // Whole numbers JavaScript cannot represent exactly are sent as text.
+        if (value instanceof Long && ((Long) value > 9007199254740991L || (Long) value < -9007199254740991L)) return value.toString();
         if (value instanceof Integer || value instanceof Long || value instanceof Short || value instanceof Byte) return value;
         if (value instanceof Double || value instanceof Float) return value;
         if (value instanceof BigDecimal) {

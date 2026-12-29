@@ -118,6 +118,11 @@ describeIfBridge('JdbcBridge (with sqlite-jdbc)', () => {
     expect(result.rows).toEqual([{ name: 1, plain: 2 }]);
   });
 
+  it('sends whole numbers JavaScript would round as text', async () => {
+    const result = await bridge.query({ handle, sql: 'SELECT 202112010000000044 AS a, -9007199254740993 AS b, 9007199254740991 AS c' });
+    expect(result.rows).toEqual([{ a: '202112010000000044', b: '-9007199254740993', c: 9007199254740991 }]);
+  });
+
   it('encodes binary values as hex', async () => {
     const result = await bridge.query({ handle, sql: "SELECT data FROM items WHERE name = 'bin'" });
 
