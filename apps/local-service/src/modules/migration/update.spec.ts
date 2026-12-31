@@ -1,5 +1,6 @@
 import type { DatabaseType, MigrationColumn, MigrationDefinition, MigrationRun, MigrationUpdate } from '@tiger-developer-platform/contracts';
 import Database from 'better-sqlite3';
+import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -17,6 +18,11 @@ import { MigrationPlannerService } from './planner.service';
 import { MigrationRunsService } from './runs.service';
 import { planUpdate, sourceRows, updateStatements } from './update-sql';
 import { MigrationUpdatesService } from './updates.service';
+
+jest.mock('node:crypto', () => {
+  const actual = jest.requireActual<typeof import('node:crypto')>('node:crypto');
+  return { ...actual, randomUUID: jest.fn(actual.randomUUID) };
+});
 
 const UPDATE: MigrationUpdate = { targetWhere: '', duplicates: 'stop', orderBy: null, orderType: '', skipSame: true, keepOld: false, rowsPerPart: 1000 };
 
@@ -156,6 +162,24 @@ describe('Update migration', () => {
     expect((await runs.dropOldValues(first.id)).oldValues).toBeNull();
     expect(tables()).toEqual(['entry', 'subject']);
     await expect(runs.undo(first.id)).rejects.toThrow('kept no old values');
+  });
+
+  it('leaves tables alone that have the names it would use', async () => {
+    // The names of the work table's columns, so that rows could be written into it.
+    exec('CREATE TABLE TDP_WORK_ABCDEF01 (k1 BIGINT, v1 BIGINT); INSERT INTO TDP_WORK_ABCDEF01 VALUES (1, 2); CREATE TABLE TDP_OLD_ABCDEF01 (id INTEGER); INSERT INTO TDP_OLD_ABCDEF01 VALUES (3)');
+    const mine = () => [all('SELECT * FROM TDP_WORK_ABCDEF01'), all('SELECT * FROM TDP_OLD_ABCDEF01')];
+    const before = mine();
+    jest.mocked(crypto.randomUUID).mockReturnValueOnce('abcdef01-0000-4000-8000-000000000000');
+    const result = await run(define({ keepOld: true }, 'other'));
+    expect(result).toMatchObject({ status: 'done', rows: 6000, oldValues: 'TDP_OLD_ABCDEF01_2' });
+    expect(result.progress[0].method).toBe('work');
+    expect(one(RIGHT)).toBe(6000);
+    expect(mine()).toEqual(before);
+    await runs.dropOldValues(result.id);
+    runs.delete(result.id);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(mine()).toEqual(before);
+    expect(tables()).toEqual(['TDP_OLD_ABCDEF01', 'TDP_WORK_ABCDEF01', 'entry', 'subject']);
   });
 
   it('goes on with the parts that are left', async () => {

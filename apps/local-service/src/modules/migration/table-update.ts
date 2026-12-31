@@ -91,8 +91,13 @@ export class TableUpdate {
   /** Copies the source's rows to the target, as any other table. */
   private async fillWorkTable(plan: UpdatePlan, resumed: boolean): Promise<void> {
     const { context, progress, kept } = this;
-    const name = `TDP_WORK_${this.name}`;
-    kept.work ??= { table: name, copy: newCopy(name, progress) };
+    if (!kept.work) {
+      const name = await this.freeName('TDP_WORK');
+      // Fails if someone else makes a table of this name meanwhile. Only a table made here is kept in the state, so no other one is ever dropped.
+      await createTable(context.target, workTable(context.source, context.target, this.table, plan, name));
+      kept.work = { table: name, copy: newCopy(name, progress) };
+      context.save(true);
+    }
     const { copy, table: workName } = kept.work;
     if ((copy.progress.status as string) === 'done') return;
     const table = workTable(context.source, context.target, this.table, plan, workName);
@@ -119,6 +124,15 @@ export class TableUpdate {
     this.assertRunning();
     if (copy.progress.status !== 'done') throw new Error(`Work table ${workName}: ${copy.progress.error ?? 'it could not be filled'}`);
     progress.warnings.push(...copy.progress.warnings);
+  }
+
+  /** A table name that the target does not have yet. */
+  private async freeName(prefix: string): Promise<string> {
+    for (let attempt = 1; attempt <= 20; attempt++) {
+      const name = `${prefix}_${this.name}${attempt > 1 ? `_${attempt}` : ''}`;
+      if ((await columnsOf(this.context.target, name)).length === 0) return name;
+    }
+    throw new Error(`The target has tables named ${prefix}_${this.name} already.`);
   }
 
   private async dropWorkTable(): Promise<void> {
@@ -148,7 +162,7 @@ export class TableUpdate {
       }
     }
     if (plan.update.keepOld && !kept.old) {
-      const name = `TDP_OLD_${this.name}`;
+      const name = await this.freeName('TDP_OLD');
       await createTable(target, oldValuesTable(target, plan, name));
       kept.old = name;
       this.context.save(true);
@@ -221,7 +235,8 @@ function newCopy(name: string, progress: MigrationTableProgress): TableState {
     progress: { ...progress, target: name, status: 'waiting', errors: [], warnings: [], startedAt: null, finishedAt: null },
     key: null,
     parts: [{ range: null, last: null, state: 'waiting' }],
-    fresh: false,
+    // Made for this run: it may be emptied to start again.
+    fresh: true,
     targetKey: false,
   };
 }
