@@ -1,8 +1,8 @@
 import oracledb from 'oracledb';
 import type { BindDefinition, Connection } from 'oracledb';
 
-import type { ColumnType } from '../../migration/column-types';
-import type { CellValue } from '../../migration/values';
+import type { ColumnType } from './column-types';
+import type { CellValue } from './values';
 import { oracleDialect } from '../sql-dialects';
 import { FIRST_FETCH, insertSql, nextFetch, type BulkReader, type BulkTarget, type BulkWriter } from './bulk';
 

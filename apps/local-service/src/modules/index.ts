@@ -2,10 +2,11 @@ import { AiFeatureModule } from './ai/ai-feature.module';
 import { DatabaseFeatureModule } from './database/database-feature.module';
 import { HttpFeatureModule } from './http/http-feature.module';
 import { LoadFeatureModule } from './load/load-feature.module';
+import { MigrationFeatureModule } from './migration/migration-feature.module';
 import { NotesFeatureModule } from './notes/notes-feature.module';
 
 /**
  * Feature modules loaded by the service. A new tool adds its Nest module
  * here; it may use `src/core` but not another feature's files.
  */
-export const FEATURE_MODULES = [DatabaseFeatureModule, HttpFeatureModule, LoadFeatureModule, NotesFeatureModule, AiFeatureModule];
+export const FEATURE_MODULES = [DatabaseFeatureModule, HttpFeatureModule, LoadFeatureModule, MigrationFeatureModule, NotesFeatureModule, AiFeatureModule];

@@ -11,7 +11,7 @@ import { errorMessage } from '../../../core/api/client';
 import { connectionsApi } from '../api/connections';
 import type { CompareTab, SchemaRef, TableTab } from '../tabs';
 import { diffSchemas, syncScript, type SnapshotColumn, type TableDiff } from '../lib/schemaDiff';
-import SchemaPicker from './SchemaPicker';
+import SchemaPicker from '../../../core/components/SchemaPicker';
 import { ArrowLeftRight, FileCode2, Loader2, Table2 } from '../../../core/icons';
 
 interface SchemaCompareViewProps {

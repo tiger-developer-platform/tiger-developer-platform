@@ -13,7 +13,9 @@ import { errorMessage } from '../../core/api/client';
 import { ArrowLeftRight, Cpu, Database, FolderPlus, History, LocateFixed, Plus, Search, Settings, X } from '../../core/icons';
 import { isExtraWindow } from '../../core/lib/appWindow';
 import { connectionSafety } from '../../core/lib/environments';
+import { notifyDataChanged } from '../../core/lib/dataChanges';
 import { stableComponent } from '../../core/lib/latestCallbacks';
+import { openItem, useItemOpener, type NewMigration, type TableItem } from '../../core/lib/openItem';
 import type { MenuEntry } from '../../core/lib/menu';
 import type {
   ModuleWorkbench,
@@ -42,7 +44,6 @@ import QueryTabView from './components/QueryTabView';
 import type { QuickOpenAction } from './components/QuickOpen';
 import RunConfirmDialog, { type RunConfirmRequest } from './components/RunConfirmDialog';
 import SaveQueryDialog from './components/SaveQueryDialog';
-import MigrationView from './components/migration/MigrationView';
 import SchemaCompareView from './components/SchemaCompareView';
 import TableTabView from './components/TableTabView';
 import TransactionPromptDialog, { type TransactionChoice } from './components/TransactionPromptDialog';
@@ -104,7 +105,6 @@ type CollectionDialogState =
 // data changes.
 const QueryTabPane = stableComponent(QueryTabView);
 const SchemaComparePane = stableComponent(SchemaCompareView);
-const MigrationPane = stableComponent(MigrationView);
 const ActivityMonitorPane = stableComponent(ActivityMonitorView);
 const ErDiagramPane = stableComponent(ErDiagramView);
 const TableTabPane = stableComponent(TableTabView);
@@ -114,6 +114,9 @@ const ConnectionTreePane = stableComponent(ConnectionTree);
  * The database tool in the window: connection explorer, query/table/ER/
  * comparison/activity tabs, the dialogs and menu entries that go with them.
  */
+/** Migrations are another module's. */
+const newMigration = ({ kind = 'insert', ...item }: Partial<NewMigration>) => openItem('migration:new', JSON.stringify({ kind, ...item } satisfies NewMigration));
+
 export function useDatabaseWorkbench(shell: ShellApi<WorkspaceTab>): ModuleWorkbench<WorkspaceTab> {
   const { settings, key, quickOpen, setQuickOpen, visibleTabIds } = shell;
   // The store may hold other modules' tabs: this module only acts on its own (isDatabaseTab).
@@ -627,6 +630,13 @@ export function useDatabaseWorkbench(shell: ShellApi<WorkspaceTab>): ModuleWorkb
   };
 
   // AI chat: what it can attach, and the SQL of its answers.
+  // The migration module shows the connections too.
+  useEffect(() => notifyDataChanged('database:connections'), [connections.connections]);
+  useItemOpener('database:table', (id) => {
+    const { connectionId, schema, table } = JSON.parse(id) as TableItem;
+    workspace.openTableTab(connectionId, schema, table, 'table', 'data');
+  });
+
   const connectionOf = (id: string | null) => connections.connections.find((item) => item.id === id) ?? null;
   const chatSources = (): ChatSource[] => {
     const queries = workspace.tabs.filter((tab) => tab.kind === 'query' && tab.sql.trim() !== '') as QueryTab[];
@@ -918,7 +928,7 @@ export function useDatabaseWorkbench(shell: ShellApi<WorkspaceTab>): ModuleWorkb
     ] satisfies MenuEntry[],
     viewTools: [
           { label: 'Compare Schemas', onSelect: () => workspace.openCompareTab() },
-          { label: 'Data Migration…', onSelect: () => workspace.openMigrationTab() },
+          { label: 'Data Migration…', onSelect: () => newMigration({}) },
           {
             label: 'Activity Monitor',
             disabled: !activeConnectionId || !supportsActivity(activeConnection?.type),
@@ -1161,14 +1171,6 @@ tab.kind === 'query' ? (
                       onOpenScript={(connectionId, sql) => newQueryTab(connectionId, sql)}
                       onOpenTable={workspace.openTableTab}
                     />
-                  ) : tab.kind === 'migration' ? (
-                    <MigrationPane
-                      tab={tab}
-                      connections={connections.connections}
-                      active={visibleTabIds.has(tab.id)}
-                      onChange={(patch) => workspace.updateTab(tab.id, patch)}
-                      onOpenTable={workspace.openTableTab}
-                    />
                   ) : tab.kind === 'activity' ? (
                     <ActivityMonitorPane
                       connectionId={tab.connectionId}
@@ -1380,7 +1382,7 @@ tab.kind === 'query' ? (
                   )
                 }
                 onCompareSchema={(connectionId, schema) => workspace.openCompareTab({ connectionId, schema })}
-                onMigrate={(connectionId, schema, table) => workspace.openMigrationTab({ connectionId, schema }, table ? [table] : [])}
+                onMigrate={(connectionId, schema, table, kind) => newMigration({ connectionId, schema, table, kind })}
                 onOpenActivity={workspace.openActivityTab}
                 onOpenQuery={(connectionId, schema, sql) => workspace.openQueryTab({ connectionId, schema, sql })}
                 onCreateTable={(connectionId, schema) =>
@@ -1421,7 +1423,7 @@ tab.kind === 'query' ? (
             <div className="grid grid-cols-4 gap-1 border-t border-(--c-292d36) p-1.5">
               {([
                 [History, 'History', 'Query history & saved queries', () => setQueriesPanel('history')],
-                [ArrowLeftRight, 'Migration', 'Copy data from one database to another', () => workspace.openMigrationTab()],
+                [ArrowLeftRight, 'Migration', 'Copy data from one database to another', () => newMigration({})],
                 [Cpu, 'Drivers', 'JDBC drivers', () => setDriversDialog({})],
                 [Settings, 'Settings', 'Settings', () => shell.openSettings()],
               ] as const).map(([Icon, label, title, onClick]) => (

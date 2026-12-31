@@ -1,8 +1,8 @@
 import type { Readable } from 'node:stream';
 import { createConnection, type Connection, type ConnectionOptions } from 'mysql2/promise';
 
-import type { ColumnType } from '../../migration/column-types';
-import type { CellValue } from '../../migration/values';
+import type { ColumnType } from './column-types';
+import type { CellValue } from './values';
 import { mysqlDialect } from '../sql-dialects';
 import { inBatches, insertSql, rowBytes, type BulkReader, type BulkTarget, type BulkWriter } from './bulk';
 

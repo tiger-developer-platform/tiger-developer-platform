@@ -32,6 +32,7 @@
 Tiger Developer Platform brings the tools developers reach for every day into one desktop app:
 
 - **Databases**: a SQL and MongoDB client for PostgreSQL, MySQL, MariaDB, SQLite, SQL Server, Oracle, IBM i (AS400), Db2 for LUW, ClickHouse and MongoDB, with an editor, a data viewer, schema tools and safe editing.
+- **Data migration**: copies tables between any two SQL databases, or fills columns of a table from another one, with preview, stop and go on, undo and history.
 - **HTTP client**: requests, collections, environments, OAuth 2.0, pre-request scripts, response checks, GraphQL, WebSocket, a collection runner and API test scenarios.
 - **Load testing**: HTTP test scenarios run by many virtual users at once, with live response times, throughput and errors, thresholds, run history and comparison, and JMeter test plan import. Scenarios and load tests also run [from the command line](#command-line).
 - **Notes**: notebooks with sections of rich-text pages, with task lists, tables, code and images.
@@ -87,12 +88,15 @@ MongoDB is supported with mongosh syntax; see [Database notes](#database-notes).
 - **Editing results**: when a `SELECT` reads one table and includes its primary key, rows can be edited in place (F2) or in a side panel; changes are saved in one transaction.
 - **Data viewer**: paging, sorting, filtering, inserting, updating and deleting rows, foreign-key navigation, CSV and Excel import, and streaming export of whole tables.
 - **Schema tools**: structure, DDL, a table designer, ER diagrams, EXPLAIN plan trees, schema comparison with sync scripts, and an activity monitor for sessions and locks.
-- **Data migration**: copies tables from one database to another, for example from IBM i to Oracle, and creates the missing ones; see [Data migration](#data-migration).
 - **JDBC drivers**: add drivers from Maven Central (checksums verified) or from local `.jar` files; each driver loads in its own class loader.
 
 ### Data migration
 
-**Migration** below the explorer (also **View > Data Migration…**), or **Copy to Another Database…** on a table or schema, copies tables between any two SQL databases.
+A tool of its own in the left bar, with two kinds of migration: **Insert** copies tables from one database to another, for example from IBM i to Oracle, and creates the missing ones; **Update** fills columns of a table with values of another one. The panel lists recent runs and saved mappings.
+
+#### Insert migration
+
+Also **Migration** below the database explorer, or **Copy to Another Database…** on a table or schema.
 
 1. Choose where the data comes from and where it goes, and select the tables. A query can be a source too.
 2. The rows go to the table of the same name. To choose another one, click the name after the arrow (`CUSTPF → …`): it lists the tables of the target schema, and a name that is not there makes a new table.
@@ -107,7 +111,7 @@ MongoDB is supported with mongosh syntax; see [Database notes](#database-notes).
 
    Columns left empty get their default. Those that need a value are red. In rules and fixed values, `true` and `false` are written the way the column holds them: 1 and 0 in a number, `Y` and `N` in a one-letter text.
 4. Write a condition under **Condition & Preview** to copy only some rows, and look at the result: for rules and expressions the old value is shown beside the new one.
-5. Start. The run goes on in the background, also when its tab is closed. A stopped or failed run is found under **Earlier runs** and goes on where it was, also after the app was closed.
+5. Start. The run goes on in the background, also when its tab is closed. A stopped or failed run is found under **History** and goes on where it was, also after the app was closed.
 
 **Mappings** keeps a mapping under a name. Used again, it takes the connections chosen on the screen, so that what was tried in a test database can be run in production; there it never empties or drops a table by itself.
 
@@ -120,6 +124,25 @@ MongoDB is supported with mongosh syntax; see [Database notes](#database-notes).
 **Connections.** A run opens up to **parallel connections** on each side, and the explorer and query tabs up to 5 more. Databases may limit the sessions of a user (`ORA-02391` on Oracle, `SESSIONS_PER_USER`): the details show the limit where the user may see it. When some connections cannot be opened, the copy goes on with those that could and says so under the table. If you reach the limit, set a **Connection limit** in the settings of the connection, below what the database allows and leaving room for other programs of the same user. The app then never keeps more open there: up to half (at most 5) are for the explorer and query tabs, one is for the Activity Monitor, and data migrations share the rest, running with fewer parallel connections when needed. With a limit of 10, a migration gets 4 per side, or 2 when it copies within one connection. Cancelling a query can open one more for a moment. The limit is per saved connection: two that sign in as the same user add up.
 
 **What to expect.** Parts of a table are read at different moments, so rows changed during a long copy may be copied in their old or new state. Copy while the source is quiet, or run again with **Update** for rows whose key is there already. Rows the target refuses stop the table, or are listed and left out up to the number you allow. For Oracle, an empty text in a `NOT NULL` column becomes a single space, because Oracle treats empty text as `NULL`. MongoDB is not supported.
+
+#### Update migration
+
+Also **Update from Another Table…** on a table in the explorer. It changes rows that are there and never adds or deletes any. For example, after policies were copied and got new IDs, their subjects can get them too: `SUBJECT.POLICY_ENTRY_ID` becomes `ENTRY.ID` where `SUBJECT.TEMP_PARENT_REF` = `ENTRY.TEMP_REF`.
+
+1. Choose the table (or a query) the values come from and the table to update, in the same schema or in two databases of any kind.
+2. Under **Which rows belong together**, choose the columns that must be equal; under **Columns to update**, any number of columns and their values: a source column, rule, fixed value or SQL expression. **Only if empty** spares rows that have a value.
+3. Conditions limit the rows on both sides. **Preview** shows old → new values and the SQL; **Preview and count** also counts the rows and the duplicates.
+4. Start. It can be stopped and go on later, like a copy.
+
+**Duplicates.** When several source rows have the same match values, it is not clear which one is right, so the update stops before it changes anything. Instead you can leave those rows alone, or use the row with the highest or lowest value of a column.
+
+**Undo.** With **Keep the old values**, the values from before are saved in a table `TDP_OLD_…` in the target (its table needs a primary key), and **Undo the update** on the run puts them back. The table stays until you drop it there.
+
+**Speed.** The database joins both tables in one statement per transaction instead of looking up every row, so no index on the match columns is needed. Between two databases, or when types differ or a rule is used, the source's rows are first copied to a table `TDP_WORK_…` in the target, which is dropped at the end; the user there needs the right to create tables. The rows of a transaction are locked until it ends: **Rows looked at per transaction** makes them shorter, when the table has a single-column number key. ClickHouse tables cannot be updated this way.
+
+#### History, export and import
+
+**History** lists the last 500 runs of both kinds with their result, rows, refused rows, speed, time and error, and can be searched and filtered. Open a run to see its details or go on with it, or use its settings for a new one. **Export** saves the selected runs, or from the panel the saved mappings, to a file for a colleague or another computer. **Import** adds them there and finds the connections by name and type; a run from a file can be used again, but not continued. The file has no passwords or addresses, but it does have the names of connections, tables and columns, conditions, and rows the target refused.
 
 ### Database notes
 

@@ -3,6 +3,7 @@ import { chatModule } from './chat';
 import { databaseModule } from './database';
 import { httpModule } from './http';
 import { loadModule } from './load';
+import { migrationModule } from './migration';
 import { notesModule } from './notes';
 
 /**
@@ -10,4 +11,4 @@ import { notesModule } from './notes';
  * the default tab). A new tool adds its module here and a `use…Workbench` call
  * to `useModules` in App.tsx, in the same order.
  */
-export const MODULES = [databaseModule, httpModule, loadModule, notesModule, chatModule] as unknown as WorkbenchModule[];
+export const MODULES = [databaseModule, migrationModule, httpModule, loadModule, notesModule, chatModule] as unknown as WorkbenchModule[];

@@ -95,7 +95,7 @@ export interface DatabaseExplorerProps {
   /** Opens a comparison tab with the schema as the source. */
   onCompareSchema?: (connectionId: string, schema: string) => void;
   /** Data migration from a schema, or from one of its tables. */
-  onMigrate?: (connectionId: string, schema: string, table?: string) => void;
+  onMigrate?: (connectionId: string, schema: string, table?: string, kind?: 'insert' | 'update') => void;
   /** Adds the structure of the table, or of the whole schema, to the AI chat. */
   onAskAi?: (connection: ConnectionProfile, schema: string, table?: DatabaseTable) => void;
   /** Opens the Activity Monitor tab. */
@@ -421,6 +421,7 @@ export default function DatabaseExplorer({
       { label: 'Show Structure', onSelect: () => open('structure') },
       { label: 'Show DDL', onSelect: () => open('ddl') },
       ...(onMigrate && !isMongo(connection.type) ? [{ label: 'Copy to Another Database…', onSelect: () => onMigrate(connection.id, schema, table.name) }] : []),
+      ...(onMigrate && table.type === 'table' && !isMongo(connection.type) && connection.type !== 'clickhouse' ? [{ label: 'Update from Another Table…', onSelect: () => onMigrate(connection.id, schema, table.name, 'update') }] : []),
       ...(onObjectAction && table.type === 'table' && supportsIndexDdl(connection.type)
         ? ([
             { separator: true },

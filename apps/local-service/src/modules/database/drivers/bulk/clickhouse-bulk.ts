@@ -1,7 +1,7 @@
 import type { ClickHouseClient } from '@clickhouse/client';
 import { randomUUID } from 'node:crypto';
 
-import type { CellValue } from '../../migration/values';
+import type { CellValue } from './values';
 import { clickhouseDialect } from '../sql-dialects';
 import { inBatches, type BulkReader, type BulkTarget, type BulkWriter } from './bulk';
 

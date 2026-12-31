@@ -1,6 +1,6 @@
 import { Client, types as pgTypes, type PoolConfig, type Submittable } from 'pg';
 
-import type { CellValue } from '../../migration/values';
+import type { CellValue } from './values';
 import { postgresDialect } from '../sql-dialects';
 import { FIRST_FETCH, nextFetch, type BulkReader, type BulkTarget, type BulkWriter } from './bulk';
 

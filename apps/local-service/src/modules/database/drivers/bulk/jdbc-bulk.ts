@@ -1,7 +1,7 @@
 import type { DatabaseType } from '@tiger-developer-platform/contracts';
 
-import type { ColumnType } from '../../migration/column-types';
-import type { CellValue } from '../../migration/values';
+import type { ColumnType } from './column-types';
+import type { CellValue } from './values';
 import type { SqlDialect } from '../database-driver.interface';
 import { JdbcBridge, locateBridge } from '../jdbc/jdbc-bridge';
 import { insertSql, PartialWriteError, type BulkAccess } from './bulk';

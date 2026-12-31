@@ -639,4 +639,18 @@ export const migrations: Migration[] = [
       );
     `,
   },
+  {
+    version: 26,
+    description: 'Update migrations, and more about each run',
+    up: `
+      ALTER TABLE migration_mappings ADD COLUMN kind TEXT NOT NULL DEFAULT 'insert';
+      ALTER TABLE migration_runs ADD COLUMN kind TEXT NOT NULL DEFAULT 'insert';
+      ALTER TABLE migration_runs ADD COLUMN rejected INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE migration_runs ADD COLUMN problem TEXT;
+      ALTER TABLE migration_runs ADD COLUMN imported INTEGER NOT NULL DEFAULT 0;
+      UPDATE migration_runs SET
+        rejected = COALESCE((SELECT SUM(json_extract(value, '$.progress.rejected')) FROM json_each(state_json, '$.tables')), 0),
+        problem = (SELECT json_extract(value, '$.progress.error') FROM json_each(state_json, '$.tables') WHERE json_extract(value, '$.progress.error') IS NOT NULL LIMIT 1);
+    `,
+  },
 ];

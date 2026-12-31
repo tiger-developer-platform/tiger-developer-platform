@@ -1,8 +1,8 @@
 import type { DatabaseType, MigrationOptions } from '@tiger-developer-platform/contracts';
 
 import type { ConnectionProfile } from '../../connections/connections.service';
-import type { ColumnType } from '../../migration/column-types';
-import type { CellValue } from '../../migration/values';
+import type { ColumnType } from './column-types';
+import type { CellValue } from './values';
 import type { SqlDialect } from '../database-driver.interface';
 
 /*
@@ -73,7 +73,8 @@ export interface BulkAccess {
   select?(expression: string, type: ColumnType): string;
   /** The next number of a sequence, for the VALUES of a plain INSERT: saves asking for the numbers first. */
   readonly nextValue?: (sequence: string) => string;
-  openReader(connection: ConnectionProfile, password: string | null, options: { readUncommitted: boolean }): Promise<BulkReader>;
+  /** `sameDatabase`: the rows are written to the database they are read from. */
+  openReader(connection: ConnectionProfile, password: string | null, options: { readUncommitted: boolean; sameDatabase?: boolean }): Promise<BulkReader>;
   openWriter(connection: ConnectionProfile, password: string | null, target: BulkTarget): Promise<BulkWriter>;
 }
 

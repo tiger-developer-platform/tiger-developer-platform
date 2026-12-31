@@ -1,7 +1,7 @@
 import sql, { type config as MssqlConfig } from 'mssql';
 
-import type { ColumnType } from '../../migration/column-types';
-import type { CellValue } from '../../migration/values';
+import type { ColumnType } from './column-types';
+import type { CellValue } from './values';
 import { mssqlDialect } from '../sql-dialects';
 import { insertSql, rowBytes, type BulkReader, type BulkTarget, type BulkWriter } from './bulk';
 

@@ -9,6 +9,8 @@ import { httpModule } from './modules/http';
 import type { HttpModuleTab } from './modules/http/tabs';
 import { loadModule } from './modules/load';
 import type { LoadPlanTab } from './modules/load/tabs';
+import { migrationModule } from './modules/migration';
+import type { MigrationModuleTab } from './modules/migration/tabs';
 import { notesModule } from './modules/notes';
 import type { NotePageTab } from './modules/notes/tabs';
 
@@ -19,11 +21,12 @@ import type { NotePageTab } from './modules/notes/tabs';
  */
 function useModules(shell: ShellApi): ModuleWorkbench[] {
   const database = databaseModule.useWorkbench(shell as unknown as ShellApi<WorkspaceTab>);
+  const migration = migrationModule.useWorkbench(shell as unknown as ShellApi<MigrationModuleTab>);
   const http = httpModule.useWorkbench(shell as unknown as ShellApi<HttpModuleTab>);
   const load = loadModule.useWorkbench(shell as unknown as ShellApi<LoadPlanTab>);
   const notes = notesModule.useWorkbench(shell as unknown as ShellApi<NotePageTab>);
   const chat = chatModule.useWorkbench(shell as unknown as ShellApi<ChatTab>);
-  return [database, http, load, notes, chat] as unknown as ModuleWorkbench[];
+  return [database, migration, http, load, notes, chat] as unknown as ModuleWorkbench[];
 }
 
 function App() {

@@ -5,7 +5,22 @@ import { useEffect, useRef } from 'react';
  * has it (for example, a request of the HTTP client from a load test).
  * Modules do not import each other; the owner registers how it opens a kind.
  */
-export type ItemKind = 'http:request' | 'http:scenario';
+/** `migration:new`, `database:table`: the id is JSON (see NewMigration and TableItem). */
+export type ItemKind = 'http:request' | 'http:scenario' | 'migration:new' | 'database:table';
+
+/** A migration from a schema, or from one of its tables. */
+export interface NewMigration {
+  kind: 'insert' | 'update';
+  connectionId?: string;
+  schema?: string;
+  table?: string;
+}
+
+export interface TableItem {
+  connectionId: string;
+  schema: string;
+  table: string;
+}
 
 const openers = new Map<ItemKind, (id: string) => void>();
 

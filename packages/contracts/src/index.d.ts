@@ -2064,6 +2064,31 @@ export interface MigrationColumn {
   key: boolean;
   /** False: the column is not written (it gets its default), or not created. */
   include: boolean;
+  /** Update migration: the value finds the rows to update; it is not written. */
+  match?: boolean;
+  /** Update migration: only rows in which this column is still empty are updated. */
+  onlyEmpty?: boolean;
+}
+
+/** `insert`: copies rows into tables. `update`: changes columns of rows that are there. */
+export type MigrationKind = 'insert' | 'update';
+
+/** How an update migration changes its one table: the columns marked `match` find the rows, the others are written. */
+export interface MigrationUpdate {
+  /** Condition on the target table (called T), without WHERE. */
+  targetWhere: string;
+  /** Source rows with the same match values: an error, all left out, or the one with the highest or lowest `orderBy`. */
+  duplicates: 'stop' | 'skip' | 'highest' | 'lowest';
+  /** Source column that decides between duplicates. */
+  orderBy: string | null;
+  /** Its type in the source. */
+  orderType: string;
+  /** Leaves rows alone that have the new values already. */
+  skipSame: boolean;
+  /** Keeps the old values in a table of the target, so that the update can be undone. */
+  keepOld: boolean;
+  /** Rows of the target looked at per transaction. */
+  rowsPerPart: number;
 }
 
 /** What happens to a target table that exists already. */
@@ -2110,6 +2135,8 @@ export interface MigrationDefinition {
   target: MigrationEndpoint;
   tables: MigrationTable[];
   options: MigrationOptions;
+  /** Set for an update migration, which has one table. */
+  update?: MigrationUpdate | null;
 }
 
 export type MigrationNaming = 'target' | 'keep' | 'upper' | 'lower';
@@ -2155,6 +2182,22 @@ export interface MigrationPreview {
   count: number | null;
 }
 
+/** What an update migration would do. */
+export interface MigrationUpdatePreview {
+  /** The statement that changes the rows. */
+  sql: string;
+  /** `inside`: the database joins both tables itself. `work`: the source's rows are first copied to a work table of the target. */
+  method: 'inside' | 'work';
+  /** Why a work table is needed. */
+  reason: string | null;
+  match: string[];
+  set: string[];
+  /** Some rows of the target with their old and new values. */
+  rows: Array<{ key: string; match: Array<string | null>; before: Array<string | null>; after: Array<string | null> }>;
+  /** Set when they were asked for; null: only known once the work table is filled. */
+  counts: { source: number; duplicates: number; matched: number | null; changes: number | null } | null;
+}
+
 /** What there is to say about a table's mapping before it is used. */
 export interface MigrationCheck {
   warnings: string[];
@@ -2166,6 +2209,7 @@ export interface MigrationCheck {
 export interface MigrationMapping {
   id: string;
   name: string;
+  kind: MigrationKind;
   sourceType: DatabaseType;
   targetType: DatabaseType;
   tables: number;
@@ -2189,7 +2233,8 @@ export interface MigrationTableProgress {
   source: string;
   target: string;
   status: MigrationTableStatus;
-  method: 'ranges' | 'stream' | null;
+  /** `inside` and `work`: see MigrationUpdatePreview. */
+  method: 'ranges' | 'stream' | 'inside' | 'work' | null;
   created: boolean;
   read: number;
   written: number;
@@ -2215,6 +2260,7 @@ export type MigrationRunStatus = 'running' | 'stopping' | 'done' | 'failed' | 's
 export interface MigrationRunSummary {
   id: string;
   name: string;
+  kind: MigrationKind;
   status: MigrationRunStatus;
   sourceName: string;
   targetName: string;
@@ -2224,6 +2270,12 @@ export interface MigrationRunSummary {
   finishedAt: string | null;
   /** Time spent copying, without the pauses between stops. */
   activeMs: number;
+  /** Rows that were refused. */
+  rejected: number;
+  /** The first error. */
+  problem: string | null;
+  /** Came from a file: it can be looked at and used again, but not go on. */
+  imported: boolean;
 }
 
 /** One connection a running migration has open. */
@@ -2296,4 +2348,25 @@ export interface MigrationRun extends MigrationRunSummary {
   activity: MigrationActivity | null;
   /** Null for runs of versions that did not keep them. */
   stats: MigrationStats | null;
+  /** Table of the target with the values before the update; null when there is none (any more). */
+  oldValues: string | null;
+}
+
+/** Runs and saved mappings as a file, for another computer. Has no passwords, but names, conditions and refused rows. */
+export interface MigrationFile {
+  format: 'tiger-migrations';
+  version: 1;
+  /** The connections the definitions point to, to find them again by name. */
+  connections: Array<{ id: string; name: string; type: DatabaseType }>;
+  mappings: Array<Pick<MigrationMapping, 'name' | 'sourceType' | 'targetType'> & { definition: MigrationDefinition }>;
+  runs: Array<Omit<MigrationRun, 'activity' | 'oldValues' | 'imported'>>;
+}
+
+export interface MigrationImportResult {
+  mappings: number;
+  runs: number;
+  /** Runs that were there already. */
+  skipped: number;
+  /** Connections that were not found here. */
+  missing: string[];
 }

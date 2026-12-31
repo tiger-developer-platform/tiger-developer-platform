@@ -1,17 +1,25 @@
 import Database from 'better-sqlite3';
 
-import type { CellValue } from '../../migration/values';
+import type { CellValue } from './values';
 import { sqliteDialect } from '../sql-dialects';
 import { insertSql, rowBytes, type BulkReader, type BulkTarget, type BulkWriter } from './bulk';
 
 /** better-sqlite3 is synchronous: other work of the service runs between the batches. */
 const pause = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-export function openSqliteReader(file: string): BulkReader {
+/**
+ * `aside`: a statement being read keeps the file from being written, so for a copy within one file
+ * its rows are put into a temporary table first.
+ */
+export function openSqliteReader(file: string, aside = false): BulkReader {
   const database = new Database(file, { readonly: true, fileMustExist: true, timeout: 60_000 });
   return {
     async *read(sql, limits) {
-      const rows = database.prepare(sql).raw().safeIntegers().iterate() as IterableIterator<CellValue[]>;
+      if (aside) {
+        database.exec('DROP TABLE IF EXISTS temp.tdp_rows');
+        database.exec(`CREATE TEMP TABLE tdp_rows AS ${sql}`);
+      }
+      const rows = database.prepare(aside ? 'SELECT * FROM temp.tdp_rows ORDER BY rowid' : sql).raw().safeIntegers().iterate() as IterableIterator<CellValue[]>;
       try {
         for (let done = false; !done; ) {
           const batch: CellValue[][] = [];

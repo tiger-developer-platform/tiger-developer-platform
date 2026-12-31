@@ -30,7 +30,6 @@ import {
   nextQueryTitle,
   type ActivityTab,
   type CompareTab,
-  type MigrationTab,
   type ErTab,
   type QueryTab,
   type SchemaRef,
@@ -247,12 +246,6 @@ export function useDatabaseTabs(
   /** New schema comparison tab; the source is preselected when given. */
   const openCompareTab = useCallback((source: SchemaRef | null = null) => {
     const tab: CompareTab = { kind: 'compare', id: newId(), connectionId: null, source, target: null };
-    addTab(tab);
-  }, [addTab]);
-
-  /** New data migration tab; the source and its tables are preselected when given. */
-  const openMigrationTab = useCallback((source: SchemaRef | null = null, tables: string[] = []) => {
-    const tab: MigrationTab = { kind: 'migration', id: newId(), connectionId: null, source, target: null, tables, runId: null };
     addTab(tab);
   }, [addTab]);
 
@@ -754,7 +747,7 @@ export function useDatabaseTabs(
         .filter(
           (tab) =>
             !(tab.kind !== 'query' && tab.connectionId === connectionId) &&
-            !((tab.kind === 'compare' || tab.kind === 'migration') && tab.source?.connectionId === connectionId),
+            !(tab.kind === 'compare' && tab.source?.connectionId === connectionId),
         )
         .map((tab) =>
           tab.kind === 'query' && tab.connectionId === connectionId
@@ -836,7 +829,6 @@ export function useDatabaseTabs(
     openTableTab,
     openErTab,
     openCompareTab,
-    openMigrationTab,
     openActivityTab,
     renameTab,
     duplicateTab,

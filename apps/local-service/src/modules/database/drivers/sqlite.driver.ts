@@ -91,7 +91,7 @@ export class SqliteDriver implements DatabaseDriver {
 
   readonly bulk: BulkAccess = {
     parallelWrites: false,
-    openReader: async (connection) => openSqliteReader(connection.database),
+    openReader: async (connection, _password, { sameDatabase }) => openSqliteReader(connection.database, sameDatabase),
     openWriter: async (connection, _password, target) => openSqliteWriter(connection.database, target),
   };
 

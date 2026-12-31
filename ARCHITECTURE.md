@@ -1,6 +1,6 @@
 # Architecture
 
-Tiger Developer Platform is built as a **core** (the shell every tool shares) plus **modules** (one per tool). There are five modules: `database`, `http` (an API client), `load` (load tests of HTTP scenarios), `notes` and `chat` (AI chat). New tools are added as new modules next to them, without changing the core.
+Tiger Developer Platform is built as a **core** (the shell every tool shares) plus **modules** (one per tool). There are six modules: `database`, `migration` (copies and updates tables), `http` (an API client), `load` (load tests of HTTP scenarios), `notes` and `chat` (AI chat). New tools are added as new modules next to them, without changing the core.
 
 ## The rule
 
@@ -16,7 +16,7 @@ Only the composition roots know which modules exist:
 | web | `src/App.tsx` | `src/modules/index.ts` (`MODULES`) |
 | service | `src/app.module.ts` | `src/modules/index.ts` (`FEATURE_MODULES`) |
 
-Modules may import from core. They should not import from each other. Anything two modules need belongs in core. The one exception is the service's `load` module, which builds on the other two: it imports `HttpFeatureModule` (exports `HttpClientService`) and `DatabaseFeatureModule` (exports the connections and drivers modules) to send requests and run queries the way they do.
+Modules may import from core. They should not import from each other. Anything two modules need belongs in core. The exceptions are two modules of the service that build on others. `migration` imports `DatabaseFeatureModule` and uses its drivers and their bulk access. `load` imports `HttpFeatureModule` (exports `HttpClientService`) and `DatabaseFeatureModule` (exports the connections and drivers modules) to send requests and run queries the way they do.
 
 ## Local service (`apps/local-service/src`)
 
@@ -34,6 +34,8 @@ modules/
   database/
     database-feature.module.ts
     connections/ drivers/ jdbc-drivers/ queries/
+  migration/
+    migration-feature.module.ts   Insert and update migrations, their history and files (/migrations)
   load/
     load-feature.module.ts   Load tests (/load/plans, /load/runs)
   ai/                 AI assistance: settings, API keys and calls to the providers
@@ -84,6 +86,13 @@ modules/
     tabPresentation.tsx
     settings/         Settings pages of the module
     components/ hooks/ lib/ api/
+  migration/
+    index.ts          migrationModule
+    useMigrationWorkbench.tsx  Tabs, new and saved migrations, export and import
+    useMigrationCatalog.ts Connections, mappings and runs (polled while one is going on)
+    tabs.ts           The "migration" (insert), "migration:update" and "migration:history" tab kinds
+    lib/              Checks and texts of mappings, updates, runs and the history
+    components/       Insert and update screens, column mapping, rules, run view, history, side panel
   http/
     index.ts          httpModule
     useHttpWorkbench.tsx
@@ -113,7 +122,7 @@ modules/
     components/       Chat view and Markdown (loaded on first use), composer, model picker, list
 ```
 
-The web `load` module reads the HTTP client's data through the service API, not by importing the `http` module. When it creates HTTP collections and scenarios (JMeter import), it tells the `http` module to reload them through `core/lib/dataChanges.ts`; the `http` module tells it about its own changes the same way. Requests and scenarios are opened from load tests through `core/lib/openItem.ts`: the owner registers how it opens an item.
+The web `load` module reads the HTTP client's data through the service API, not by importing the `http` module. When it creates HTTP collections and scenarios (JMeter import), it tells the `http` module to reload them through `core/lib/dataChanges.ts`; the `http` module tells it about its own changes the same way. Requests and scenarios are opened from load tests through `core/lib/openItem.ts`: the owner registers how it opens an item. The `database` and `migration` modules use both the same way: a table's menu opens a new migration, a run opens its table, and the migration screens reload the connections when they change. What both show (`SchemaPicker`, `databasesApi`) is in core.
 
 ### The module contract
 
@@ -158,7 +167,7 @@ Give tab kinds of new modules a namespaced name, such as `http:request`. A modul
 
 ## Data migration
 
-`modules/database/migration` copies tables between two connections. Nothing in it depends on a pair of databases: each driver gives a `bulk` access (`drivers/bulk`) with a reader and a writer, and types and values go through one neutral form.
+`modules/migration` copies tables between two connections (insert migrations) and updates a table from another one (update migrations). Nothing in it depends on a pair of databases: each driver gives a `bulk` access (`modules/database/drivers/bulk`) with a reader and a writer, and types and values go through one neutral form.
 
 - **Types** (`column-types.ts`): `parseType` reads a database's type name into a `ColumnType`, `renderType` writes it for another; `target-ddl.ts` makes the `CREATE TABLE` and indexes. A new database needs a case in both functions and a `BulkAccess`.
 - **Mapping** (`selection.ts`, `rules.ts`): a `MigrationColumn` is a column of the target and where its value comes from. `selectionOf` turns the columns into the expressions to read, each once, and an `Origin` per column. Of a rule only the number of the case that holds is computed in the source (`CASE … THEN 0 … ELSE n END`); its value is put in by the service, so the cases need no common SQL type and fixed values are never part of an SQL text. What a user typed in a condition is checked against the column's type and written as a literal of the source (`literal`). `mappingProblem` refuses a mapping before anything is changed. Numbers of a target sequence (`sequences.ts`) are fetched per batch and put into the rows, so the bulk writers do not know about them; such a column never counts as a key for finding rows that are there. Saved mappings are in `migration_mappings` (migration 25); `withChoices` in the UI puts one on a table that was looked at again, by target column.
@@ -169,7 +178,9 @@ Give tab kinds of new modules a namespaced name, such as `http:request`. A modul
 - **Fewer connections**: a lane that cannot open its reader or writer (`NotOpenedError`) gives its part back and ends, and the others go on. When no lane gets both, half as many are tried; a single one that fails ends the copy.
 - **Connection limit**: `connectionShares` (`drivers/connection-limits.ts`) splits a profile's `maxConnections` into fixed shares for the pool, the Activity Monitor and migrations, so nothing waits for a connection that another part holds. A run gets its readers and writers in pairs when it starts (`parallelFor`), and is refused when not one pair is free: a reader without a writer would wait forever.
 - **Live details** (`monitor.ts`): a `RunMonitor` per run keeps the open connections and what each is doing; `table-copy.ts` reports to it and never waits for it. Time spent reading and writing against waiting, weighted to about the last ten seconds, tells the slower side. Totals and peaks (`MigrationStats`) are saved with the run; the rest (`MigrationActivity`) exists only while it runs.
-- **Runs** (`runs.service.ts`, `migration_runs`, migration 24): the definition and the state as JSON, saved every second and at each range; at most two at once. The UI polls `GET /migrations/runs/:id`.
+- **Runs** (`runs.service.ts`, `migration_runs`, migration 24): the definition and the state as JSON, saved every second and at each range; at most two at once. The UI polls `GET /migrations/runs/:id`. The last 500 are kept.
+- **Updates** (`update-sql.ts`, `table-update.ts`): the source's rows become `S` with the columns `k1…` (match), `v1…` (new values) and `o1` (order between duplicates), and one statement per part joins it with the target `T`: `MERGE`, `UPDATE … FROM` or `UPDATE … JOIN`. `planUpdate` decides whether the database can do it alone (`inside`: same connection, same kinds of types, no rule) or a work table is filled first with `TableCopy` (`work`). A part is a range of the target's key and one transaction, so it can always be run again. MySQL has no hash join for `UPDATE`: `S` gets a `LIMIT` there, so that it is materialized with a key. Old values go to a table before each part; undo is an update migration from that table.
+- **Files** (`files.service.ts`): exported runs and mappings name their connections; an import maps them by id, else by name and type, and checks every definition with the DTO of the API.
 
 ## Load testing
 
