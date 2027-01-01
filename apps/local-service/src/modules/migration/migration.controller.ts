@@ -1,13 +1,12 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post } from '@nestjs/common';
-import type { MigrationCheck, MigrationFile, MigrationImportResult, MigrationMapping, MigrationMappingDetail, MigrationPreview, MigrationRun, MigrationRunSummary, MigrationTablePlan, MigrationUpdatePreview } from '@tiger-developer-platform/contracts';
+import type { MigrationCheck, MigrationFile, MigrationImportResult, MigrationMapping, MigrationMappingDetail, MigrationPreview, MigrationRun, MigrationRunSummary, MigrationTablePlan } from '@tiger-developer-platform/contracts';
 
 import { DatabaseErrors } from './database-errors';
-import { ExportMigrationsDto, ImportMigrationsDto, MappedTableDto, PlanMigrationDto, PreviewUpdateDto, StartMigrationDto, TableAtDto } from './dto/migration.dto';
+import { ExportMigrationsDto, ImportMigrationsDto, MappedTableDto, PlanMigrationDto, StartMigrationDto, TableAtDto } from './dto/migration.dto';
 import { MigrationFilesService } from './files.service';
 import { MigrationMappingsService } from './mappings.service';
 import { MigrationPlannerService } from './planner.service';
 import { MigrationRunsService } from './runs.service';
-import { MigrationUpdatesService } from './updates.service';
 
 @Controller('migrations')
 export class MigrationController {
@@ -15,7 +14,6 @@ export class MigrationController {
     private readonly planner: MigrationPlannerService,
     private readonly runs: MigrationRunsService,
     private readonly mappings: MigrationMappingsService,
-    private readonly updates: MigrationUpdatesService,
     private readonly files: MigrationFilesService,
   ) {}
 
@@ -52,13 +50,6 @@ export class MigrationController {
   @DatabaseErrors()
   create(@Body() body: TableAtDto): Promise<void> {
     return this.planner.create(body.endpoint, body.table);
-  }
-
-  @Post('update/preview')
-  @HttpCode(200)
-  @DatabaseErrors()
-  previewUpdate(@Body() { count, ...definition }: PreviewUpdateDto): Promise<MigrationUpdatePreview> {
-    return this.updates.preview(definition, count);
   }
 
   @Post('export')
@@ -122,19 +113,6 @@ export class MigrationController {
   @HttpCode(200)
   stop(@Param('id', ParseUUIDPipe) id: string): MigrationRun {
     return this.runs.stop(id);
-  }
-
-  @Post('runs/:id/undo')
-  @DatabaseErrors()
-  undo(@Param('id', ParseUUIDPipe) id: string): Promise<MigrationRun> {
-    return this.runs.undo(id);
-  }
-
-  @Delete('runs/:id/old-values')
-  @HttpCode(200)
-  @DatabaseErrors()
-  dropOldValues(@Param('id', ParseUUIDPipe) id: string): Promise<MigrationRun> {
-    return this.runs.dropOldValues(id);
   }
 
   @Delete('runs/:id')

@@ -11,7 +11,6 @@ import type {
   MigrationRunSummary,
   MigrationTable,
   MigrationTablePlan,
-  MigrationUpdatePreview,
   PlanMigrationPayload,
 } from '@tiger-developer-platform/contracts';
 
@@ -26,7 +25,6 @@ export const migrationsApi = {
   check: (source: MigrationEndpoint, target: MigrationEndpoint, table: MigrationTable) => request<MigrationCheck>('/migrations/check', { method: 'POST', ...jsonBody({ source, target, table }) }),
   preview: (source: MigrationEndpoint, target: MigrationEndpoint, table: MigrationTable, count: boolean) =>
     request<MigrationPreview>('/migrations/preview', { method: 'POST', ...jsonBody({ source, target, table, count }) }),
-  previewUpdate: (definition: MigrationDefinition, count: boolean, signal?: AbortSignal) => request<MigrationUpdatePreview>('/migrations/update/preview', { method: 'POST', ...jsonBody({ ...definition, count }), ...(signal && { signal }) }),
   export: (runs: string[], mappings: string[]) => request<MigrationFile>('/migrations/export', { method: 'POST', ...jsonBody({ runs, mappings }) }),
   import: (file: unknown) => request<MigrationImportResult>('/migrations/import', { method: 'POST', ...jsonBody({ file }) }),
   mappings: () => request<MigrationMapping[]>('/migrations/mappings'),
@@ -39,9 +37,5 @@ export const migrationsApi = {
   run: (id: string) => request<MigrationRun>(`/migrations/runs/${id}`),
   stop: (id: string) => request<MigrationRun>(`/migrations/runs/${id}/stop`, { method: 'POST' }),
   resume: (id: string) => request<MigrationRun>(`/migrations/runs/${id}/resume`, { method: 'POST' }),
-  /** Puts back the values an update kept, as a new run. */
-  undo: (id: string) => request<MigrationRun>(`/migrations/runs/${id}/undo`, { method: 'POST' }),
-  /** Drops the table with the values before the update. */
-  dropOldValues: (id: string) => request<MigrationRun>(`/migrations/runs/${id}/old-values`, { method: 'DELETE' }),
   remove: (id: string) => request<void>(`/migrations/runs/${id}`, { method: 'DELETE' }),
 };

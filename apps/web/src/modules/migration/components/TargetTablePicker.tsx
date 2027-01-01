@@ -9,13 +9,10 @@ interface TargetTablePickerProps {
   target: SchemaRef;
   value: string;
   onPick: (table: string) => void;
-  /** Only tables that are there can be chosen. */
-  existing?: boolean;
-  label?: string;
 }
 
 /** The target table: one of the tables in the target schema, or the name of a new one. */
-export default function TargetTablePicker({ target, value, onPick, existing = false, label = 'Target table' }: TargetTablePickerProps) {
+export default function TargetTablePicker({ target, value, onPick }: TargetTablePickerProps) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
@@ -39,7 +36,7 @@ export default function TargetTablePicker({ target, value, onPick, existing = fa
     };
   }, [open, target.connectionId, target.schema]);
 
-  const choices = targetChoices(loaded.tables, typed ?? '').filter((choice) => choice.exists || !existing);
+  const choices = targetChoices(loaded.tables, typed ?? '');
   const matches = choices.filter((choice) => choice.exists).length;
 
   useEffect(() => {
@@ -64,17 +61,16 @@ export default function TargetTablePicker({ target, value, onPick, existing = fa
   };
 
   return (
-    <div className={`relative ${existing ? 'w-full' : 'w-64'}`}>
+    <div className="relative w-64">
       <input
         ref={input}
         role="combobox"
-        aria-label={label}
-        placeholder={existing ? 'Choose a table…' : undefined}
+        aria-label="Target table"
         aria-expanded={open}
         aria-controls={`${id}-list`}
         aria-autocomplete="list"
         aria-activedescendant={open && choices[active] ? `${id}-${active}` : undefined}
-        title={existing ? value : 'The table the rows go to: choose one of the target, or type a new name'}
+        title="The table the rows go to: choose one of the target, or type a new name"
         value={typed ?? value}
         spellCheck={false}
         autoComplete="off"
@@ -106,7 +102,7 @@ export default function TargetTablePicker({ target, value, onPick, existing = fa
       <button
         type="button"
         tabIndex={-1}
-        aria-label={`Show the tables for ${label.toLowerCase()}`}
+        aria-label="Show the tables of the target"
         onMouseDown={(event) => {
           // The field keeps the focus; losing it closes the list.
           event.preventDefault();
@@ -125,13 +121,13 @@ export default function TargetTablePicker({ target, value, onPick, existing = fa
           ref={list}
           id={`${id}-list`}
           role="listbox"
-          aria-label={`Tables for ${label.toLowerCase()}`}
+          aria-label="Tables of the target"
           onMouseDown={(event) => event.preventDefault()}
           className="absolute left-0 top-full z-40 mt-1 max-h-72 w-80 overflow-y-auto overscroll-contain rounded-md border border-(--c-343a46) bg-(--c-1a1e27) p-1 shadow-[0_12px_32px_rgba(0,0,0,0.45)]"
         >
           {loaded.error && <li className="px-2 py-1.5 text-red-400">{loaded.error}</li>}
           {!loaded.tables && !loaded.error && <li className="px-2 py-1.5 text-gray-500">Loading tables…</li>}
-          {loaded.tables && matches === 0 && <li className="px-2 py-1.5 text-gray-500">{typed?.trim() ? 'No table with this name.' : existing ? 'The schema has no tables.' : 'The target has no tables yet. Type a name for a new one.'}</li>}
+          {loaded.tables && matches === 0 && <li className="px-2 py-1.5 text-gray-500">{typed?.trim() ? 'No table with this name in the target.' : 'The target has no tables yet. Type a name for a new one.'}</li>}
           {choices.map((choice, index) => (
             <li
               key={`${choice.exists}${choice.name}`}

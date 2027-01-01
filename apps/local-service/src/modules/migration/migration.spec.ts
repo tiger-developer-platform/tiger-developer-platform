@@ -15,10 +15,10 @@ import { insertSql, type BulkAccess, type BulkTarget } from '../database/drivers
 import { db2iDialect, oracleDialect } from '../database/drivers/sql-dialects';
 import { SqliteDriver } from '../database/drivers/sqlite.driver';
 import type { Endpoint } from './catalog';
+import { MigrationFilesService } from './files.service';
 import { MigrationMappingsService } from './mappings.service';
 import { MigrationPlannerService } from './planner.service';
 import { MigrationRunsService } from './runs.service';
-import { MigrationUpdatesService } from './updates.service';
 import { caseSql } from './rules';
 import { newStats, RunMonitor } from './monitor';
 import * as sequences from './sequences';
@@ -51,7 +51,7 @@ describe('Migration', () => {
   };
   const profile = (id: string) => ({ id, name: id, type: 'sqlite', database: file(id), options_json: JSON.stringify({ readOnly: id === 'target' && readOnly }) }) as unknown as ConnectionProfile;
   const newRuns = () =>
-    new MigrationRunsService({ getDatabase: () => app } as unknown as StorageService, planner, { findOne: profile } as unknown as ConnectionsService, new MigrationUpdatesService(planner));
+    new MigrationRunsService({ getDatabase: () => app } as unknown as StorageService, planner, { findOne: profile } as unknown as ConnectionsService);
 
   beforeEach(() => {
     readOnly = false;
@@ -298,8 +298,53 @@ describe('Migration', () => {
     expect(second.id).toBe(first.id);
     expect(mappings.list()).toEqual([expect.objectContaining({ name: 'customers', sourceType: 'sqlite', tables: 1 })]);
     expect(mappings.get(first.id).definition.options.parallel).toBe(7);
-    mappings.delete(first.id);
+    // An update mapping of an earlier version is not shown, and keeps its definition when its name is used again.
+    app.prepare("UPDATE migration_mappings SET kind = 'update'").run();
     expect(mappings.list()).toEqual([]);
+    const third = mappings.save({ ...definition, name: 'Customers' });
+    expect(mappings.list().map(({ id }) => id)).toEqual([third.id]);
+    expect(app.prepare('SELECT COUNT(*) AS n FROM migration_mappings').get()).toEqual({ n: 2 });
+    mappings.delete(third.id);
+    expect(mappings.list()).toEqual([]);
+  });
+
+  it('copies within one SQLite file', async () => {
+    const own = await define();
+    const definition = { ...own, target: source, tables: [{ ...own.tables[0], target: 'copy', where: 'id <= 5000', after: [] }] };
+    expect((await ended((await runs.start(definition)).id)).progress[0]).toMatchObject({ status: 'done', written: 5000, error: null });
+    expect(sql('source', 'SELECT COUNT(*) AS n FROM copy')).toEqual([{ n: 5000 }]);
+  });
+
+  it('takes runs and mappings to another computer', async () => {
+    const connections = { findOne: profile, findAll: () => ['source', 'target'].map(profile) } as unknown as ConnectionsService;
+    const mappings = new MigrationMappingsService({ getDatabase: () => app } as unknown as StorageService, connections);
+    const files = new MigrationFilesService(connections, mappings, runs);
+    const definition = { ...(await define()), name: 'Customers' };
+    const { id } = await ended((await runs.start(definition)).id);
+    const exported = files.export([id], [mappings.save(definition).id]);
+    expect(exported.connections).toEqual(['source', 'target'].map((name) => ({ id: name, name, type: 'sqlite' })));
+    // On the other computer the connections have other ids, but the same names.
+    const made = JSON.parse(JSON.stringify(exported).replace(/"(connectionId|id)":"(source|target)"/g, (_, key: string, name: string) => `"${key}":"0b1d7a52-8c1e-4b0e-9a53-3f0f6f1f7a1${name === 'source' ? 1 : 2}"`)) as Record<string, unknown> & { runs: object[]; mappings: object[] };
+    runs.delete(id);
+    expect(files.import(made)).toEqual({ mappings: 1, runs: 1, skipped: 0, unsupported: 0, missing: [] });
+    expect(runs.get(id)).toMatchObject({ imported: true, status: 'done', rows: 120000, definition, progress: [{ written: 120000 }] });
+    await expect(runs.resume(id)).rejects.toThrow('came from a file');
+    expect(mappings.list().map(({ name }) => name)).toEqual(['Customers', 'Customers (2)']);
+    expect(files.import({ ...made, connections: [], mappings: [] })).toMatchObject({ runs: 0, skipped: 1, missing: ['a connection without a name'] });
+    expect(() => files.import({ ...made, mappings: [{ name: 'x', definition: { source: 1 } }] })).toThrow('damaged');
+    expect(() => files.import({ format: 'other' })).toThrow('not a file');
+    // An update migration of an earlier version is not read as a copy.
+    const update = { ...made.mappings[0], definition: { ...definition, update: { keepOld: true } } };
+    expect(files.import({ ...made, runs: [{ ...made.runs[0], kind: 'update' }], mappings: [update] })).toMatchObject({ mappings: 0, runs: 0, unsupported: 2 });
+  });
+
+  it('neither shows nor goes on with update migrations of earlier versions', async () => {
+    const { id } = await ended((await runs.start(await define())).id);
+    app.prepare("UPDATE migration_runs SET kind = 'update', status = 'stopped'").run();
+    expect(runs.list()).toEqual([]);
+    await expect(runs.resume(id)).rejects.toThrow('not found');
+    // The record itself stays.
+    expect(app.prepare('SELECT COUNT(*) AS n FROM migration_runs').get()).toEqual({ n: 1 });
   });
 
   it('refuses a condition that ends the query', async () => {

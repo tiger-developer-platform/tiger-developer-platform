@@ -115,7 +115,7 @@ const ConnectionTreePane = stableComponent(ConnectionTree);
  * comparison/activity tabs, the dialogs and menu entries that go with them.
  */
 /** Migrations are another module's. */
-const newMigration = ({ kind = 'insert', ...item }: Partial<NewMigration>) => openItem('migration:new', JSON.stringify({ kind, ...item } satisfies NewMigration));
+const newMigration = (item: NewMigration) => openItem('migration:new', JSON.stringify(item));
 
 export function useDatabaseWorkbench(shell: ShellApi<WorkspaceTab>): ModuleWorkbench<WorkspaceTab> {
   const { settings, key, quickOpen, setQuickOpen, visibleTabIds } = shell;
@@ -1382,7 +1382,7 @@ tab.kind === 'query' ? (
                   )
                 }
                 onCompareSchema={(connectionId, schema) => workspace.openCompareTab({ connectionId, schema })}
-                onMigrate={(connectionId, schema, table, kind) => newMigration({ connectionId, schema, table, kind })}
+                onMigrate={(connectionId, schema, table) => newMigration({ connectionId, schema, table })}
                 onOpenActivity={workspace.openActivityTab}
                 onOpenQuery={(connectionId, schema, sql) => workspace.openQueryTab({ connectionId, schema, sql })}
                 onCreateTable={(connectionId, schema) =>

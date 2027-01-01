@@ -11,7 +11,7 @@ export interface KeyRange {
   to: string;
 }
 
-export const oneStatement = (sql: string) => splitSqlSegments(sql).filter((segment) => !isBlankSql(segment)).length <= 1;
+const oneStatement = (sql: string) => splitSqlSegments(sql).filter((segment) => !isBlankSql(segment)).length <= 1;
 
 /** SELECT of the expressions of a table's selection, with the key as an extra last column when it is read in parts. */
 export function sourceSelect(side: Endpoint, table: MigrationTable, expressions: string[], part?: { key: RangeKey; range: KeyRange; after: string | null }): string {

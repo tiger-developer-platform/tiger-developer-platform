@@ -10,7 +10,6 @@ export type ItemKind = 'http:request' | 'http:scenario' | 'migration:new' | 'dat
 
 /** A migration from a schema, or from one of its tables. */
 export interface NewMigration {
-  kind: 'insert' | 'update';
   connectionId?: string;
   schema?: string;
   table?: string;

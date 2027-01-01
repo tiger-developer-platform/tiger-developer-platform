@@ -25,7 +25,7 @@ export class MigrationFilesService {
 
   export(runIds: string[], mappingIds: string[]): MigrationFile {
     const runs = runIds.map((id): MigrationFile['runs'][number] => {
-      const { activity: _activity, oldValues: _old, imported: _imported, ...run } = this.runs.get(id);
+      const { activity: _activity, imported: _imported, ...run } = this.runs.get(id);
       return run;
     });
     if (runs.some((run) => run.status === 'running' || run.status === 'stopping')) throw new BadRequestException('A migration that is running cannot be exported.');
@@ -54,9 +54,13 @@ export class MigrationFilesService {
       const definition = JSON.parse(JSON.stringify(made)) as MigrationDefinition;
       return { ...definition, source: place(definition.source), target: place(definition.target) };
     };
-    const mappings = listOf(file.mappings).map((item) => ({ name: textOf(item.name).trim(), sourceType: textOf(item.sourceType) as DatabaseType, targetType: textOf(item.targetType) as DatabaseType, definition: definitionOf(item.definition, textOf(item.name)) }));
+    // Made by version 0.0.29 or 0.0.30: without this they would be read as copies.
+    const isUpdate = (item: Record<string, unknown>) => item.kind === 'update' || (isObject(item.definition) && Boolean(item.definition.update));
+    const entries = { mappings: listOf(file.mappings), runs: listOf(file.runs) };
+    const unsupported = [...entries.mappings, ...entries.runs].filter(isUpdate).length;
+    const mappings = entries.mappings.filter((item) => !isUpdate(item)).map((item) => ({ name: textOf(item.name).trim(), sourceType: textOf(item.sourceType) as DatabaseType, targetType: textOf(item.targetType) as DatabaseType, definition: definitionOf(item.definition, textOf(item.name)) }));
     if (mappings.some(({ name }) => !name)) throw new BadRequestException('A mapping in the file has no name.');
-    const runs = listOf(file.runs).map((item) => {
+    const runs = entries.runs.filter((item) => !isUpdate(item)).map((item) => {
       const definition = definitionOf(item.definition, textOf(item.name));
       const progress = listOf(item.progress);
       if (progress.length !== definition.tables.length || !UUID.test(textOf(item.id))) throw new BadRequestException(`${textOf(item.name) || 'A run'} in the file is damaged.`);
@@ -66,6 +70,6 @@ export class MigrationFilesService {
     let skipped = 0;
     for (const run of runs) if (!this.runs.addImported(run)) skipped++;
     for (const mapping of mappings) this.mappings.add(randomUUID(), mapping);
-    return { mappings: mappings.length, runs: runs.length - skipped, skipped, missing: [...missing] };
+    return { mappings: mappings.length, runs: runs.length - skipped, skipped, unsupported, missing: [...missing] };
   }
 }

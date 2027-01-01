@@ -17,10 +17,10 @@ const MAX_RANGES = 2000;
 const SMALL_TABLE = 50_000;
 const BATCH_BYTES = 4_000_000;
 const KEPT_ERRORS = 50;
-export const RETRIES = 5;
+const RETRIES = 5;
 
 /** Another transaction was in the way: the same rows can be written again. */
-export const TRANSIENT = /deadlock|lock (wait )?time-?out|lock request time out|could not serialize|ORA-00060|ORA-30006|SQL0911|SQL0913|SQLCODE=-91[13]|SQLSTATE[:=]? ?(40001|57033)|database is locked/i;
+const TRANSIENT = /deadlock|lock (wait )?time-?out|lock request time out|could not serialize|ORA-00060|ORA-30006|SQL0911|SQL0913|SQLCODE=-91[13]|SQLSTATE[:=]? ?(40001|57033)|database is locked/i;
 
 export class StoppedError extends Error {
   constructor() {
@@ -45,15 +45,6 @@ export interface TableState {
   fresh: boolean;
   /** The target has a key by which rows that are there already are found. */
   targetKey: boolean;
-  /** Set for an update migration. */
-  update?: UpdateState;
-}
-
-export interface UpdateState {
-  /** Work table with the source's rows, and how far its copy is. */
-  work: { table: string; copy: TableState } | null;
-  /** Table with the values before the update. */
-  old: string | null;
 }
 
 export interface CopyContext {
@@ -69,7 +60,7 @@ export interface CopyContext {
   /** Waits while the run is over its rows per second. */
   pace(rows: number): Promise<void>;
   /** Readers that can be interrupted by a stop. */
-  readers: Set<{ cancel(): Promise<void> }>;
+  readers: Set<BulkReader>;
   monitor: RunMonitor;
 }
 
@@ -82,7 +73,7 @@ class NotOpenedError extends Error {
 
 const FEWER = 'Fewer connections than chosen could be opened';
 
-export const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** Splits a key's values into parts of equal width. */
 export function splitRange(low: string, high: string, count: number): KeyRange[] {

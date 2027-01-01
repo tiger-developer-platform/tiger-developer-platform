@@ -2,16 +2,14 @@ import type { MigrationRunSummary } from '@tiger-developer-platform/contracts';
 
 export interface HistoryFilter {
   text: string;
-  kind: 'all' | MigrationRunSummary['kind'];
   status: 'all' | 'done' | 'problem' | 'running';
 }
 
 /** Runs of a filter. Every word has to be in the name, a connection or the error. */
-export function filterRuns(runs: MigrationRunSummary[], { text, kind, status }: HistoryFilter): MigrationRunSummary[] {
+export function filterRuns(runs: MigrationRunSummary[], { text, status }: HistoryFilter): MigrationRunSummary[] {
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
   return runs.filter((run) => {
     const going = run.status === 'running' || run.status === 'stopping';
-    if (kind !== 'all' && run.kind !== kind) return false;
     if (status === 'running' && !going) return false;
     if (status === 'done' && run.status !== 'done') return false;
     if (status === 'problem' && (going || (run.status === 'done' && run.rejected === 0))) return false;

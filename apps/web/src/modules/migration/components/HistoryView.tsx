@@ -9,7 +9,6 @@ import { migrationsApi } from '../api';
 import { filterRuns, speedOf, totalsOf, type HistoryFilter } from '../lib/history';
 import { countText, durationText } from '../lib/migration';
 import { isGoing } from '../useMigrationCatalog';
-import { KindIcon } from './MigrationPanel';
 import { RunStatus } from './RunStatus';
 
 interface HistoryViewProps {
@@ -26,7 +25,7 @@ const button = 'flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-
 
 /** Everything that was run, newest first. */
 export default function HistoryView({ runs, error, onReload, onOpen, onUseAgain, onExport, onImport }: HistoryViewProps) {
-  const [filter, setFilter] = useState<HistoryFilter>({ text: '', kind: 'all', status: 'all' });
+  const [filter, setFilter] = useState<HistoryFilter>({ text: '', status: 'all' });
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
 
   const shown = filterRuns(runs ?? [], filter);
@@ -42,7 +41,7 @@ export default function HistoryView({ runs, error, onReload, onOpen, onUseAgain,
 
   const remove = async () => {
     const names = chosen.slice(0, 10).map((run) => run.name).join('\n') + (chosen.length > 10 ? `\nand ${chosen.length - 10} more` : '');
-    if (!(await confirmDialog({ message: `Delete the record of ${chosen.length} run${chosen.length === 1 ? '' : 's'}?\n\n${names}\n\nThe data in the databases stays, also tables with old values of updates. Those can then no longer be put back from here.`, confirmLabel: 'Delete', danger: true }))) return;
+    if (!(await confirmDialog({ message: `Delete the record of ${chosen.length} run${chosen.length === 1 ? '' : 's'}?\n\n${names}\n\nThe data in the databases stays.`, confirmLabel: 'Delete', danger: true }))) return;
     try {
       for (const run of chosen) await migrationsApi.remove(run.id);
     } catch (removeError) {
@@ -66,7 +65,6 @@ export default function HistoryView({ runs, error, onReload, onOpen, onUseAgain,
           <Search size={13} className="shrink-0 text-gray-500" />
           <input value={filter.text} onChange={(event) => setFilter({ ...filter, text: event.target.value })} placeholder="Search names, connections and errors" aria-label="Search runs" className="min-w-0 flex-1 bg-transparent text-gray-200 outline-none" />
         </div>
-        <Segmented compact label="Kind" value={filter.kind} options={[['all', 'All'], ['insert', 'Insert'], ['update', 'Update']]} onChange={(kind) => setFilter({ ...filter, kind })} />
         <Segmented compact label="Result" value={filter.status} options={[['all', 'All'], ['done', 'Done'], ['problem', 'With problems'], ['running', 'Running']]} onChange={(status) => setFilter({ ...filter, status })} />
         <button type="button" onClick={onImport} className={button} title="Add runs and mappings from a file">
           <Upload size={13} /> Import
@@ -106,12 +104,11 @@ export default function HistoryView({ runs, error, onReload, onOpen, onUseAgain,
                   </td>
                   <td className="py-2 pr-4">
                     <button type="button" onClick={() => onOpen(run)} className="flex w-full items-start gap-2 text-left">
-                      <KindIcon kind={run.kind} />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-gray-100 hover:text-blue-300">{run.name}</span>
                         <span className="block truncate text-[11px] text-gray-500">
                           {run.sourceName} → {run.targetName}
-                          {run.kind === 'insert' && ` · ${run.tables} table${run.tables === 1 ? '' : 's'}`}
+                           · {run.tables} table{run.tables === 1 ? '' : 's'}
                           {run.imported && ' · from a file'}
                         </span>
                         {run.problem && <span className="block truncate text-[11px] text-red-400" title={run.problem}>{run.problem}</span>}

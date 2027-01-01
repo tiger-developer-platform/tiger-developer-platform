@@ -171,43 +171,6 @@ export class ColumnDto {
 
   @IsBoolean()
   include!: boolean;
-
-  @IsOptional()
-  @IsBoolean()
-  match?: boolean;
-
-  @IsOptional()
-  @IsBoolean()
-  onlyEmpty?: boolean;
-}
-
-export class UpdateDto {
-  @IsString()
-  @MaxLength(SQL_MAX)
-  targetWhere!: string;
-
-  @IsIn(['stop', 'skip', 'highest', 'lowest'])
-  duplicates!: 'stop' | 'skip' | 'highest' | 'lowest';
-
-  @ValidateIf((_, value) => value !== null)
-  @IsString()
-  @MaxLength(NAME_MAX)
-  orderBy!: string | null;
-
-  @IsString()
-  @MaxLength(1000)
-  orderType!: string;
-
-  @IsBoolean()
-  skipSame!: boolean;
-
-  @IsBoolean()
-  keepOld!: boolean;
-
-  @IsInt()
-  @Min(1000)
-  @Max(1_000_000_000)
-  rowsPerPart!: number;
 }
 
 export class TableDto {
@@ -314,16 +277,6 @@ export class StartMigrationDto {
   @ValidateNested()
   @Type(() => OptionsDto)
   options!: OptionsDto;
-
-  @IsOptional()
-  @ValidateNested()
-  @Type(() => UpdateDto)
-  update?: UpdateDto | null;
-}
-
-export class PreviewUpdateDto extends StartMigrationDto {
-  @IsBoolean()
-  count!: boolean;
 }
 
 export class ExportMigrationsDto {

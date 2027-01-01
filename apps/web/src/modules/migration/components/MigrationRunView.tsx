@@ -3,7 +3,6 @@ import type { MigrationDefinition, MigrationRun, MigrationTableProgress } from '
 
 import { errorMessage } from '../../../core/api/client';
 import { ChevronDown, ChevronLeft, ChevronRight, Play, Square, Undo2 } from '../../../core/icons';
-import { confirmDialog } from '../../../core/lib/dialogs';
 import { migrationsApi } from '../api';
 import { aboutText, countText, durationText, remainingMs, runFraction } from '../lib/migration';
 import RunDetails from './RunDetails';
@@ -17,13 +16,12 @@ interface MigrationRunViewProps {
   onBack: () => void;
   onUseAgain: (definition: MigrationDefinition) => void;
   onOpenTable: (connectionId: string, schema: string, table: string) => void;
-  onOpenRun: (run: MigrationRun) => void;
   /** The run began or ended, or was changed. */
   onRunChanged: () => void;
 }
 
 /** A migration while it runs, and its result. */
-export default function MigrationRunView({ runId, active, onBack, onUseAgain, onOpenTable, onOpenRun, onRunChanged }: MigrationRunViewProps) {
+export default function MigrationRunView({ runId, active, onBack, onUseAgain, onOpenTable, onRunChanged }: MigrationRunViewProps) {
   const [run, setRun] = useState<MigrationRun | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -75,26 +73,6 @@ export default function MigrationRunView({ runId, active, onBack, onUseAgain, on
     }
   };
 
-  /** Puts the old values back, in a run of its own. */
-  const undo = async () => {
-    const { target, tables } = run!.definition;
-    if (!(await confirmDialog({ title: 'Undo Update', message: `Put the old values back in ${tables[0].target} (${run!.targetName})?\n\nRows that were changed by others since then get the values from before the update too. ${target.schema}.${run!.oldValues} stays, so that it can be done again.`, confirmLabel: 'Put back', danger: true }))) return;
-    setBusy(true);
-    setError(null);
-    try {
-      onOpenRun(await migrationsApi.undo(runId));
-      onRunChanged();
-    } catch (undoError) {
-      setError(errorMessage(undoError, 'The old values could not be put back.'));
-    } finally {
-      setBusy(false);
-    }
-  };
-  const dropOldValues = async () => {
-    if (!(await confirmDialog({ title: 'Drop Old Values', message: `Drop ${run!.definition.target.schema}.${run!.oldValues} in ${run!.targetName}?\n\nIt has the values from before the update. Without it the update can no longer be undone.`, confirmLabel: 'Drop', danger: true }))) return;
-    await act(migrationsApi.dropOldValues, 'The table could not be dropped.');
-  };
-
   if (!run) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 bg-(--c-111318) text-xs text-gray-500">
@@ -114,7 +92,6 @@ export default function MigrationRunView({ runId, active, onBack, onUseAgain, on
   const now = recent.length ? recent.reduce((sum, value) => sum + value, 0) / recent.length : undefined;
   const rejected = run.progress.reduce((sum, table) => sum + table.rejected, 0);
   const canResume = !going && run.progress.some((table) => table.status !== 'done' && table.resumable);
-  const updating = run.kind === 'update';
   const finished = run.progress.filter((table) => table.status === 'done').length;
 
   return (
@@ -128,10 +105,10 @@ export default function MigrationRunView({ runId, active, onBack, onUseAgain, on
             <span className="truncate">{run.name}</span>
             <RunStatus status={run.status} />
           </div>
-          <p className="truncate text-[11px] text-gray-500">{updating ? 'Update' : 'Insert'} · {run.sourceName} → {run.targetName} · {new Date(run.startedAt).toLocaleString()}{run.imported && ' · from a file'}</p>
+          <p className="truncate text-[11px] text-gray-500">{run.sourceName} → {run.targetName} · {new Date(run.startedAt).toLocaleString()}{run.imported && ' · from a file'}</p>
         </div>
         {run.status === 'running' && (
-          <button type="button" disabled={busy} onClick={() => void act(migrationsApi.stop, 'The migration could not be stopped.')} title={updating ? 'Finished transactions stay, the present one is undone; it can go on later' : 'Rows that were copied stay; it can go on later'} className="flex h-8 items-center gap-1.5 rounded-md border border-(--c-303541) px-3 text-xs text-gray-200 hover:bg-white/5 disabled:opacity-50">
+          <button type="button" disabled={busy} onClick={() => void act(migrationsApi.stop, 'The migration could not be stopped.')} title="Rows that were copied stay; it can go on later" className="flex h-8 items-center gap-1.5 rounded-md border border-(--c-303541) px-3 text-xs text-gray-200 hover:bg-white/5 disabled:opacity-50">
             <Square size={12} /> Stop
           </button>
         )}
@@ -148,23 +125,14 @@ export default function MigrationRunView({ runId, active, onBack, onUseAgain, on
       </div>
 
       {error && <p className="shrink-0 border-b border-(--c-292d36) px-4 py-2 text-xs text-red-400">{error}</p>}
-      {!going && run.oldValues && (
-        <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-(--c-292d36) px-4 py-2 text-xs text-gray-400">
-          <span className="min-w-0 flex-1">The old values are in <span className="font-mono text-gray-200">{run.definition.target.schema}.{run.oldValues}</span>.</span>
-          <button type="button" disabled={busy} onClick={() => void undo()} className="flex h-7 items-center gap-1.5 rounded-md border border-(--c-303541) px-3 text-gray-200 hover:bg-white/5 disabled:opacity-50"><Undo2 size={12} /> Undo the update…</button>
-          <button type="button" disabled={busy} onClick={() => void dropOldValues()} className="h-7 rounded-md px-2 text-gray-400 hover:text-red-400 disabled:opacity-50">Drop them…</button>
-        </div>
-      )}
-
       <div className="flex shrink-0 items-stretch gap-6 border-b border-(--c-292d36) px-5 py-4">
         <div className="grid flex-1 grid-cols-2 gap-x-6 gap-y-3 lg:grid-cols-4">
-          <Fact label={updating ? 'Rows changed' : 'Rows copied'} value={countText(run.rows)} />
-          <Fact label={going ? 'Rows per second' : 'Average per second'} detail={updating && going ? 'counted when a transaction ends' : undefined} value={updating && going && !now ? '–' : countText(Math.round(going && now !== undefined ? now : seconds > 0 ? run.rows / seconds : 0))} />
+          <Fact label="Rows copied" value={countText(run.rows)} />
+          <Fact label={going ? 'Rows per second' : 'Average per second'} value={countText(Math.round(going && now !== undefined ? now : seconds > 0 ? run.rows / seconds : 0))} />
           <Fact label="Time" value={durationText(run.activeMs)} detail={left !== null ? `about ${durationText(left)} left` : undefined} />
-          {updating && <Fact label="Method" value={run.progress[0]?.method === 'work' ? 'Work table' : 'In the database'} detail={run.progress[0]?.method === 'work' ? 'the source is copied to the target first' : 'both tables are joined there'} />}
-          {!updating && <Fact label="Tables" value={`${finished} / ${run.tables}`} detail={rejected ? `${countText(rejected)} rows rejected` : undefined} warn={rejected > 0} />}
+          <Fact label="Tables" value={`${finished} / ${run.tables}`} detail={rejected ? `${countText(rejected)} rows rejected` : undefined} warn={rejected > 0} />
         </div>
-        {!updating && <Speed values={run.timeline} />}
+        <Speed values={run.timeline} />
       </div>
       <Bar fraction={fraction} running={going} failed={run.status === 'failed'} />
 
@@ -173,7 +141,6 @@ export default function MigrationRunView({ runId, active, onBack, onUseAgain, on
           <TableProgress
             key={table.id}
             table={table}
-            updating={updating}
             imported={run.imported}
             onOpen={() => onOpenTable(run.definition.target.connectionId, run.definition.target.schema, run.definition.tables[index].target)}
           />
@@ -221,17 +188,17 @@ function Bar({ fraction, running, failed, thin }: { fraction: number | null; run
   );
 }
 
-function TableProgress({ table, updating, imported, onOpen }: { table: MigrationTableProgress; updating: boolean; imported: boolean; onOpen: () => void }) {
+function TableProgress({ table, imported, onOpen }: { table: MigrationTableProgress; imported: boolean; onOpen: () => void }) {
   const notes = table.errors.length + table.warnings.length + (table.error ? 1 : 0);
   const [open, setOpen] = useState<boolean | null>(null);
   const running = ['preparing', 'copying', 'finishing'].includes(table.status);
   const shown = notes > 0 && (open ?? (table.status === 'failed' || (running && table.warnings.length > 0)));
   const fraction = table.status === 'done' ? 1 : table.status === 'waiting' ? 0 : (table.fraction ?? (table.estimatedRows ? Math.min(0.99, table.read / table.estimatedRows) : null));
   const counts = [
-    `${countText(table.written)} rows${updating ? ' changed' : ''}`,
+    `${countText(table.written)} rows`,
     ...(table.skipped ? [`${countText(table.skipped)} were there`] : []),
     ...(table.rejected ? [`${countText(table.rejected)} rejected`] : []),
-    ...(!updating && table.status !== 'done' && table.estimatedRows ? [`of about ${aboutText(table.estimatedRows)}`] : []),
+    ...(table.status !== 'done' && table.estimatedRows ? [`of about ${aboutText(table.estimatedRows)}`] : []),
     ...(table.sourceCount !== null && table.sourceCount === table.targetCount ? ['counts match'] : []),
   ];
   return (
@@ -247,7 +214,7 @@ function TableProgress({ table, updating, imported, onOpen }: { table: Migration
           <Bar thin fraction={fraction} running={running} failed={table.status === 'failed'} />
         </div>
         <span className="w-72 truncate text-right tabular-nums text-gray-400">{counts.join(' · ')}</span>
-        <span className="w-28 text-right"><RunStatus status={table.status} updating={updating} /></span>
+        <span className="w-28 text-right"><RunStatus status={table.status} /></span>
       </div>
       {shown && (
         <div className="ml-7 mt-2 space-y-1 text-[11px] leading-5">

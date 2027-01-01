@@ -19,7 +19,7 @@ function quoted({ connection: { type } }: Endpoint, value: string): string {
 }
 
 /** The value a user typed, as a literal that can be compared with the column. */
-export function literal(side: Endpoint, condition: Pick<MigrationCondition, 'column' | 'columnType'>, typed: string): string {
+function literal(side: Endpoint, condition: Pick<MigrationCondition, 'column' | 'columnType'>, typed: string): string {
   const { type } = side.connection;
   const refuse = (what: string) => new BadRequestException(`${condition.column}: "${typed.slice(0, 50)}" is not ${what}.`);
   const value = typed.trim();

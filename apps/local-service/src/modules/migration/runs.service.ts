@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import type { MigrationDefinition, MigrationKind, MigrationRun, MigrationRunStatus, MigrationRunSummary, MigrationStats, MigrationTable, MigrationTableProgress } from '@tiger-developer-platform/contracts';
+import type { MigrationDefinition, MigrationRun, MigrationRunStatus, MigrationRunSummary, MigrationStats, MigrationTable, MigrationTableProgress } from '@tiger-developer-platform/contracts';
 import { randomUUID } from 'node:crypto';
 
 import { StorageService } from '../../core/storage/storage.service';
@@ -7,12 +7,10 @@ import { ConnectionsService } from '../database/connections/connections.service'
 import { connectionShares } from '../database/drivers/connection-limits';
 import { assertWritable } from '../database/drivers/read-only';
 import { errorText } from '../database/drivers/transaction-sessions.service';
-import { runStatement, tableRef, type Endpoint } from './catalog';
+import type { Endpoint } from './catalog';
 import { newStats, RunMonitor, sessionLimit } from './monitor';
 import { mappingProblem, MigrationPlannerService } from './planner.service';
 import { StoppedError, TableCopy, type CopyContext, type TableState } from './table-copy';
-import { TableUpdate } from './table-update';
-import { MigrationUpdatesService } from './updates.service';
 
 const MAX_RUNNING = 2;
 const KEPT_RUNS = 500;
@@ -30,7 +28,6 @@ interface RunState {
 interface RunRow {
   id: string;
   name: string;
-  kind: MigrationKind;
   status: MigrationRunStatus;
   source_name: string;
   target_name: string;
@@ -82,7 +79,12 @@ const newProgress = (table: MigrationTable): MigrationTableProgress => ({
   finishedAt: null,
 });
 
-/** Runs migrations in the background, and keeps them so that a stopped one can go on. */
+/**
+ * Runs migrations in the background, and keeps them so that a stopped one can go on.
+ *
+ * Versions 0.0.29 and 0.0.30 also had migrations that updated rows (`kind` 'update'). Their runs are
+ * left alone and not shown: going on with one here would copy rows instead.
+ */
 @Injectable()
 export class MigrationRunsService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(MigrationRunsService.name);
@@ -92,7 +94,6 @@ export class MigrationRunsService implements OnModuleInit, OnModuleDestroy {
     private readonly storage: StorageService,
     private readonly planner: MigrationPlannerService,
     private readonly connections: ConnectionsService,
-    private readonly updates: MigrationUpdatesService,
   ) {}
 
   private get db() {
@@ -124,7 +125,7 @@ export class MigrationRunsService implements OnModuleInit, OnModuleDestroy {
 
   list(): MigrationRunSummary[] {
     const rows = this.db
-      .prepare('SELECT id, name, kind, status, source_name, target_name, table_count, row_count, started_at, finished_at, active_ms, rejected, problem, imported FROM migration_runs ORDER BY started_at DESC LIMIT ?')
+      .prepare("SELECT id, name, status, source_name, target_name, table_count, row_count, started_at, finished_at, active_ms, rejected, problem, imported FROM migration_runs WHERE kind = 'insert' ORDER BY started_at DESC LIMIT ?")
       .all(KEPT_RUNS) as RunRow[];
     return rows.map((row) => {
       const active = this.active.get(row.id);
@@ -156,8 +157,7 @@ export class MigrationRunsService implements OnModuleInit, OnModuleDestroy {
     };
     const run: MigrationRunSummary = {
       id,
-      name: definition.name.trim() || (definition.update ? `${definition.tables[0].source ?? 'Query'} → ${definition.tables[0].target}` : `${source} → ${target}`),
-      kind: definition.update ? 'update' : 'insert',
+      name: definition.name.trim() || `${source} → ${target}`,
       status: 'running',
       sourceName: source,
       targetName: target,
@@ -172,11 +172,11 @@ export class MigrationRunsService implements OnModuleInit, OnModuleDestroy {
     };
     this.db
       .prepare(
-        `INSERT INTO migration_runs (id, name, kind, status, source_name, target_name, table_count, row_count, definition_json, state_json, started_at, finished_at, active_ms)
-         VALUES (?, ?, ?, 'running', ?, ?, ?, 0, ?, ?, ?, NULL, 0)`,
+        `INSERT INTO migration_runs (id, name, status, source_name, target_name, table_count, row_count, definition_json, state_json, started_at, finished_at, active_ms)
+         VALUES (?, ?, 'running', ?, ?, ?, 0, ?, ?, ?, NULL, 0)`,
       )
-      .run(id, run.name, run.kind, source, target, run.tables, JSON.stringify(definition), JSON.stringify(state), run.startedAt);
-    this.db.prepare("DELETE FROM migration_runs WHERE status NOT IN ('running', 'stopping') AND id NOT IN (SELECT id FROM migration_runs ORDER BY started_at DESC LIMIT ?)").run(KEPT_RUNS);
+      .run(id, run.name, source, target, run.tables, JSON.stringify(definition), JSON.stringify(state), run.startedAt);
+    this.db.prepare("DELETE FROM migration_runs WHERE kind = 'insert' AND status NOT IN ('running', 'stopping') AND id NOT IN (SELECT id FROM migration_runs WHERE kind = 'insert' ORDER BY started_at DESC LIMIT ?)").run(KEPT_RUNS);
     this.launch(run, definition, state, parallel, false);
     return this.get(id);
   }
@@ -210,45 +210,8 @@ export class MigrationRunsService implements OnModuleInit, OnModuleDestroy {
 
   delete(id: string): void {
     if (this.active.has(id)) throw new ConflictException('Stop the migration before deleting it.');
-    const row = this.row(id);
-    const work = (JSON.parse(row.state_json) as RunState).tables[0]?.update?.work;
+    this.row(id);
     this.db.prepare('DELETE FROM migration_runs WHERE id = ?').run(id);
-    // Left by an update that did not end; nothing can go on with it now.
-    if (work && !row.imported) {
-      void this.planner
-        .endpoint((JSON.parse(row.definition_json) as MigrationDefinition).target)
-        .then((target) => runStatement(target, `DROP TABLE ${tableRef(target, work.table)}`))
-        .catch((error: unknown) => this.logger.warn(`Work table ${work.table} could not be dropped: ${errorText(error)}`));
-    }
-  }
-
-  /** Puts the values back that an update kept, as a migration of its own. */
-  async undo(id: string): Promise<MigrationRun> {
-    const { row, old } = this.oldValues(id);
-    return this.start(await this.updates.undo(JSON.parse(row.definition_json) as MigrationDefinition, old, `Undo: ${row.name}`.slice(0, 200)));
-  }
-
-  /** Drops the table with the old values. */
-  async dropOldValues(id: string): Promise<MigrationRun> {
-    const { row, old } = this.oldValues(id);
-    const target = await this.planner.endpoint((JSON.parse(row.definition_json) as MigrationDefinition).target);
-    assertWritable(target.connection);
-    for (const { definition } of this.active.values()) {
-      if (definition.tables[0].source === old) throw new ConflictException('The old values are being put back.');
-    }
-    await runStatement(target, `DROP TABLE ${tableRef(target, old)}`);
-    const state = JSON.parse(row.state_json) as RunState;
-    state.tables[0].update!.old = null;
-    this.db.prepare('UPDATE migration_runs SET state_json = ? WHERE id = ?').run(JSON.stringify(state), id);
-    return this.get(id);
-  }
-
-  private oldValues(id: string): { row: RunRow; old: string } {
-    if (this.active.has(id)) throw new ConflictException('The migration is running.');
-    const row = this.row(id);
-    const old = (JSON.parse(row.state_json) as RunState).tables[0]?.update?.old;
-    if (!old) throw new BadRequestException('This migration kept no old values.');
-    return { row, old };
   }
 
   /** Keeps a run of a file, to look at it; false when it is there already. */
@@ -265,7 +228,7 @@ export class MigrationRunsService implements OnModuleInit, OnModuleDestroy {
       return {
         ...newProgress(table),
         status: ['done', 'failed', 'waiting'].includes(read.status) ? read.status : 'stopped',
-        method: ['ranges', 'stream', 'inside', 'work'].includes(read.method!) ? read.method : null,
+        method: ['ranges', 'stream'].includes(read.method!) ? read.method : null,
         created: read.created === true,
         read: count(read.read),
         written: count(read.written),
@@ -293,10 +256,10 @@ export class MigrationRunsService implements OnModuleInit, OnModuleDestroy {
     const started = date(run.startedAt) ?? new Date().toISOString();
     this.db
       .prepare(
-        `INSERT INTO migration_runs (id, name, kind, status, source_name, target_name, table_count, row_count, definition_json, state_json, started_at, finished_at, active_ms, rejected, problem, imported)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+        `INSERT INTO migration_runs (id, name, status, source_name, target_name, table_count, row_count, definition_json, state_json, started_at, finished_at, active_ms, rejected, problem, imported)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
       )
-      .run(run.id, text(run.name, 'Migration'), definition.update ? 'update' : 'insert', run.status === 'done' || run.status === 'failed' ? run.status : 'stopped', text(run.sourceName, '?'), text(run.targetName, '?'), definition.tables.length, count(run.rows), JSON.stringify(definition), JSON.stringify(state), started, date(run.finishedAt) ?? started, count(run.activeMs), ...this.totals(state));
+      .run(run.id, text(run.name, 'Migration'), run.status === 'done' || run.status === 'failed' ? run.status : 'stopped', text(run.sourceName, '?'), text(run.targetName, '?'), definition.tables.length, count(run.rows), JSON.stringify(definition), JSON.stringify(state), started, date(run.finishedAt) ?? started, count(run.activeMs), ...this.totals(state));
     return true;
   }
 
@@ -310,12 +273,6 @@ export class MigrationRunsService implements OnModuleInit, OnModuleDestroy {
     if (this.active.size >= MAX_RUNNING) throw new ConflictException(`${MAX_RUNNING} migrations are running. Wait for one to end, or stop it.`);
     const [source, target] = await Promise.all([this.planner.endpoint(definition.source), this.planner.endpoint(definition.target)]);
     assertWritable(target.connection);
-    if (definition.update) {
-      await this.updates.check(definition);
-      const problem = mappingProblem(source, target, definition.tables[0]);
-      if (problem) throw new BadRequestException(problem);
-      return this.parallelFor(definition, source, target);
-    }
     const sameSchema = definition.source.connectionId === definition.target.connectionId && definition.source.schema === definition.target.schema;
     const targets = new Set<string>();
     for (const table of definition.tables) {
@@ -426,8 +383,7 @@ export class MigrationRunsService implements OnModuleInit, OnModuleDestroy {
         const tableState = state.tables[index];
         if (tableState.progress.status === 'done' || (resumed && !tableState.progress.resumable)) continue;
         if (active.stopping) break;
-        if (definition.update) await new TableUpdate(context, definition, tableState, active.run.id.slice(0, 8).toUpperCase()).run(resumed);
-        else await new TableCopy(context, table, tableState).run(resumed);
+        await new TableCopy(context, table, tableState).run(resumed);
       }
     } finally {
       clearInterval(clock);
@@ -464,7 +420,7 @@ export class MigrationRunsService implements OnModuleInit, OnModuleDestroy {
   }
 
   private row(id: string): RunRow {
-    const row = this.db.prepare('SELECT * FROM migration_runs WHERE id = ?').get(id) as RunRow | undefined;
+    const row = this.db.prepare("SELECT * FROM migration_runs WHERE id = ? AND kind = 'insert'").get(id) as RunRow | undefined;
     if (!row) throw new NotFoundException('The migration was not found.');
     return row;
   }
@@ -477,7 +433,6 @@ export class MigrationRunsService implements OnModuleInit, OnModuleDestroy {
   private rowSummary = (row: RunRow): MigrationRunSummary => ({
     id: row.id,
     name: row.name,
-    kind: row.kind,
     status: row.status,
     sourceName: row.source_name,
     targetName: row.target_name,
@@ -499,6 +454,5 @@ export class MigrationRunsService implements OnModuleInit, OnModuleDestroy {
     timelineStep: state.timelineStep,
     activity: null,
     stats: state.stats ? { ...newStats(), ...state.stats } : null,
-    oldValues: state.tables[0]?.update?.old ?? null,
   });
 }

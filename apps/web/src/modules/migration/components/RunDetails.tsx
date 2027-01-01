@@ -21,9 +21,6 @@ export default function RunDetails({ run }: { run: MigrationRun }) {
   // Runs of earlier versions have no figures.
   if (!activity && !stats) return null;
   const { parallel, batchRows, rowsPerSecond } = definition.options;
-  const updating = run.kind === 'update';
-  // An update inside the database reads nothing over the network.
-  const copies = !updating || run.progress.some((table) => table.method === 'work');
   const onTheWay = run.progress.reduce((sum, table) => sum + Math.max(0, table.read - table.written - table.skipped - table.rejected), 0);
   const slower = activity && slowerText(activity.slower);
   const connections = [...(activity?.connections ?? [])].sort((a, b) => a.side.localeCompare(b.side) || a.id - b.id);
@@ -39,17 +36,16 @@ export default function RunDetails({ run }: { run: MigrationRun }) {
       {open && (
         <div className="min-h-0 overflow-y-auto px-4 pb-3">
           <dl className="grid grid-cols-2 gap-x-6 gap-y-3 py-2 md:grid-cols-4">
-            {copies && <Side label="Source connections" name={run.sourceName} side={activity?.source} peak={stats?.peakSource} />}
+            <Side label="Source connections" name={run.sourceName} side={activity?.source} peak={stats?.peakSource} />
             <Side label="Target connections" name={run.targetName} side={activity?.target} peak={stats?.peakTarget} />
-            {copies && stats && <Figure label="Data read" value={`about ${bytesText(stats.bytes)}`} detail={run.activeMs > 0 ? `${bytesText((stats.bytes / run.activeMs) * 1000)} per second` : undefined} />}
-            {copies && stats && <Figure label="Batches" value={countText(stats.batches)} detail={stats.batches > 0 ? `about ${countText(Math.round(stats.rowsRead / stats.batches))} rows each` : undefined} />}
-            {!updating && activity && <Figure label="Rows on the way" value={countText(onTheWay)} detail="read, not yet written" />}
+            {stats && <Figure label="Data read" value={`about ${bytesText(stats.bytes)}`} detail={run.activeMs > 0 ? `${bytesText((stats.bytes / run.activeMs) * 1000)} per second` : undefined} />}
+            {stats && <Figure label="Batches" value={countText(stats.batches)} detail={stats.batches > 0 ? `about ${countText(Math.round(stats.rowsRead / stats.batches))} rows each` : undefined} />}
+            {activity && <Figure label="Rows on the way" value={countText(onTheWay)} detail="read, not yet written" />}
             {activity?.parts && <Figure label="Parts of the table" value={`${countText(activity.parts.done)} / ${countText(activity.parts.total)}`} detail="done" />}
             {stats && <Figure label="Written again" value={countText(stats.retries)} detail="after a lock or deadlock" warn={stats.retries > 0} />}
-            {updating && definition.update && <Figure label="Rows looked at per transaction" value={countText(definition.update.rowsPerPart)} detail={definition.update.skipSame ? 'equal rows are left alone' : 'equal rows are written too'} />}
-            {copies && <Figure label="Settings" value={`${activity?.parallel ?? parallel} parallel`} title={activity && activity.parallel < parallel ? `${parallel} were chosen, but a limit in the settings of the connection, or the target, allows fewer.` : undefined} detail={`${activity && activity.parallel < parallel ? `${parallel} chosen, ` : ''}${countText(batchRows)} rows per commit${rowsPerSecond > 0 ? `, at most ${countText(rowsPerSecond)} rows/s` : ''}`} />}
+            <Figure label="Settings" value={`${activity?.parallel ?? parallel} parallel`} title={activity && activity.parallel < parallel ? `${parallel} were chosen, but a limit in the settings of the connection, or the target, allows fewer.` : undefined} detail={`${activity && activity.parallel < parallel ? `${parallel} chosen, ` : ''}${countText(batchRows)} rows per commit${rowsPerSecond > 0 ? `, at most ${countText(rowsPerSecond)} rows/s` : ''}`} />
           </dl>
-          {!updating && stats && stats.rowsRead > 0 && <Speeds run={run} stats={stats} />}
+          {stats && stats.rowsRead > 0 && <Speeds run={run} stats={stats} />}
           {connections.length > 0 && (
             <table className="mt-3 w-full table-fixed text-left">
               <thead className="text-[10px] text-gray-500">

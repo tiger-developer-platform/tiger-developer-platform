@@ -6,16 +6,14 @@ import { MigrationMappingsService } from './mappings.service';
 import { MigrationController } from './migration.controller';
 import { MigrationPlannerService } from './planner.service';
 import { MigrationRunsService } from './runs.service';
-import { MigrationUpdatesService } from './updates.service';
 
 /**
- * Data migration: copies tables from one database to another, and updates
- * columns of a table with the rows of another one. It builds on the database
- * feature (connections and drivers).
+ * Data migration: copies tables from one database to another. It builds on the
+ * database feature (connections and drivers).
  */
 @Module({
   imports: [DatabaseFeatureModule],
   controllers: [MigrationController],
-  providers: [MigrationFilesService, MigrationMappingsService, MigrationPlannerService, MigrationRunsService, MigrationUpdatesService],
+  providers: [MigrationFilesService, MigrationMappingsService, MigrationPlannerService, MigrationRunsService],
 })
 export class MigrationFeatureModule {}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ConnectionProfile, DatabaseTable, MigrationDefinition, MigrationMapping, MigrationNaming, MigrationOptions, MigrationRun, MigrationTable, MigrationTablePlan } from '@tiger-developer-platform/contracts';
+import type { ConnectionProfile, DatabaseTable, MigrationDefinition, MigrationMapping, MigrationNaming, MigrationOptions, MigrationTable, MigrationTablePlan } from '@tiger-developer-platform/contracts';
 
 import { errorMessage } from '../../../core/api/client';
 import { ArrowLeftRight, Bookmark, History, Loader2, Play, Plus, Settings2, Table2, X } from '../../../core/icons';
@@ -8,7 +8,7 @@ import { connectionSafety } from '../../../core/lib/environments';
 import { databasesApi } from '../../../core/api/databases';
 import { migrationsApi } from '../api';
 import { aboutText, canMigrate, DEFAULT_MIGRATION_OPTIONS, destroys, mappingProblem, missingColumns, startProblem, withChoices } from '../lib/migration';
-import type { InsertTab } from '../tabs';
+import type { MigrationTab } from '../tabs';
 import SchemaPicker from '../../../core/components/SchemaPicker';
 import MigrationMappings from './MigrationMappings';
 import MigrationOptionsPanel from './MigrationOptionsPanel';
@@ -16,15 +16,12 @@ import MigrationRunView from './MigrationRunView';
 import MigrationTableDetails from './MigrationTableDetails';
 
 interface MigrationViewProps {
-  tab: InsertTab;
+  tab: MigrationTab;
   connections: ConnectionProfile[];
   /** Whether the tab is on screen: a run is asked for only then. */
   active: boolean;
-  onChange: (patch: Partial<InsertTab>) => void;
+  onChange: (patch: Partial<MigrationTab>) => void;
   onOpenTable: (connectionId: string, schema: string, table: string) => void;
-  onOpenRun: (run: MigrationRun) => void;
-  /** An update migration opens in a tab of its own. */
-  onUseUpdate: (definition: MigrationDefinition) => void;
   onHistory: () => void;
   onRunChanged: () => void;
 }
@@ -54,7 +51,7 @@ const NAMING: Array<[MigrationNaming, string]> = [
   ['lower', 'lower case'],
 ];
 
-export default function MigrationView({ tab, connections, active, onChange, onOpenTable, onOpenRun, onUseUpdate, onHistory, onRunChanged }: MigrationViewProps) {
+export default function MigrationView({ tab, connections, active, onChange, onOpenTable, onHistory, onRunChanged }: MigrationViewProps) {
   const usable = useMemo(() => connections.filter((connection) => canMigrate(connection.type)), [connections]);
   const [sourceTables, setSourceTables] = useState<{ key: string; tables: DatabaseTable[]; error: string | null } | null>(null);
   const [items, setItems] = useState<Item[]>(() => (tab.start ? itemsOf(tab.start, tab.target !== null, true) : tab.tables.map((source) => ({ key: source, source }))));
@@ -233,7 +230,7 @@ export default function MigrationView({ tab, connections, active, onChange, onOp
   };
 
   if (tab.runId) {
-    return <MigrationRunView key={tab.runId} runId={tab.runId} active={active} onBack={() => onChange({ runId: null })} onUseAgain={(again) => (again.update ? onUseUpdate(again) : applyDefinition(again))} onOpenTable={onOpenTable} onOpenRun={onOpenRun} onRunChanged={onRunChanged} />;
+    return <MigrationRunView key={tab.runId} runId={tab.runId} active={active} onBack={() => onChange({ runId: null })} onUseAgain={(again) => applyDefinition(again)} onOpenTable={onOpenTable} onRunChanged={onRunChanged} />;
   }
 
   const listed = sourceTables?.key === sourceKey ? sourceTables : null;
@@ -296,7 +293,6 @@ export default function MigrationView({ tab, connections, active, onChange, onOp
 
       {showMappings && (
         <MigrationMappings
-          kind="insert"
           onSaved={onRunChanged}
           definition={ready && chosen.length > 0 && !waiting.length && !chosen.some((plan) => plan.error) ? definition() : null}
           onClose={() => setShowMappings(false)}

@@ -12,8 +12,7 @@ const STATUS: Record<MigrationRunStatus | MigrationTableStatus, [string, string]
   stopped: ['Stopped', 'text-amber-400'],
 };
 
-export function RunStatus({ status, updating }: { status: MigrationRunStatus | MigrationTableStatus; /** For a table that is updated, not copied. */ updating?: boolean }) {
-  const [name, color] = STATUS[status];
-  const label = !updating ? name : status === 'copying' ? 'Updating' : status === 'finishing' ? 'Cleaning up' : name;
+export function RunStatus({ status }: { status: MigrationRunStatus | MigrationTableStatus }) {
+  const [label, color] = STATUS[status];
   return <span className={`shrink-0 text-[11px] font-medium ${color}`}>{label}</span>;
 }
