@@ -11,6 +11,7 @@ import {
   Pencil,
   ScrollText,
   Search,
+  Trash2,
   X,
 } from '../../../core/icons';
 import type { DatabaseType, TableSort } from '@tiger-developer-platform/contracts';
@@ -87,7 +88,10 @@ interface ResultGridProps {
    * panel opens. Return `false` when the cell is not editable to fall back to the panel.
    */
   onCellDoubleClick?: (rowIndex: number, column: string) => boolean | void;
-  onRowNumberClick?: (rowIndex: number, event: React.MouseEvent) => void;
+  /** Called with the rows that are selected as a whole (row numbers, Ctrl+A); must be stable. */
+  onRowsSelected?: (rowIndexes: number[]) => void;
+  /** "Delete row" for the selected rows; `reason` tells why it is not possible here. */
+  deleteRows?: { reason: string | null; onDelete: (rowIndexes: number[]) => void };
 
   // --- Relationships (foreign key navigation) ---
   /** Description of the linked record if the cell references one (button tooltip), else null. */
@@ -116,6 +120,9 @@ type CopyFormat = 'tsv' | 'tsvHeader' | 'csv' | 'json' | 'markdown' | 'insert';
 
 /** No summary is computed when more cells are selected (keeps the UI responsive). */
 const MAX_SUMMARY_CELLS = 500_000;
+/** Rows the service deletes in one transaction. */
+const MAX_DELETE_ROWS = 1000;
+const NO_ROWS: number[] = [];
 const PAGE_ROWS = 20;
 const MIN_COLUMN_WIDTH = 48;
 const ROW_NUMBER_KEY = '\u0000#';
@@ -237,7 +244,8 @@ export default function ResultGrid({
   editingCell,
   renderEditor,
   onCellDoubleClick,
-  onRowNumberClick,
+  onRowsSelected,
+  deleteRows,
   cellLink,
   onCellLink,
   rowMenu,
@@ -258,10 +266,12 @@ export default function ResultGrid({
   const theadRef = useRef<HTMLTableSectionElement>(null);
   const tbodyRef = useRef<HTMLTableSectionElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const dragging = useRef(false);
+  const dragging = useRef<'cells' | 'rows' | null>(null);
 
   const [anchor, setAnchor] = useState<Pos | null>(null);
   const [focus, setFocus] = useState<Pos | null>(null);
+  /** Rows picked one by one with Ctrl+click on their numbers (sorted); they replace the range. */
+  const [picked, setPicked] = useState<number[] | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
   const [rowPanelOpen, setRowPanelOpen] = useState(false);
   /** Double-click / Enter: the panel moves keyboard focus to the focused column's field. */
@@ -289,6 +299,7 @@ export default function ResultGrid({
   if (columns !== lastColumns) {
     setLastColumns(columns);
     setAnchor(null);
+    setPicked(null);
     setFocus(null);
     // If the columns changed, widths and the column filter are reset too.
     if (columns.join('\u0000') !== lastColumns.join('\u0000')) {
@@ -331,6 +342,7 @@ export default function ResultGrid({
     }
     setLocalSort(next);
     setAnchor(null);
+    setPicked(null);
     setFocus(null);
   };
 
@@ -347,6 +359,7 @@ export default function ResultGrid({
     setSearch(value);
     setSearchColumn(column);
     setAnchor(null);
+    setPicked(null);
     setFocus(null);
   };
 
@@ -357,6 +370,16 @@ export default function ResultGrid({
     pos && lastRow >= 0 && lastCol >= 0
       ? { row: clamp(pos.row, 0, lastRow), col: clamp(pos.col, 0, lastCol) }
       : null;
+  const [lastCount, setLastCount] = useState(rows.length);
+  if (rows.length !== lastCount) {
+    setLastCount(rows.length);
+    // The positions now belong to other rows.
+    setPicked(null);
+    if (rows.length < lastCount) {
+      setAnchor(null);
+      setFocus(null);
+    }
+  }
   const a = fit(anchor);
   const f = fit(focus);
 
@@ -370,12 +393,25 @@ export default function ResultGrid({
     [hasRange, r1, r2, c1, c2],
   );
 
+  const pickedSet = useMemo(() => (picked ? new Set(picked) : null), [picked]);
+  /** Whole rows are selected, not just cells. */
+  const wholeRows = picked !== null || (range !== null && range.c1 === 0 && range.c2 === lastCol);
+  const selectedRowCount = picked ? picked.length : range ? range.r2 - range.r1 + 1 : 0;
+  /** Original indexes of the rows with a selected cell. */
+  const selectedSources = useCallback(
+    () => (picked ?? (range ? Array.from({ length: range.r2 - range.r1 + 1 }, (_, index) => range.r1 + index) : NO_ROWS)).map((index) => (order ? order[index] : index)),
+    [picked, range, order],
+  );
+  useEffect(() => {
+    onRowsSelected?.(wholeRows ? selectedSources() : NO_ROWS);
+  }, [onRowsSelected, wholeRows, selectedSources]);
+
   const inRange = (row: number, col: number) =>
-    range !== null && row >= range.r1 && row <= range.r2 && col >= range.c1 && col <= range.c2;
+    pickedSet ? pickedSet.has(row) : range !== null && row >= range.r1 && row <= range.r2 && col >= range.c1 && col <= range.c2;
 
   useEffect(() => {
     const stop = () => {
-      dragging.current = false;
+      dragging.current = null;
     };
     window.addEventListener('mouseup', stop);
     return () => window.removeEventListener('mouseup', stop);
@@ -495,25 +531,27 @@ export default function ResultGrid({
 
   const stats = useMemo(() => {
     if (!range) return null;
-    const cells = (range.r2 - range.r1 + 1) * (range.c2 - range.c1 + 1);
+    const cells = selectedRowCount * (picked ? columns.length : range.c2 - range.c1 + 1);
     if (cells > MAX_SUMMARY_CELLS) return { cells, tooMany: true as const };
     const values: unknown[] = [];
-    for (let row = range.r1; row <= range.r2; row++) {
-      for (let col = range.c1; col <= range.c2; col++) values.push(viewRows[row]?.[columns[col]]);
-    }
+    const add = (row: number, from: number, to: number) => {
+      for (let col = from; col <= to; col++) values.push(viewRows[row]?.[columns[col]]);
+    };
+    if (picked) for (const row of picked) add(row, 0, columns.length - 1);
+    else for (let row = range.r1; row <= range.r2; row++) add(row, range.c1, range.c2);
     return { ...selectionStats(values), tooMany: false as const };
-  }, [range, viewRows, columns]);
+  }, [range, picked, selectedRowCount, viewRows, columns]);
 
   // --- Copying -------------------------------------------------------------
   /**
-   * Copies the selection to the clipboard in the given format. wholeRows: all
+   * Copies the selection to the clipboard in the given format. allColumns: all
    * columns of the selected rows (instead of only the selected cells).
    */
   const copyAs = useCallback(
-    async (format: CopyFormat, wholeRows = false) => {
+    async (format: CopyFormat, allColumns = false) => {
       if (!range) return;
-      const selectedRows = viewRows.slice(range.r1, range.r2 + 1);
-      const selectedColumns = wholeRows ? columns : columns.slice(range.c1, range.c2 + 1);
+      const selectedRows = picked ? picked.map((index) => viewRows[index]) : viewRows.slice(range.r1, range.r2 + 1);
+      const selectedColumns = allColumns || picked ? columns : columns.slice(range.c1, range.c2 + 1);
 
       const text = (() => {
         switch (format) {
@@ -538,22 +576,59 @@ export default function ResultGrid({
         const cells = rowCount * selectedColumns.length;
         setCopied(
           format === 'tsv' || format === 'tsvHeader'
-            ? cells === 1
-              ? 'Copied'
-              : `Copied ${cells.toLocaleString()} cells`
+            ? wholeRows
+              ? `Copied ${rowCount.toLocaleString()} row${rowCount === 1 ? '' : 's'}`
+              : cells === 1
+                ? 'Copied'
+                : `Copied ${cells.toLocaleString()} cells`
             : `Copied ${rowCount.toLocaleString()} row${rowCount === 1 ? '' : 's'} as ${COPY_LABELS[format]}`,
         );
       } catch {
         setCopied('Clipboard is not available');
       }
     },
-    [range, viewRows, columns, nullText, tableName, databaseType],
+    [range, picked, wholeRows, viewRows, columns, nullText, tableName, databaseType],
   );
 
   const select = (pos: Pos, extend: boolean) => {
+    setPicked(null);
     if (!extend || !a) setAnchor(pos);
     setFocus(pos);
   };
+
+  /** Selects whole rows. The focus stays on the first column, so that the grid does not scroll sideways. */
+  const selectRow = (row: number, from = row) => {
+    setPicked(null);
+    setAnchor({ row: from, col: lastCol });
+    setFocus({ row, col: 0 });
+  };
+
+  /** Ctrl+click on a row number adds the row to the selected ones, or takes it out. */
+  const toggleRow = (row: number) => {
+    const before = picked ?? (wholeRows && range ? Array.from({ length: range.r2 - range.r1 + 1 }, (_, index) => range.r1 + index) : []);
+    const next = before.includes(row) ? before.filter((index) => index !== row) : [...before, row].sort((x, y) => x - y);
+    if (next.length === 0) {
+      setAnchor(null);
+      setFocus(null);
+      setPicked(null);
+      return;
+    }
+    const at = next.includes(row) ? row : next[0];
+    setPicked(next);
+    setAnchor({ row: at, col: lastCol });
+    setFocus({ row: at, col: 0 });
+  };
+
+  const selectAll = () => {
+    setPicked(null);
+    setAnchor({ row: 0, col: 0 });
+    setFocus({ row: lastRow, col: lastCol });
+  };
+
+  const deleteReason = deleteRows
+    ? (deleteRows.reason ?? (selectedRowCount > MAX_DELETE_ROWS ? `at most ${MAX_DELETE_ROWS.toLocaleString()} rows can be deleted at once` : null))
+    : null;
+  const deleteLabel = selectedRowCount > 1 ? `Delete ${selectedRowCount.toLocaleString()} rows` : 'Delete row';
 
   const openPanel = () => {
     if (rowPanel) {
@@ -599,8 +674,7 @@ export default function ResultGrid({
 
     if (mod && key.toLowerCase() === 'a') {
       event.preventDefault();
-      setAnchor({ row: 0, col: 0 });
-      setFocus({ row: lastRow, col: lastCol });
+      selectAll();
       return;
     }
     if (mod && key.toLowerCase() === 'c') {
@@ -614,6 +688,7 @@ export default function ResultGrid({
       else if (panelOpen) setRowPanelOpen(false);
       else {
         setAnchor(null);
+        setPicked(null);
         setFocus(null);
       }
       return;
@@ -729,6 +804,7 @@ export default function ResultGrid({
   const selectColumn = (column: string) => {
     const col = columns.indexOf(column);
     if (col < 0 || lastRow < 0) return;
+    setPicked(null);
     setAnchor({ row: 0, col });
     setFocus({ row: lastRow, col });
   };
@@ -807,6 +883,9 @@ export default function ResultGrid({
               onSelect: openPanel,
             },
           ] satisfies MenuEntry[])
+        : []),
+      ...(deleteRows && f
+        ? ([{ label: `${selectedRowCount > 1 ? deleteLabel.replace('rows', 'Rows') : 'Delete Row'}…`, disabled: deleteReason !== null, onSelect: () => deleteRows.onDelete(selectedSources()) }] satisfies MenuEntry[])
         : []),
       {
         label: 'Show Value',
@@ -934,7 +1013,13 @@ export default function ResultGrid({
                 <th
                   data-col={ROW_NUMBER_KEY}
                   style={widthStyle(ROW_NUMBER_KEY)}
-                  className="w-12 px-(--app-grid-pad-x) py-(--app-grid-head-pad-y) border-b border-r border-(--c-303541) text-[0.85em] font-semibold text-gray-600 text-right"
+                  onClick={() => {
+                    if (lastRow < 0) return;
+                    selectAll();
+                    scrollRef.current?.focus({ preventScroll: true });
+                  }}
+                  title="Select all rows"
+                  className="w-12 cursor-pointer hover:text-white px-(--app-grid-pad-x) py-(--app-grid-head-pad-y) border-b border-r border-(--c-303541) text-[0.85em] font-semibold text-gray-600 text-right"
                 >
                   #
                 </th>
@@ -1024,11 +1109,29 @@ export default function ResultGrid({
                     className={state ? rowStateClass[state] : 'hover:bg-(--c-202530)'}
                   >
                     <td
-                      onClick={(event) => onRowNumberClick?.(source, event)}
-                      title={onRowNumberClick ? 'Select row (Shift/⌘ for multiple)' : undefined}
-                      className={`px-(--app-grid-pad-x) py-(--app-grid-pad-y) border-b border-r border-(--c-292d36) text-[0.85em] text-right tabular-nums ${
-                        state === 'new' ? 'text-emerald-400' : 'text-gray-600'
-                      } ${onRowNumberClick ? 'cursor-pointer hover:text-white' : ''}`}
+                      onMouseDown={(event) => {
+                        if (event.button !== 0) return;
+                        scrollRef.current?.focus({ preventScroll: true });
+                        if (event.ctrlKey || event.metaKey) {
+                          toggleRow(rowIndex);
+                          return;
+                        }
+                        selectRow(rowIndex, event.shiftKey && a ? a.row : rowIndex);
+                        dragging.current = event.shiftKey ? null : 'rows';
+                      }}
+                      onMouseEnter={() => {
+                        if (dragging.current === 'rows') setFocus({ row: rowIndex, col: 0 });
+                      }}
+                      onContextMenu={(event) => {
+                        event.preventDefault();
+                        if (!wholeRows || !inRange(rowIndex, 0)) selectRow(rowIndex);
+                        scrollRef.current?.focus({ preventScroll: true });
+                        setMenu({ x: event.clientX, y: event.clientY });
+                      }}
+                      title={`Select the row (drag or Shift for several, ${isMac ? '⌘' : 'Ctrl'}+click to add one), then ${isMac ? '⌘' : 'Ctrl+'}C copies it`}
+                      className={`px-(--app-grid-pad-x) py-(--app-grid-pad-y) border-b border-r border-(--c-292d36) text-[0.85em] text-right tabular-nums cursor-pointer hover:text-white ${
+                        wholeRows && inRange(rowIndex, 0) ? 'bg-blue-500/30 text-white' : state === 'new' ? 'text-emerald-400' : 'text-gray-600'
+                      }`}
                     >
                       {state === 'new' ? '+' : startIndex + source}
                     </td>
@@ -1058,11 +1161,11 @@ export default function ResultGrid({
                               return;
                             }
                             select({ row: rowIndex, col: colIndex }, event.shiftKey);
-                            dragging.current = !event.shiftKey;
+                            dragging.current = event.shiftKey ? null : 'cells';
                             scrollRef.current?.focus({ preventScroll: true });
                           }}
                           onMouseEnter={() => {
-                            if (dragging.current) setFocus({ row: rowIndex, col: colIndex });
+                            if (dragging.current) setFocus({ row: rowIndex, col: dragging.current === 'rows' ? 0 : colIndex });
                           }}
                           onDoubleClick={() => editOrDetail(rowIndex, colIndex)}
                           onContextMenu={(event) => {
@@ -1178,8 +1281,9 @@ export default function ResultGrid({
           ) : stats ? (
             <>
               <span>
+                {wholeRows && `${selectedRowCount.toLocaleString()} row${selectedRowCount === 1 ? '' : 's'} · `}
                 {stats.cells === 1 ? '1 cell' : `${stats.cells.toLocaleString()} cells`}
-                {range && range.r2 > range.r1 && range.c2 > range.c1 && (
+                {!wholeRows && range && range.r2 > range.r1 && range.c2 > range.c1 && (
                   <span className="text-gray-600">
                     {' '}
                     ({range.r2 - range.r1 + 1} × {range.c2 - range.c1 + 1})
@@ -1235,6 +1339,18 @@ export default function ResultGrid({
               >
                 <Pencil size={11} />
                 {rowPanelLabel}
+              </button>
+            )}
+            {deleteRows && stats && (
+              <button
+                type="button"
+                disabled={deleteReason !== null}
+                onClick={() => deleteRows.onDelete(selectedSources())}
+                title={deleteReason ? `Not possible here: ${deleteReason}` : 'Delete the selected rows from the table, after a confirmation'}
+                className="flex items-center gap-1 hover:text-red-400 disabled:opacity-40 disabled:hover:text-inherit"
+              >
+                <Trash2 size={11} />
+                {deleteLabel}
               </button>
             )}
             <button

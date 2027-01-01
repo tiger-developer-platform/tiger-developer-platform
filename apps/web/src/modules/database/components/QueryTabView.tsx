@@ -32,6 +32,7 @@ import { failedQueryAttachment, queryAttachment } from '../lib/chatAttachments';
 import { isDirty, type QueryTab } from '../tabs';
 import { databases, isMongo } from '../lib/databases';
 import { connectionSafety } from '../../../core/lib/environments';
+import { formatRunTime } from '../lib/runTime';
 import { lineAndColumn } from '../lib/errorLocation';
 import { DEFAULT_LAYOUT, setLayout, useLayoutSizes } from '../../../core/lib/layout';
 import { guessTableName } from '../lib/resultFormats';
@@ -48,6 +49,7 @@ import ExportAllDialog from './ExportAllDialog';
 import ExportMenu from './ExportMenu';
 import ResizeHandle from '../../../core/components/ResizeHandle';
 import ResultGrid from './ResultGrid';
+import RunningTime from './RunningTime';
 import ServerOutputPanel from './ServerOutputPanel';
 import SqlEditor, { SqlReview, type CursorPosition, type SqlEditorHandle } from './SqlEditor';
 import { stableComponent } from '../../../core/lib/latestCallbacks';
@@ -628,6 +630,7 @@ export default function QueryTabView({
               <div className="absolute inset-0 z-20 flex items-center justify-center bg-(--c-151820)/70 text-xs text-gray-400">
                 <Loader2 size={16} className="mr-2 animate-spin" />
                 {runningText}
+                <span className="ml-2"><RunningTime since={tab.runStartedAt} /></span>
               </div>
             )}
 
@@ -703,7 +706,7 @@ export default function QueryTabView({
                             : null
                       }
                       searchTarget={searchSlot}
-                      onRowsChange={(rows) => result && onChange({ result: { ...result, rows } })}
+                      onRowsChange={(rows) => result && onChange({ result: { ...result, rows, rowCount: result.rowCount - (result.rows.length - rows.length) } })}
                       onOpenRelated={onOpenRelated}
                       treeView={documentTree}
                       valueTypes={shown.valueTypes ?? null}
@@ -733,7 +736,7 @@ export default function QueryTabView({
               </div>
             ) : (
               <div className="flex h-full items-center justify-center text-xs text-gray-600">
-                Run a query to see results.
+                {!tab.running && 'Run a query to see results.'}
               </div>
             )}
           </div>
@@ -756,6 +759,7 @@ export default function QueryTabView({
               <div className="flex items-center gap-2 text-gray-400">
                 <Loader2 size={13} className="animate-spin" />
                 {runningText}
+                <span className="ml-2"><RunningTime since={tab.runStartedAt} /></span>
               </div>
             ) : tab.error || result ? (
               <>
@@ -791,7 +795,7 @@ export default function QueryTabView({
                   </div>
                   <div className="text-gray-400">Rows: {result.rowCount}</div>
                   <div className="text-gray-400">
-                    Duration: {result.durationMs} ms
+                    Duration: {formatRunTime(result.durationMs)}
                   </div>
                   {resultSets ? (
                     <>
@@ -863,6 +867,7 @@ export default function QueryTabView({
                 : tab.error
                   ? 'Error'
                   : 'Ready'}
+              {tab.running && <RunningTime since={tab.runStartedAt} />}
             </span>
             <span>{shown ? `${shown.rowCount} rows` : '0 rows'}</span>
             {shown?.truncated && (
@@ -882,7 +887,7 @@ export default function QueryTabView({
                 )}
               </span>
             )}
-            {result && <span>{result.durationMs} ms</span>}
+            {result && !tab.running && <span title={`${result.durationMs.toLocaleString()} ms`}>{formatRunTime(result.durationMs)}</span>}
           </div>
           <span className="flex items-center gap-2">
             {safety.info && (

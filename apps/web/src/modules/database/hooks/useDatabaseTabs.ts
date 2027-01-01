@@ -414,6 +414,7 @@ export function useDatabaseTabs(
 
       updateQueryTab(tabId, {
         running: true,
+        runStartedAt: Date.now(),
         queryId,
         lastRunSql: sql,
         error: null,

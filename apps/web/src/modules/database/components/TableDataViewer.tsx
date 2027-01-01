@@ -29,6 +29,7 @@ import { connectionsApi } from '../api/connections';
 import { useForeignKeyNavigation } from '../hooks/useForeignKeyNavigation';
 import { useRowEditing } from '../hooks/useRowEditing';
 import CellEditor from './CellEditor';
+import DeleteRowsDialog from './DeleteRowsDialog';
 import ExportAllDialog from './ExportAllDialog';
 import DocumentTree from './DocumentTree';
 import DocumentViewToggle from './DocumentViewToggle';
@@ -48,6 +49,8 @@ interface TableDataViewerProps {
   defaultPageSize: number;
   /** Whether inserting/editing/deleting rows is enabled (table + supporting database). */
   canEdit: boolean;
+  /** The connection is marked as production (shown before rows are deleted). */
+  production: boolean;
   /** For "copy as INSERT" identifier quoting. */
   databaseType?: DatabaseType | null;
   /** Filters applied when the tab opens (e.g. when navigating from a foreign key). */
@@ -90,6 +93,7 @@ export default function TableDataViewer({
   columns,
   defaultPageSize,
   canEdit,
+  production,
   databaseType = null,
   initialFilters,
   onOpenRelated,
@@ -186,6 +190,8 @@ export default function TableDataViewer({
   const [review, setReview] = useState<string[] | null>(null);
   const [transfer, setTransfer] = useState<'import' | 'export' | null>(null);
   const [applying, setApplying] = useState(false);
+  /** Rows the user asked to delete right away; they are shown first. */
+  const [deleting, setDeleting] = useState<number[] | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
 
   /** Asks for confirmation before page/sort/filter changes when there are pending changes. */
@@ -233,6 +239,16 @@ export default function TableDataViewer({
     } finally {
       setApplying(false);
     }
+  };
+
+  const deleteRows = async (indexes: number[]) => {
+    const all = data?.rows ?? [];
+    await connectionsApi.applyChanges(connectionId, schema, table, {
+      changes: indexes.map((index) => ({ type: 'delete' as const, key: Object.fromEntries(primaryKey.map((name) => [name, all[index][name]])) })),
+    });
+    // The page is empty now: show the one before it.
+    if (indexes.length === all.length && offset > 0) setOffset(Math.max(0, offset - pageSize));
+    reloadData();
   };
 
   const addDraftFilter = () => {
@@ -602,7 +618,11 @@ export default function TableDataViewer({
                 isCellDefault: editing.isCellDefault,
                 editingCell: editing.editingCell,
                 onCellDoubleClick: editing.startEdit,
-                onRowNumberClick: editing.toggleSelect,
+                onRowsSelected: editing.selectRows,
+                deleteRows: {
+                  reason: !canUpdate ? 'the table has no primary key' : editing.pendingCount > 0 ? 'save or discard the pending changes first' : loading ? 'the rows are being loaded' : null,
+                  onDelete: setDeleting,
+                },
                 renderEditor: (rowIndex: number, column: string) => (
                   <CellEditor
                     key={`${rowIndex}:${column}`}
@@ -727,6 +747,17 @@ export default function TableDataViewer({
           fileBaseName={`${schema}.${table}`}
           databaseType={databaseType ?? null}
           onClose={() => setTransfer(null)}
+        />
+      )}
+      {deleting && data && (
+        <DeleteRowsDialog
+          tableLabel={`${schema}.${table}`}
+          production={production}
+          columns={data.columns}
+          keyColumns={primaryKey}
+          rows={deleting.filter((index) => index < data.rows.length).map((index) => data.rows[index])}
+          onDelete={() => deleteRows(deleting)}
+          onClose={() => setDeleting(null)}
         />
       )}
       {review && (

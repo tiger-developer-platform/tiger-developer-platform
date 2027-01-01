@@ -205,13 +205,16 @@ export function useRowEditing({
       return { ...current, edits };
     });
 
-  const toggleSelect = (rowIndex: number) =>
-    update((current) => ({
-      ...current,
-      selected: current.selected.includes(rowIndex)
-        ? current.selected.filter((index) => index !== rowIndex)
-        : [...current.selected, rowIndex],
-    }));
+  /** Follows the whole rows selected in the grid. */
+  const selectRows = useCallback(
+    (rowIndexes: number[]) =>
+      update((current) =>
+        current.selected.length === rowIndexes.length && current.selected.every((index, position) => index === rowIndexes[position])
+          ? current
+          : { ...current, selected: rowIndexes },
+      ),
+    [update],
+  );
 
   /** Marks the selected rows for deletion (new rows are removed directly). */
   const deleteSelected = () =>
@@ -230,7 +233,8 @@ export function useRowEditing({
           ? current.deletions.filter((index) => !existing.includes(index))
           : [...new Set([...current.deletions, ...existing])],
         inserts: current.inserts.filter((_, index) => !newOnes.has(index)),
-        selected: [],
+        // Still selected in the grid: deleting again takes the mark back.
+        selected: existing,
         editing: null,
       };
     });
@@ -244,7 +248,7 @@ export function useRowEditing({
         : null,
     }));
 
-  const discard = () => setState(empty(version));
+  const discard = () => update((current) => ({ ...empty(version), selected: current.selected.filter((index) => index < base) }));
 
   /** Converts the pending changes to the shape the API expects. */
   const buildChanges = (): RowChange[] => {
@@ -289,7 +293,7 @@ export function useRowEditing({
     pendingEdits: pending.edits,
     revertRow,
     canEditCell,
-    toggleSelect,
+    selectRows,
     deleteSelected,
     addRow,
     discard,

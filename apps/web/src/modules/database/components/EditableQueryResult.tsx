@@ -19,6 +19,7 @@ import { PATH_SEPARATOR, valueAt } from '../lib/documentTree';
 import { mongoEditableFind } from '../lib/mongo';
 import { mapEditableResult, parseSelectList, parseTableName, type EditCheck } from '../lib/resultEditing';
 import CellEditor from './CellEditor';
+import DeleteRowsDialog from './DeleteRowsDialog';
 import DocumentTree from './DocumentTree';
 import Modal, { primaryButtonClass, secondaryButtonClass } from '../../../core/components/Modal';
 import ResultGrid, { type RowPanelControls } from './ResultGrid';
@@ -330,6 +331,22 @@ export default function EditableQueryResult({
     }
   };
 
+  /** Rows the user asked to delete; they are shown before anything happens. */
+  const [deleting, setDeleting] = useState<number[] | null>(null);
+  const deleteReason = !canEdit
+    ? (readOnlyReason ?? (target && select ? 'the columns of the table are being read' : 'the result does not come from a single table'))
+    : editing.pendingCount > 0
+      ? 'save or discard the unsaved changes first'
+      : null;
+  const deleteRows = async (indexes: number[]) => {
+    if (!editable || !target || !connectionId) return;
+    await connectionsApi.applyChanges(connectionId, target.schema, target.table, {
+      changes: indexes.map((index): RowChange => ({ type: 'delete', key: toTableNames(Object.fromEntries(editable.keyColumns.map((column) => [column, rows[index][column]]))) })),
+    });
+    const gone = new Set(indexes);
+    onRowsChange(rows.filter((_, index) => !gone.has(index)));
+  };
+
   const requestSave = () => {
     if (editing.pendingCount === 0) return;
     if (mustConfirm) setConfirming(true);
@@ -419,6 +436,7 @@ export default function EditableQueryResult({
           columnInfo={columnInfo}
           {...(editable && { primaryKey: editable.keyColumns })}
           {...foreignKeys}
+          deleteRows={{ reason: deleteReason, onDelete: setDeleting }}
           {...(canEdit && {
             isCellChanged: editing.isCellChanged,
             editingCell: editing.editingCell,
@@ -467,6 +485,18 @@ export default function EditableQueryResult({
         />
         )}
       </div>
+
+      {deleting && editable && (
+        <DeleteRowsDialog
+          tableLabel={tableLabel}
+          production={production}
+          columns={columns}
+          keyColumns={editable.keyColumns}
+          rows={deleting.filter((index) => index < rows.length).map((index) => rows[index])}
+          onDelete={() => deleteRows(deleting)}
+          onClose={() => setDeleting(null)}
+        />
+      )}
 
       {confirming && (
         <Modal

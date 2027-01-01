@@ -314,6 +314,7 @@ export default function TableTabView({
               columns={columns}
               defaultPageSize={defaultPageSize}
               canEdit={canEdit && !loading}
+              production={safety.environment === 'production'}
               databaseType={type ?? null}
               {...(tab.filters && { initialFilters: tab.filters })}
               {...(onOpenRelated && { onOpenRelated })}

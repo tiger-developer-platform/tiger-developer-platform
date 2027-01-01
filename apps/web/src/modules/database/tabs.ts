@@ -33,6 +33,8 @@ export interface QueryTab {
   /** Saved SQL; the tab counts as modified when `sql` differs. */
   savedSql: string | null;
   running: boolean;
+  /** When the present run began (Date.now()), for the running time. */
+  runStartedAt: number | null;
   queryId: string | null;
   /** Last executed SQL (for Refresh). */
   lastRunSql: string | null;
@@ -133,6 +135,7 @@ export function createQueryTab(
     savedQueryId: null,
     savedSql: null,
     running: false,
+    runStartedAt: null,
     queryId: null,
     lastRunSql: null,
     result: null,

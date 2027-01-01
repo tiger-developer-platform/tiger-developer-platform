@@ -9,6 +9,7 @@ import type {
 import { connectionsApi } from '../api/connections';
 import { errorMessage } from '../../../core/api/client';
 import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, Key, Loader2, Lock, Trash2, X } from '../../../core/icons';
+import RunningTime from './RunningTime';
 import { connectionSafety } from '../../../core/lib/environments';
 import {
   createIndexSql,
@@ -207,6 +208,7 @@ export default function ObjectDdlDialog({
           >
             {running && <Loader2 size={14} className="animate-spin" />}
             {destructive ? 'Drop' : 'Execute'}
+            {running && <RunningTime />}
           </button>
         </>
       }
