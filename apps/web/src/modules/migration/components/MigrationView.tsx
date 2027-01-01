@@ -367,13 +367,14 @@ export default function MigrationView({ tab, connections, active, onChange, onOp
           </div>
 
           <div className="flex min-w-0 flex-1 flex-col">
-            {selectedItem && selectedPlan && target ? (
+            {/* The connections may not be loaded yet, or one was deleted. */}
+            {selectedItem && selectedPlan && target && sourceType && targetConnection ? (
               <MigrationTableDetails
                 key={`${selectedItem.key}|${planKey}`}
                 source={source}
                 target={target}
-                sourceType={sourceType!}
-                targetType={targetConnection!.type}
+                sourceType={sourceType}
+                targetType={targetConnection.type}
                 plan={selectedPlan}
                 query={selectedItem.query}
                 onChange={(plan) => changePlan(selectedItem.key, plan)}
