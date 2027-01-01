@@ -19,6 +19,7 @@ const netSocket = require('net');
 const path = require('path');
 const { pathToFileURL } = require('url');
 
+const { initAppMenu } = require('./app-menu.cjs');
 const { initUpdater } = require('./updater.cjs');
 const legacyProfile = require('./legacy-profile.cjs');
 
@@ -950,10 +951,9 @@ if (!app.requestSingleInstanceLock()) {
       }
 
       // On Windows/Linux the menu lives in the UI title bar; the native menu bar is removed.
-      // macOS keeps the default (system) menu.
-      if (usesCustomTitleBar) {
-        Menu.setApplicationMenu(null);
-      }
+      // On macOS the same menus are shown in the system menu bar.
+      if (usesCustomTitleBar) Menu.setApplicationMenu(null);
+      else initAppMenu({ isAllowed: (event) => senderWindow(event) !== null });
 
       // Files the UI saves (response bodies, Postman exports) are blob downloads:
       // without this the save dialog is titled with the blob address and opens

@@ -102,6 +102,12 @@ declare global {
       };
       /** Window command from the title bar menu. */
       windowCommand?: (command: DesktopWindowCommand) => Promise<void>;
+      /** macOS: the menus of this window, shown in the system menu bar. */
+      menuBar?: {
+        set: (menus: unknown) => void;
+        /** An entry was chosen (`byKey`: with its shortcut). Returns a function that stops listening. */
+        onSelect: (listener: (choice: { menu: string; item: string; byKey: boolean }) => void) => () => void;
+      };
       /** Matches the window control (minimize/maximize/close) colors to the theme. */
       setTheme?: (theme: 'dark' | 'dimmed' | 'tiger' | 'light') => void;
       /** Memory usage of the Electron processes (RAM indicator). */

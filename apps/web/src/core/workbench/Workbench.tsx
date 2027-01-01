@@ -19,7 +19,7 @@ import { Circle, Columns2, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings
 import { isExtraWindow, openAppWindow, startHeartbeat, watchExtraWindows } from '../lib/appWindow';
 import type { Group } from '../lib/editorGroups';
 import { DEFAULT_LAYOUT, setLayout, useLayoutSizes } from '../lib/layout';
-import { formatShortcut, useMenuShortcuts, type MenuDefinition, type MenuEntry } from '../lib/menu';
+import { formatShortcut, useMenuShortcuts, useSystemMenuBar, type MenuDefinition, type MenuEntry } from '../lib/menu';
 import { shortcutFor, shortcutFromEvent, type CommandId } from '../lib/shortcuts';
 import { tabsToClose } from '../lib/tabOrder';
 import { ThemeContext, useResolvedTheme } from '../lib/theme';
@@ -323,12 +323,13 @@ export default function Workbench({ modules, useModules }: WorkbenchProps) {
       { separator: true },
       {
         label: 'Settings…',
+        role: 'settings',
         shortcut: key('settings'),
         global: true,
         onSelect: () => shell.openSettings(),
       },
       { separator: true },
-      { label: 'Exit', shortcut: 'Alt+F4', onSelect: () => windowCommand('quit') },
+      { label: 'Exit', shortcut: 'Alt+F4', role: 'quit', onSelect: () => windowCommand('quit') },
     ],
   });
 
@@ -337,14 +338,14 @@ export default function Workbench({ modules, useModules }: WorkbenchProps) {
     {
       label: 'Edit',
       items: [
-        { label: 'Undo', shortcut: 'Ctrl+Z', onSelect: () => windowCommand('undo') },
-        { label: 'Redo', shortcut: 'Ctrl+Y', onSelect: () => windowCommand('redo') },
+        { label: 'Undo', shortcut: 'Ctrl+Z', role: 'undo', onSelect: () => windowCommand('undo') },
+        { label: 'Redo', shortcut: 'Ctrl+Y', role: 'redo', onSelect: () => windowCommand('redo') },
         { separator: true },
-        { label: 'Cut', shortcut: 'Ctrl+X', onSelect: () => windowCommand('cut') },
-        { label: 'Copy', shortcut: 'Ctrl+C', onSelect: () => windowCommand('copy') },
-        { label: 'Paste', shortcut: 'Ctrl+V', onSelect: () => windowCommand('paste') },
+        { label: 'Cut', shortcut: 'Ctrl+X', role: 'cut', onSelect: () => windowCommand('cut') },
+        { label: 'Copy', shortcut: 'Ctrl+C', role: 'copy', onSelect: () => windowCommand('copy') },
+        { label: 'Paste', shortcut: 'Ctrl+V', role: 'paste', onSelect: () => windowCommand('paste') },
         { separator: true },
-        { label: 'Select All', shortcut: 'Ctrl+A', onSelect: () => windowCommand('selectAll') },
+        { label: 'Select All', shortcut: 'Ctrl+A', role: 'selectAll', onSelect: () => windowCommand('selectAll') },
       ],
     },
     {
@@ -399,6 +400,7 @@ export default function Workbench({ modules, useModules }: WorkbenchProps) {
           label: 'Full Screen',
           shortcut: 'F11',
           global: true,
+          role: 'togglefullscreen',
           onSelect: () => windowCommand('toggleFullScreen'),
         },
         { separator: true },
@@ -414,10 +416,10 @@ export default function Workbench({ modules, useModules }: WorkbenchProps) {
     {
       label: 'Window',
       items: [
-        { label: 'Minimize', onSelect: () => windowCommand('minimize') },
-        { label: 'Maximize / Restore', onSelect: () => windowCommand('toggleMaximize') },
+        { label: 'Minimize', role: 'minimize', onSelect: () => windowCommand('minimize') },
+        { label: 'Maximize / Restore', role: 'zoom', onSelect: () => windowCommand('toggleMaximize') },
         { separator: true },
-        { label: 'Close Window', onSelect: () => windowCommand('close') },
+        { label: 'Close Window', role: 'close', onSelect: () => windowCommand('close') },
       ],
     },
     {
@@ -427,6 +429,7 @@ export default function Workbench({ modules, useModules }: WorkbenchProps) {
           ? [
               {
                 label: 'Check for Updates…',
+                role: 'updates' as const,
                 onSelect: () => {
                   setAboutOpen(true);
                   void appUpdates.check();
@@ -434,7 +437,7 @@ export default function Workbench({ modules, useModules }: WorkbenchProps) {
               },
             ]
           : []),
-        { label: `About ${APP_NAME}`, onSelect: () => setAboutOpen(true) },
+        { label: `About ${APP_NAME}`, role: 'about', onSelect: () => setAboutOpen(true) },
       ],
     },
   ];
@@ -442,6 +445,7 @@ export default function Workbench({ modules, useModules }: WorkbenchProps) {
   useMenuShortcuts(menus, Boolean(desktop));
   /** The menu bar: File shows the selected sidebar panel's module (all of them when there is no panel). */
   const shownMenus = sidebar ? [fileMenu(sidebar.moduleId), ...menus.slice(1)] : menus;
+  useSystemMenuBar(shownMenus);
 
   // ---------------------------------------------------------------------------
   // Quick Open (Ctrl+P), command palette (Ctrl+Shift+P) and split (app-wide keys)

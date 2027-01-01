@@ -12,6 +12,8 @@ export type MenuEntry =
       global?: boolean;
       disabled?: boolean;
       checked?: boolean;
+      /** What the entry is on macOS, where the system has its own (apps/desktop/src/app-menu.cjs). */
+      role?: 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'selectAll' | 'minimize' | 'zoom' | 'close' | 'togglefullscreen' | 'about' | 'updates' | 'settings' | 'quit';
       /** Submenu opened on hover (context menus only). */
       submenu?: MenuEntry[];
       onSelect: () => void;
@@ -50,6 +52,50 @@ function matchesShortcut(event: KeyboardEvent, shortcut: string) {
   const pressed = event.key.toLowerCase();
   // Depending on the layout, Ctrl+= may also arrive as '+'.
   return pressed === key || (key === '=' && pressed === '+');
+}
+
+/** macOS: shows the menus in the system menu bar, and runs what is chosen there. */
+export function useSystemMenuBar(menus: MenuDefinition[]) {
+  const latest = useRef(menus);
+  const shown = JSON.stringify(
+    menus.map(({ label, items }) => ({
+      label,
+      items: items.map((item) =>
+        'separator' in item ? item : { label: item.label, shortcut: item.shortcut, disabled: item.disabled, checked: item.checked, role: item.role },
+      ),
+    })),
+  );
+
+  useEffect(() => {
+    latest.current = menus;
+  }, [menus]);
+
+  useEffect(() => {
+    window.desktopAPI?.menuBar?.set(JSON.parse(shown));
+  }, [shown]);
+
+  useEffect(() => {
+    const menuBar = window.desktopAPI?.menuBar;
+    if (!menuBar) return;
+    // The page gets a key before the menu bar does. What it left alone, such as
+    // the repeats of a key that is held down, must not run here.
+    let keyAt = 0;
+    const onKeyDown = () => {
+      keyAt = Date.now();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    const stop = menuBar.onSelect((choice) => {
+      if (choice.byKey && Date.now() - keyAt < 1000) return;
+      const item = latest.current
+        .find((menu) => menu.label === choice.menu)
+        ?.items.find((entry) => !('separator' in entry) && entry.label === choice.item);
+      if (item && !('separator' in item) && !item.disabled) item.onSelect();
+    });
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      stop();
+    };
+  }, []);
 }
 
 /** Runs the `global` menu shortcuts from the keyboard. */

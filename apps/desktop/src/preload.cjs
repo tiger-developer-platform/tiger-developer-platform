@@ -37,6 +37,18 @@ contextBridge.exposeInMainWorld('desktopAPI', {
   },
   /** Window command from the menu (copy, reload, zoomIn, minimize, quit …). */
   windowCommand: (command) => ipcRenderer.invoke('tiger:window-command', command),
+  /** macOS: the menus of this window, for the system menu bar. */
+  ...(process.platform === 'darwin' && {
+    menuBar: {
+      set: (menus) => ipcRenderer.send('tiger:set-menus', menus),
+      /** An entry was chosen. Returns a function that stops listening. */
+      onSelect: (listener) => {
+        const handler = (_event, choice) => listener(choice);
+        ipcRenderer.on('tiger:menu-select', handler);
+        return () => ipcRenderer.removeListener('tiger:menu-select', handler);
+      },
+    },
+  }),
   /** Matches the title bar button colors to the theme. */
   setTheme: (theme) => ipcRenderer.send('tiger:set-theme', theme),
   /** Memory usage of the Electron processes. */
