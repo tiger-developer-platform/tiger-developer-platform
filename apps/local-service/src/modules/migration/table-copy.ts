@@ -5,10 +5,11 @@ import { errorText, isConnectionLost } from '../database/drivers/transaction-ses
 import { columnsOf, createTable, estimateRows, indexesOf, rangeKeyOf, rowsOf, runStatement, tableRef, type Endpoint, type RangeKey } from './catalog';
 import { parseType } from '../database/drivers/bulk/column-types';
 import { cellOf, included, selectionOf, type Selection } from './selection';
+import { checkLookups, Lookup } from './lookups';
 import type { RunMonitor, WatchedConnection } from './monitor';
 import { nextValues, sequenceProblem } from './sequences';
 import { countSql, sourceSelect, type KeyRange } from './source-sql';
-import { fixedValue, type CellValue } from '../database/drivers/bulk/values';
+import { converter, fixedValue, type CellValue } from '../database/drivers/bulk/values';
 
 /** Rows of one part of a table; the size at which work is shared between connections and taken up again. */
 const ROWS_PER_RANGE = 200_000;
@@ -154,6 +155,8 @@ export class TableCopy {
   private cells: Array<(row: CellValue[]) => CellValue> = [];
   /** Columns that are numbered by a sequence of the target. */
   private sequences: Array<{ index: number; name: string; convert: (value: string) => CellValue }> = [];
+  /** Columns whose values are found in other tables of the target. */
+  private lookups: Array<{ index: number; column: string; cell: number; lookup: Lookup; convert: (value: CellValue) => CellValue }> = [];
 
   constructor(
     private readonly context: CopyContext,
@@ -179,6 +182,10 @@ export class TableCopy {
       // Read in one go: rows cannot be continued from a position.
       else if (!this.state.key) await this.startAgain();
       await this.describeColumns();
+      for (const { column, lookup } of this.lookups) {
+        this.context.monitor.step = `Reading the values for ${column}`;
+        await lookup.load(this.context.readers, () => this.assertRunning());
+      }
       this.assertRunning();
       progress.status = 'copying';
       this.context.monitor.step = null;
@@ -193,6 +200,10 @@ export class TableCopy {
       const stopped = this.context.stopping();
       progress.status = stopped ? 'stopped' : 'failed';
       progress.error = stopped ? null : errorText(error);
+    }
+    for (const { column, lookup } of this.lookups) {
+      const warning = lookup.warning(column);
+      if (warning) progress.warnings.push(warning);
     }
     this.context.monitor.step = null;
     progress.resumable = progress.status !== 'done' && this.canGoOn();
@@ -219,7 +230,7 @@ export class TableCopy {
     const { table, state, progress } = this;
     // Shows a mistake in a condition or an expression before the target is changed.
     sourceSelect(source, table, this.selection.expressions);
-    const problem = await sequenceProblem(target, table);
+    const problem = (await sequenceProblem(target, table)) ?? (await checkLookups(target, table)).problem;
     if (problem) throw new Error(problem);
 
     const existing = await columnsOf(target, table.target).catch(() => []);
@@ -313,6 +324,13 @@ export class TableCopy {
     this.sequences = this.selection.origins.flatMap((origin, index) =>
       origin.from === 'sequence' ? [{ index, name: origin.name, convert: (value: string) => fixedValue(value, this.targetColumns[index].type, convertOptions(used[index].target)) }] : [],
     );
+    this.lookups = [];
+    for (const [index, origin] of this.selection.origins.entries()) {
+      if (origin.from !== 'lookup') continue;
+      const { target: column, lookup: wanted } = used[index];
+      const lookup = await Lookup.open(target, wanted!);
+      this.lookups.push({ index, column, cell: origin.index, lookup, convert: converter(lookup.type, this.targetColumns[index].type, convertOptions(column)) });
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -520,11 +538,18 @@ export class TableCopy {
     const numbers: string[][] = [];
     const sequences = numbered ? this.sequences : [];
     for (const { name } of sequences) numbers.push(await nextValues(this.context.target, name, batch.length));
+    const found: Array<Array<CellValue | Error>> = [];
+    for (const { cell, lookup } of this.lookups) found.push(await lookup.find(batch.map((row) => row[cell])));
     for (const [position, row] of batch.entries()) {
       let converted: CellValue[];
       try {
         converted = this.cells.map((cell) => cell(row));
         sequences.forEach(({ index, convert }, which) => (converted[index] = convert(numbers[which][position])));
+        this.lookups.forEach(({ index, column, convert }, which) => {
+          const value = found[which][position];
+          if (value instanceof Error) throw new Error(`${column}: ${value.message}`);
+          converted[index] = convert(value);
+        });
       } catch (error) {
         await flush();
         this.reject(this.selection.origins.map((origin) => (origin.from === 'cell' ? row[origin.index] : null)), error);

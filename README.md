@@ -158,6 +158,9 @@ A tool of its own in the left bar. It copies tables from one database to another
    - a **rule**: "if STATUS is A then true, otherwise false", with as many cases and conditions as needed, on any column. A row without a value counts as "is not A".
    - a **fixed value** for every row, or an **SQL expression** of the source database (the table is called `T`).
    - the next number of a **sequence** in the target schema (PostgreSQL, Oracle, SQL Server, Db2, IBM i), listed for number and key columns.
+   - a **lookup in target**: a value from a row of another target table, such as the new ID of the parent row. Choose the table, its column to compare, the source column it must be equal to, and the column to take: `APP_POLICY_ENTRY.ID where TEMP_DATA_REFERENCE_NUMBER is O100KRFN`. Numbers are compared by value, texts exactly but without blanks at the end. A row whose value is not found is rejected, or gets NULL if you choose so; one whose value fits several rows with different results is always rejected.
+
+   Parent tables must be copied before the rows that look them up. Within one migration this happens by itself.
 
    For an ID, copy the source's column when other tables point to it. For new numbers, choose a sequence, or leave the column as **Numbered by the database** where the target has an identity, auto-increment or sequence default. Copied again, the same rows then get new numbers and are there twice. After copying the source's own IDs, move the target's counter past the highest one yourself.
 

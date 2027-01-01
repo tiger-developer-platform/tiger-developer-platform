@@ -9,6 +9,7 @@ import { assertWritable } from '../database/drivers/read-only';
 import { errorText } from '../database/drivers/transaction-sessions.service';
 import type { Endpoint } from './catalog';
 import { newStats, RunMonitor, sessionLimit } from './monitor';
+import { copyOrder, lookedUp } from './lookups';
 import { mappingProblem, MigrationPlannerService } from './planner.service';
 import { StoppedError, TableCopy, type CopyContext, type TableState } from './table-copy';
 
@@ -284,6 +285,11 @@ export class MigrationRunsService implements OnModuleInit, OnModuleDestroy {
       const problem = mappingProblem(source, target, table);
       if (problem) throw new BadRequestException(problem.startsWith(table.target) ? problem : `${table.target} · ${problem}`);
     }
+    try {
+      copyOrder(definition.tables);
+    } catch (error) {
+      throw new BadRequestException(errorText(error));
+    }
     return this.parallelFor(definition, source, target);
   }
 
@@ -379,10 +385,18 @@ export class MigrationRunsService implements OnModuleInit, OnModuleDestroy {
       monitor,
     };
     try {
-      for (const [index, table] of definition.tables.entries()) {
+      for (const index of copyOrder(definition.tables)) {
+        const table = definition.tables[index];
         const tableState = state.tables[index];
         if (tableState.progress.status === 'done' || (resumed && !tableState.progress.resumable)) continue;
         if (active.stopping) break;
+        // Most of its rows would only be rejected.
+        const parent = lookedUp(table).map((name) => definition.tables.findIndex((item) => item.target === name)).find((position) => position >= 0 && state.tables[position].progress.status !== 'done');
+        if (parent !== undefined) {
+          const now = new Date().toISOString();
+          Object.assign(tableState.progress, { status: 'failed', error: `${definition.tables[parent].target} was not copied completely, and values are looked up in it.`, startedAt: tableState.progress.startedAt ?? now, finishedAt: now } satisfies Partial<MigrationTableProgress>);
+          continue;
+        }
         await new TableCopy(context, table, tableState).run(resumed);
       }
     } finally {

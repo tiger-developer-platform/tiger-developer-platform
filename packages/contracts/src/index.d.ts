@@ -2156,7 +2156,22 @@ export interface MigrationRule {
   otherwise: MigrationRuleValue;
 }
 
-/** A column of the target and where its value comes from: `fixed`, else `rule`, else `expression`, else `source`. */
+/** Takes a value from a row of another table of the target, such as the new ID of the parent row. */
+export interface MigrationLookup {
+  /** Table in the schema of the target. */
+  table: string;
+  /** Its column that has the value of `column`. */
+  match: string;
+  /** Its column whose value is taken. */
+  value: string;
+  /** Column of the source with the value to look for. */
+  column: string;
+  columnType: string;
+  /** A value that is not found: the row is rejected, or gets NULL. A row without a value always gets NULL. */
+  missing: 'reject' | 'null';
+}
+
+/** A column of the target and where its value comes from: `sequence`, else `lookup`, else `fixed`, else `rule`, else `expression`, else `source`. */
 export interface MigrationColumn {
   source: string | null;
   /** SQL expression of the source database; `source` may name the column it was made for. */
@@ -2166,6 +2181,7 @@ export interface MigrationColumn {
   rule?: MigrationRule | null;
   /** Sequence in the schema of the target: every row gets its next number. */
   sequence?: string | null;
+  lookup?: MigrationLookup | null;
   sourceType: string;
   target: string;
   /** Type in the target, used when the table is created. */

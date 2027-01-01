@@ -13,6 +13,8 @@ export type Origin =
   | { from: 'fixed'; text: string | null }
   /** Numbers are taken from the target for each batch (see TableCopy). */
   | { from: 'sequence'; name: string }
+  /** The cell has the value to look for in the target, which is done for each batch (see Lookup). */
+  | { from: 'lookup'; index: number; type: ColumnType }
   /** The cell has the number of the case that holds. */
   | { from: 'rule'; index: number; cases: Origin[] };
 
@@ -31,7 +33,7 @@ export function selectionOf(side: Endpoint, table: MigrationTable): Selection {
     const index = expressions.indexOf(expression);
     return index < 0 ? expressions.push(expression) - 1 : index;
   };
-  const columnCell = (name: string, dataType: string): Origin => {
+  const columnCell = (name: string, dataType: string): Extract<Origin, { from: 'cell' }> => {
     const type = parseType(side.connection.type, dataType);
     const reference = `T.${side.driver.dialect.quoteIdentifier(name)}`;
     return { from: 'cell', index: cell(side.bulk.select?.(reference, type) ?? reference), type };
@@ -39,6 +41,10 @@ export function selectionOf(side: Endpoint, table: MigrationTable): Selection {
   const ruleValue = ({ kind, value, columnType }: MigrationRuleValue): Origin => (kind === 'column' ? columnCell(value, columnType) : { from: 'fixed', text: kind === 'null' ? null : value });
   const originOf = (column: MigrationColumn): Origin => {
     if (column.sequence) return { from: 'sequence', name: column.sequence };
+    if (column.lookup) {
+      if (column.lookup.table === table.target) throw new BadRequestException(`${table.target}.${column.target}: values cannot be looked up in the table that is being filled.`);
+      return { ...columnCell(column.lookup.column, column.lookup.columnType), from: 'lookup' };
+    }
     if (typeof column.fixed === 'string') return { from: 'fixed', text: column.fixed };
     if (column.rule) return { from: 'rule', index: cell(caseSql(side, column.rule)), cases: [...column.rule.cases.map((item) => item.value), column.rule.otherwise].map(ruleValue) };
     if (column.expression?.trim()) return { from: 'cell', index: cell(`(${column.expression.trim()})`), type: { kind: 'text' } };
@@ -64,6 +70,8 @@ export function cellOf(origin: Origin, to: ColumnType, options: ConvertOptions):
     fixedValue('1', to, options);
     return () => null;
   }
+  // Put in later too.
+  if (origin.from === 'lookup') return () => null;
   const { index } = origin;
   if (origin.from === 'cell') {
     const convert = converter(origin.type, to, options);

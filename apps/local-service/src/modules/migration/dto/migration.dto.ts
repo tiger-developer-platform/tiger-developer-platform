@@ -122,6 +122,35 @@ export class RuleDto {
   otherwise!: RuleValueDto;
 }
 
+export class LookupDto {
+  @IsString()
+  @IsNotEmpty({ message: 'Choose the table of the lookup.' })
+  @MaxLength(NAME_MAX)
+  table!: string;
+
+  @IsString()
+  @IsNotEmpty({ message: 'Choose the column of the lookup to compare with.' })
+  @MaxLength(NAME_MAX)
+  match!: string;
+
+  @IsString()
+  @IsNotEmpty({ message: 'Choose the column the lookup takes.' })
+  @MaxLength(NAME_MAX)
+  value!: string;
+
+  @IsString()
+  @IsNotEmpty({ message: 'Choose the source column of the lookup.' })
+  @MaxLength(NAME_MAX)
+  column!: string;
+
+  @IsString()
+  @MaxLength(1000)
+  columnType!: string;
+
+  @IsIn(['reject', 'null'])
+  missing!: 'reject' | 'null';
+}
+
 export class ColumnDto {
   @ValidateIf((_, value) => value !== null)
   @IsString()
@@ -148,6 +177,11 @@ export class ColumnDto {
   @IsNotEmpty()
   @MaxLength(NAME_MAX)
   sequence?: string | null;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => LookupDto)
+  lookup?: LookupDto | null;
 
   @IsString()
   @MaxLength(1000)

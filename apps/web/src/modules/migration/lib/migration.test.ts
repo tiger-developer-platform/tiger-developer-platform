@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 
 import type { MigrationColumn, MigrationRule, MigrationTable, MigrationTablePlan, MigrationTableProgress } from '@tiger-developer-platform/contracts';
 
-import { bytesText, sideSpeed, DEFAULT_MIGRATION_OPTIONS, destroys, durationText, expressionPresets, fromColumn, isFlagType, isNumberType, mappingProblem, missingColumns, originOf, remainingMs, ruleProblem, ruleText, runFraction, startProblem, unusedColumns, withChoices } from './migration.ts';
+import { bytesText, sideSpeed, DEFAULT_MIGRATION_OPTIONS, destroys, durationText, expressionPresets, fromColumn, isFlagType, isNumberType, lookupText, mappingProblem, missingColumns, originOf, remainingMs, ruleProblem, ruleText, runFraction, startProblem, unusedColumns, withChoices } from './migration.ts';
 
 const column = (source: string | null, more: Partial<MigrationColumn> = {}): MigrationColumn => ({ source, expression: null, sourceType: 'INT', target: (source ?? 'x').toLowerCase(), targetType: 'integer', nullable: true, key: false, include: true, ...more });
 const plan = (more: Partial<MigrationTablePlan> = {}, table: Partial<MigrationTable> = {}): MigrationTablePlan => ({
@@ -104,6 +104,22 @@ describe('migration', () => {
     assert.equal(originOf(fromColumn(sequence, { name: 'ID', dataType: 'INT' })), 'column');
     assert.ok(['bigint', 'NUMBER(10,0)', 'DECIMAL(9,0)'].every(isNumberType));
     assert.ok(!isNumberType('character varying(20)'));
+  });
+
+  it('finds values in another table of the target', () => {
+    const lookup = { table: 'PARENT', match: 'REF', value: 'ID', column: 'KRFN', columnType: 'DECIMAL(9,0)', missing: 'reject' as const };
+    const filled = column(null, { target: 'PARENT_ID', lookup });
+    const planned = plan({ exists: true, sourceColumns: [{ name: 'KRFN', dataType: 'CHAR(9)' }, ...sources('REST')], targetColumns: [there('PARENT_ID', { nullable: false })] }, { columns: [column(null, { target: 'PARENT_ID', include: false })] });
+    assert.equal(originOf(filled), 'lookup');
+    assert.equal(lookupText(lookup), 'PARENT.ID where REF is KRFN');
+    assert.equal(mappingProblem({ ...planned.table, columns: [filled] }), null);
+    assert.match(mappingProblem({ ...planned.table, columns: [{ ...filled, lookup: { ...lookup, match: '' } }] }) ?? '', /compare/);
+    const again = withChoices(planned, { ...planned.table, columns: [filled] });
+    // With the type the source has today.
+    assert.equal(again.table.columns[0].lookup?.columnType, 'CHAR(9)');
+    assert.deepEqual([missingColumns(again), unusedColumns(again)], [[], ['REST']]);
+    assert.equal(originOf(fromColumn(filled, { name: 'KRFN', dataType: 'INT' })), 'column');
+    assert.deepEqual(withChoices({ ...planned, sourceColumns: sources('REST') }, { ...planned.table, columns: [filled] }).lost, ['PARENT_ID']);
   });
 
   it('describes rules', () => {

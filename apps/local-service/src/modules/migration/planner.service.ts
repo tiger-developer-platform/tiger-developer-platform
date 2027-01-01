@@ -7,6 +7,7 @@ import { errorText } from '../database/drivers/transaction-sessions.service';
 import { columnsOf, createTable, estimateRows, indexesOf, rangeKeyOf, rowsOf, type CatalogColumn, type Endpoint } from './catalog';
 import { lossOf, parseType, renderType, targetName } from '../database/drivers/bulk/column-types';
 import { cellOf, included, selectionOf, type Origin } from './selection';
+import { checkLookups, Lookup } from './lookups';
 import { sequenceProblem } from './sequences';
 import { countSql, fromClause, sourceSelect } from './source-sql';
 import { createIndexDdl, createTableDdl } from './target-ddl';
@@ -20,7 +21,7 @@ const PLAN_LANES = 4;
 /** Copied columns whose type holds less than the source's. */
 function lossesOf(from: DatabaseType, to: DatabaseType, table: MigrationTable): string[] {
   return included(table).flatMap((column) => {
-    if (column.sequence || typeof column.fixed === 'string' || column.rule || column.expression?.trim() || !column.source) return [];
+    if (column.sequence || column.lookup || typeof column.fixed === 'string' || column.rule || column.expression?.trim() || !column.source) return [];
     const loss = lossOf(parseType(from, column.sourceType), parseType(to, column.targetType));
     return loss ? [`${column.source} (${column.sourceType} → ${column.targetType}): ${loss}.`] : [];
   });
@@ -196,7 +197,8 @@ export class MigrationPlannerService {
 
   async check(sourceRef: MigrationEndpoint, targetRef: MigrationEndpoint, table: MigrationTable): Promise<MigrationCheck> {
     const [source, target] = await Promise.all([this.endpoint(sourceRef), this.endpoint(targetRef)]);
-    return { warnings: lossesOf(source.connection.type, target.connection.type, table), problem: mappingProblem(source, target, table) ?? (await sequenceProblem(target, table)) };
+    const lookups = await checkLookups(target, table);
+    return { warnings: [...lossesOf(source.connection.type, target.connection.type, table), ...lookups.warnings], problem: mappingProblem(source, target, table) ?? (await sequenceProblem(target, table)) ?? lookups.problem };
   }
 
   /** First rows a table's copy would read, and how many there are. */
@@ -206,6 +208,7 @@ export class MigrationPlannerService {
     const used = included(table);
     const inputs = used.map((column) => {
       if (column.sequence || typeof column.fixed === 'string') return [];
+      if (column.lookup) return [column.lookup.column];
       if (column.rule) return [...new Set(column.rule.cases.flatMap((item) => item.conditions.map((condition) => condition.column)))];
       return column.expression?.trim() && column.source ? [column.source] : [];
     });
@@ -217,14 +220,22 @@ export class MigrationPlannerService {
       source.driver.executeQuery(source.connection, source.password, sql, [], { maxRows: PREVIEW_ROWS, timeoutMs: PREVIEW_TIMEOUT_MS }),
       count ? rowsOf(source, countSql(source, table)) : Promise.resolve(null),
     ]);
+    const cellRows = rows.map((row) => columns.map((name) => row[name] as CellValue));
+    for (const [index, { lookup }] of used.entries()) {
+      const origin = origins[index];
+      if (!lookup || origin.from !== 'lookup') continue;
+      const found = await (await Lookup.open(target, lookup)).find(cellRows.map((row) => row[origin.index]));
+      const results = new Map(cellRows.map((row, position) => [row, found[position]]));
+      cells[index] = (row) => {
+        const value = results.get(row) ?? null;
+        return value instanceof Error ? `⚠ ${value.message}` : value;
+      };
+    }
     const text = (value: unknown) => (value === null || value === undefined ? null : typeof value === 'object' ? JSON.stringify(value) : String(value).slice(0, 500));
     return {
       sql,
       columns: used.map((column) => column.target),
-      rows: rows.map((row) => {
-        const values = columns.map((name) => row[name] as CellValue);
-        return cells.map((cell) => text(cell(values)));
-      }),
+      rows: cellRows.map((row) => cells.map((cell) => text(cell(row)))),
       inputs,
       before: rows.map((row) => inputs.map((names) => names.map((name) => text(row[columns[expressions.length + shown.indexOf(name)]])))),
       count: counted ? Number(counted[0]?.n) : null,

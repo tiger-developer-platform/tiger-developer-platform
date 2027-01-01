@@ -14,11 +14,13 @@ import { copyText } from '../database/drivers/bulk/postgresql-bulk';
 import { insertSql, type BulkAccess, type BulkTarget } from '../database/drivers/bulk/bulk';
 import { db2iDialect, oracleDialect } from '../database/drivers/sql-dialects';
 import { SqliteDriver } from '../database/drivers/sqlite.driver';
+import * as catalog from './catalog';
 import type { Endpoint } from './catalog';
 import { MigrationFilesService } from './files.service';
 import { MigrationMappingsService } from './mappings.service';
 import { MigrationPlannerService } from './planner.service';
 import { MigrationRunsService } from './runs.service';
+import { copyOrder, lookupKey } from './lookups';
 import { caseSql } from './rules';
 import { newStats, RunMonitor } from './monitor';
 import * as sequences from './sequences';
@@ -175,6 +177,87 @@ describe('Migration', () => {
     } finally {
       jest.restoreAllMocks();
     }
+  });
+
+  describe('values of another table of the target', () => {
+    const PARENTS = 'CREATE TABLE parent (id INTEGER PRIMARY KEY, ref CHAR(8)); CREATE TABLE child (id INTEGER PRIMARY KEY, parent_id INTEGER, name TEXT)';
+    const lookup = { table: 'parent', match: 'ref', value: 'id', column: 'id', columnType: 'INTEGER', missing: 'reject' as const };
+    const child = async (where: string, patch: object = {}, options: Partial<MigrationOptions> = {}) => {
+      const definition = await define(options, { source: 'cust', target: 'child' });
+      definition.tables[0].where = where;
+      Object.assign(definition.tables[0].columns.find((column) => column.target === 'parent_id')!, { include: true, lookup: { ...lookup, ...patch } });
+      return definition;
+    };
+    const copied = async (definition: MigrationDefinition) => (await ended((await runs.start(definition)).id)).progress[0];
+
+    it('finds the new ID of the parent row by its old number, read at once or asked for by batch', async () => {
+      // The reference is a padded text here and a number in the source.
+      exec('target', `${PARENTS}; WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5000) INSERT INTO parent SELECT i + 900000, i || '   ' FROM n`);
+      const definition = await child('id <= 5000');
+      const preview = await planner.preview(source, target, definition.tables[0], false);
+      expect([preview.columns, preview.rows[0], preview.inputs[1], preview.before[0][1]]).toEqual([['id', 'parent_id', 'name'], ['1', '900001', 'Müşteri 1'], ['id'], ['1']]);
+      expect(await copied(definition)).toMatchObject({ status: 'done', written: 5000, rejected: 0, warnings: [] });
+      const wrong = 'SELECT COUNT(*) AS n FROM child WHERE parent_id IS NOT id + 900000';
+      expect(sql('target', wrong)).toEqual([{ n: 0 }]);
+
+      const large = jest.spyOn(catalog, 'estimateRows').mockResolvedValue(9_000_000);
+      try {
+        expect((await planner.check(source, target, definition.tables[0])).warnings).toEqual([expect.stringMatching(/no index on ref/)]);
+        definition.tables[0].action = 'empty';
+        expect(await copied(definition)).toMatchObject({ status: 'done', written: 5000, rejected: 0 });
+        expect(sql('target', wrong)).toEqual([{ n: 0 }]);
+      } finally {
+        large.mockRestore();
+      }
+    });
+
+    it('rejects rows without a match, or leaves them empty and says so', async () => {
+      exec('target', `${PARENTS}; INSERT INTO parent VALUES (11, '1'), (12, '2'), (22, '2'), (13, '3')`);
+      const refused = await copied(await child('id <= 4', {}, { maxErrors: 10 }));
+      expect(refused).toMatchObject({ status: 'done', written: 2, rejected: 2 });
+      expect(refused.errors.map((error) => error.message)).toEqual(['parent_id: Several rows of parent have ref = 2, with different values of id', 'parent_id: No row of parent has ref = 4']);
+      const empty = await copied(await child('id BETWEEN 5 AND 6', { missing: 'null' }));
+      expect(empty).toMatchObject({ status: 'done', written: 2, warnings: ['parent_id: 2 rows have no match in parent and got NULL (id: 5, 6).'] });
+      // A source without a value has no parent.
+      expect(await copied(await child('id = 8', { column: 'city', columnType: 'TEXT' }))).toMatchObject({ status: 'done', written: 1, rejected: 0 });
+      expect(sql('target', 'SELECT id, parent_id AS p FROM child ORDER BY id')).toEqual([{ id: 1, p: 11 }, { id: 3, p: 13 }, { id: 5, p: null }, { id: 6, p: null }, { id: 8, p: null }]);
+    });
+
+    it('copies the parents first, and not their children when that fails', async () => {
+      exec('target', PARENTS);
+      const definition = await child('id <= 100');
+      const [parent] = (await define({}, { source: 'cust', target: 'parent' })).tables;
+      Object.assign(parent.columns.find((column) => column.target === 'ref')!, { include: true, source: 'id', sourceType: 'INTEGER' });
+      parent.where = 'id <= 100';
+      definition.tables = [{ ...definition.tables[0], id: 'c' }, { ...parent, id: 'p' }];
+      const both = await ended((await runs.start(definition)).id);
+      expect(both.progress.map(({ status, written }) => [status, written])).toEqual([['done', 100], ['done', 100]]);
+      // The same parents again: refused.
+      definition.tables[0].action = 'empty';
+      const again = await ended((await runs.start(definition)).id);
+      expect(again.progress[0]).toMatchObject({ status: 'failed', resumable: true, error: expect.stringMatching(/parent was not copied completely/) });
+      expect(sql('target', 'SELECT COUNT(*) AS n FROM child')).toEqual([{ n: 100 }]);
+    });
+
+    it('refuses what cannot work before the target is changed', async () => {
+      exec('target', `${PARENTS}; INSERT INTO child VALUES (1, 1, 'old')`);
+      const definition = await child('id <= 4', { table: 'gone' });
+      definition.tables[0].action = 'empty';
+      expect((await planner.check(source, target, definition.tables[0])).problem).toMatch(/gone was not found/);
+      expect(await copied(definition)).toMatchObject({ status: 'failed', error: expect.stringMatching(/gone was not found/) });
+      expect(sql('target', 'SELECT * FROM child')).toHaveLength(1);
+      await expect(runs.start(await child('', { table: 'child' }))).rejects.toThrow(/being filled/);
+      const table = (name: string, parent: string) => ({ target: name, columns: [{ include: true, lookup: { ...lookup, table: parent } }] }) as never;
+      expect(copyOrder([table('a', 'b'), table('b', 'c'), table('c', 'x')])).toEqual([2, 1, 0]);
+      expect(() => copyOrder([table('a', 'b'), table('b', 'a')])).toThrow(/looks up/);
+    });
+
+    it('compares numbers by value and texts without their padding', () => {
+      const key = (value: string | number | null, kind: 'decimal' | 'char') => lookupKey(value, { kind });
+      expect(['00123', '123.00', 123, '+123', ' 123 '].map((value) => key(value, 'decimal'))).toEqual(Array(5).fill('123'));
+      expect(['-0', '-1.50', '.5', 'A1', '  ', null].map((value) => key(value, 'decimal'))).toEqual(['0', '-1.5', '0.5', 'A1', null, null]);
+      expect(['00123  ', ' A', ''].map((value) => key(value, 'char'))).toEqual(['00123', ' A', null]);
+    });
   });
 
   /** The target with other bulk access: SQLite itself has neither sequences nor a limit of sessions. */

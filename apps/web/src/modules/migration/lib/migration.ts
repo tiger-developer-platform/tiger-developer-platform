@@ -1,4 +1,4 @@
-import type { DatabaseType, MigrationActivity, MigrationColumn, MigrationCondition, MigrationOperator, MigrationOptions, MigrationRule, MigrationRuleValue, MigrationRun, MigrationTable, MigrationTablePlan, MigrationTableProgress, MigrationStats } from '@tiger-developer-platform/contracts';
+import type { DatabaseType, MigrationActivity, MigrationColumn, MigrationCondition, MigrationLookup, MigrationOperator, MigrationOptions, MigrationRule, MigrationRuleValue, MigrationRun, MigrationTable, MigrationTablePlan, MigrationTableProgress, MigrationStats } from '@tiger-developer-platform/contracts';
 
 export const DEFAULT_MIGRATION_OPTIONS: MigrationOptions = {
   writeMode: 'insert',
@@ -141,6 +141,7 @@ export const fromColumn = (column: MigrationColumn, source: { name: string; data
   fixed: null,
   rule: null,
   sequence: null,
+  lookup: null,
   include: source !== undefined,
 });
 
@@ -153,11 +154,12 @@ export function destroys(plans: MigrationTablePlan[]): string[] {
 }
 
 /** Where a column's value comes from. */
-export type OriginKind = 'none' | 'column' | 'fixed' | 'rule' | 'sql' | 'sequence';
+export type OriginKind = 'none' | 'column' | 'fixed' | 'rule' | 'sql' | 'sequence' | 'lookup';
 
 export function originOf(column: MigrationColumn): OriginKind {
   if (!column.include) return 'none';
   if (column.sequence) return 'sequence';
+  if (column.lookup) return 'lookup';
   if (typeof column.fixed === 'string') return 'fixed';
   if (column.rule) return 'rule';
   if (column.expression !== null) return 'sql';
@@ -217,6 +219,17 @@ export function ruleProblem(rule: MigrationRule): string | null {
   return rule.otherwise.kind === 'column' && !rule.otherwise.value ? 'Choose the column for "otherwise".' : null;
 }
 
+/** One line that says where a lookup finds its value. */
+export const lookupText = ({ table, match, value, column }: MigrationLookup) => `${table}.${value} where ${match} is ${column}`;
+
+/** What is missing in a lookup; null when it can be used. */
+export function lookupProblem({ table, match, value, column }: MigrationLookup): string | null {
+  if (!table) return 'Choose the table to look in.';
+  if (!match) return 'Choose the column to compare.';
+  if (!column) return 'Choose the source column.';
+  return value ? null : 'Choose the column to take.';
+}
+
 /** Target columns that refuse NULL and get no value. */
 export function missingColumns({ exists, table, targetColumns }: MigrationTablePlan): string[] {
   if (!exists || table.action === 'recreate') return [];
@@ -228,7 +241,7 @@ export function missingColumns({ exists, table, targetColumns }: MigrationTableP
 export function unusedColumns({ table, sourceColumns }: MigrationTablePlan): string[] {
   const used = table.columns.filter((column) => originOf(column) !== 'none');
   const inRules = new Set(used.flatMap(({ rule }) => (rule ? [...rule.cases.flatMap((item) => [...item.conditions.map((condition) => condition.column), item.value]), rule.otherwise] : [])).map((item) => (typeof item === 'string' ? item : item.kind === 'column' ? item.value : '')));
-  return sourceColumns.map((column) => column.name).filter((name) => !inRules.has(name) && !used.some((column) => ((originOf(column) === 'column' || originOf(column) === 'sql') && column.source === name) || (originOf(column) === 'sql' && column.expression!.toLowerCase().includes(name.toLowerCase()))));
+  return sourceColumns.map((column) => column.name).filter((name) => !inRules.has(name) && !used.some((column) => (originOf(column) === 'lookup' && column.lookup!.column === name) || ((originOf(column) === 'column' || originOf(column) === 'sql') && column.source === name) || (originOf(column) === 'sql' && column.expression!.toLowerCase().includes(name.toLowerCase()))));
 }
 
 /** What keeps a table's mapping from being used; null when it is complete. */
@@ -243,7 +256,7 @@ export function mappingProblem(table: MigrationTable): string | null {
     names.add(column.target);
     if (kind === 'none') return `${table.target}.${column.target}: choose where its value comes from.`;
     if (kind === 'sql' && !column.expression!.trim()) return `${table.target}.${column.target}: write the SQL expression.`;
-    const problem = kind === 'rule' && ruleProblem(column.rule!);
+    const problem = kind === 'rule' ? ruleProblem(column.rule!) : kind === 'lookup' ? lookupProblem(column.lookup!) : null;
     if (problem) return `${table.target}.${column.target}: ${problem}`;
   }
   return null;
@@ -271,7 +284,7 @@ export type MappedPlan = MigrationTablePlan & { lost?: string[] };
 /**
  * Puts the choices of an earlier mapping on a table that was looked at again.
  * For another table (`otherTable`) columns of the same name are matched first;
- * rules, fixed values and expressions stay with the columns that have them, sequences do not.
+ * rules, lookups, fixed values and expressions stay with the columns that have them, sequences do not.
  */
 export function withChoices(plan: MigrationTablePlan, earlier: MigrationTable, { sameType = true, keepStatements = true, otherTable = false } = {}): MappedPlan {
   if (plan.error) return plan;
@@ -281,12 +294,14 @@ export function withChoices(plan: MigrationTablePlan, earlier: MigrationTable, {
   const usable = (column: MigrationColumn): MigrationColumn | null => {
     const kind = originOf(column);
     if ((kind === 'column' || kind === 'none') && column.source && !types.has(column.source)) return null;
+    if (kind === 'lookup' && !types.has(column.lookup!.column)) return null;
     const typed = <T extends { columnType: string }>(item: T, name: string): T => ({ ...item, columnType: types.get(name) ?? item.columnType });
     const rule = column.rule && {
       cases: column.rule.cases.map((item) => ({ ...item, conditions: item.conditions.map((condition) => typed(condition, condition.column)), value: typed(item.value, item.value.value) })),
       otherwise: typed(column.rule.otherwise, column.rule.otherwise.value),
     };
-    return { ...column, rule, sourceType: types.get(column.source ?? '') ?? column.sourceType };
+    const lookup = column.lookup && typed(column.lookup, column.lookup.column);
+    return { ...column, rule, lookup, sourceType: types.get(column.source ?? '') ?? column.sourceType };
   };
 
   let columns: MigrationColumn[];

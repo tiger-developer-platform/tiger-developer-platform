@@ -4,7 +4,8 @@ import type { DatabaseType, MigrationColumn, MigrationTablePlan } from '@tiger-d
 import ContextMenu from '../../../core/components/ContextMenu';
 import { Key, Pencil, Plus, Sparkles, Trash2 } from '../../../core/icons';
 import { databasesApi, type SchemaRef } from '../../../core/api/databases';
-import { expressionPresets, fromColumn, isFlagType, isNumberType, missingColumns, originOf, ruleText, unusedColumns } from '../lib/migration';
+import { expressionPresets, fromColumn, isFlagType, isNumberType, lookupText, missingColumns, originOf, ruleText, unusedColumns } from '../lib/migration';
+import LookupDialog from './LookupDialog';
 import RuleDialog from './RuleDialog';
 
 const cell = 'h-7 w-full rounded border border-transparent bg-transparent px-1.5 text-xs text-gray-200 outline-none hover:border-(--c-303541) focus:border-blue-500 disabled:opacity-60';
@@ -18,6 +19,7 @@ export default function ColumnMapping({ plan, target, creates, sourceType, onCha
   const { columns } = plan.table;
   const [menu, setMenu] = useState<{ x: number; y: number; index: number } | null>(null);
   const [ruleOf, setRuleOf] = useState<number | null>(null);
+  const [lookupOf, setLookupOf] = useState<number | null>(null);
   const sequences = useSequences(target);
   const reference = (name: string) => `T.${quoteFor(sourceType)(name)}`;
   const set = (index: number, patch: Partial<MigrationColumn>) => onChange(columns.map((column, position) => (position === index ? { ...column, ...patch } : column)));
@@ -29,13 +31,14 @@ export default function ColumnMapping({ plan, target, creates, sourceType, onCha
 
   const choose = (index: number, value: string) => {
     const column = columns[index];
-    const plain = { ...column, fixed: null, rule: null, sequence: null, expression: null, include: true };
+    const plain = { ...column, fixed: null, rule: null, sequence: null, lookup: null, expression: null, include: true };
     if (value === 'none') set(index, fromColumn(column, undefined));
     else if (value === 'fixed') set(index, { ...plain, source: null, sourceType: '', fixed: isFlagType(column.targetType) ? 'true' : '' });
     else if (value.startsWith('s:')) set(index, { ...plain, source: null, sourceType: '', sequence: value.slice(2) });
     else if (value === 'sql') set(index, { ...plain, expression: column.source ? reference(column.source) : '' });
-    // The column changes once the rule is there.
+    // The column changes once the rule or lookup is there.
     else if (value === 'rule') setRuleOf(index);
+    else if (value === 'lookup') setLookupOf(index);
     else set(index, fromColumn(column, plan.sourceColumns.find((item) => `c:${item.name}` === value)));
   };
 
@@ -58,8 +61,22 @@ export default function ColumnMapping({ plan, target, creates, sourceType, onCha
           first={columns[ruleOf].source ?? sameName(columns[ruleOf])?.name ?? null}
           onClose={() => setRuleOf(null)}
           onSave={(rule) => {
-            set(ruleOf, { source: null, sourceType: '', expression: null, fixed: null, sequence: null, rule, include: true });
+            set(ruleOf, { source: null, sourceType: '', expression: null, fixed: null, sequence: null, lookup: null, rule, include: true });
             setRuleOf(null);
+          }}
+        />
+      )}
+      {lookupOf !== null && (
+        <LookupDialog
+          table={plan.table.target}
+          column={columns[lookupOf].target}
+          target={target}
+          lookup={columns[lookupOf].lookup ?? null}
+          sourceColumns={plan.sourceColumns}
+          onClose={() => setLookupOf(null)}
+          onSave={(lookup) => {
+            set(lookupOf, { source: null, sourceType: '', expression: null, fixed: null, sequence: null, rule: null, lookup, include: true });
+            setLookupOf(null);
           }}
         />
       )}
@@ -122,6 +139,7 @@ export default function ColumnMapping({ plan, target, creates, sourceType, onCha
                       <option value="rule">Rule (if … then …)</option>
                       <option value="fixed">Fixed value</option>
                       <option value="sql">SQL expression</option>
+                      <option value="lookup">Lookup in target</option>
                     </optgroup>
                     {(kind === 'sequence' || (sequences.length > 0 && (column.key || isNumberType(column.targetType)))) && (
                       <optgroup label="Next number of a target sequence">
@@ -149,6 +167,11 @@ export default function ColumnMapping({ plan, target, creates, sourceType, onCha
                     {kind === 'rule' && (
                       <button type="button" onClick={() => setRuleOf(index)} title={ruleText(column.rule!)} className="flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded px-1.5 text-left text-blue-300 hover:bg-white/5">
                         <Pencil size={11} className="shrink-0" /> <span className="truncate">{ruleText(column.rule!)}</span>
+                      </button>
+                    )}
+                    {kind === 'lookup' && (
+                      <button type="button" onClick={() => setLookupOf(index)} title={lookupText(column.lookup!)} className="flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded px-1.5 text-left text-blue-300 hover:bg-white/5">
+                        <Pencil size={11} className="shrink-0" /> <span className="truncate">{lookupText(column.lookup!)}</span>
                       </button>
                     )}
                     {(kind === 'column' || kind === 'sql') && column.source && (
