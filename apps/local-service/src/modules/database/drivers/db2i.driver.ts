@@ -1,4 +1,6 @@
 
+import type { ParseProgramResponse, ProgramCallRequest, ProgramCallResponse } from '@tiger-developer-platform/contracts';
+
 import { ConnectionProfile } from '../connections/connections.service';
 import {
   CompletionData,
@@ -53,6 +55,8 @@ const WRONG_PORTS: Record<number, string> = {
   449: 'the host server port mapper',
 };
 
+const isSecure = (connection: ConnectionProfile) => ['require', 'verify-ca', 'verify-full'].includes(connection.ssl_mode);
+
 const MISSING_MEMBER = /\bSQL0204\b.*\btype \*MEM not found/i;
 
 /** Whether the error comes from reading a file without members (see Db2iDriver.isEmptyTableError). */
@@ -80,7 +84,7 @@ export function db2iJdbcConfig(connection: ConnectionProfile): Db2iJdbcConfig {
     );
   }
 
-  const secure = ['require', 'verify-ca', 'verify-full'].includes(connection.ssl_mode);
+  const secure = isSecure(connection);
   const port =
     connection.port && !DEFAULT_PORTS.has(connection.port) ? `:${connection.port}` : '';
   const library = connection.database?.trim();
@@ -189,12 +193,40 @@ export class Db2iDriver extends BridgeSqlDriver implements DatabaseDriver {
         user,
         currentPassword,
         newPassword,
-        secure: ['require', 'verify-ca', 'verify-full'].includes(connection.ssl_mode),
+        secure: isSecure(connection),
         ...(this.custom && { jars: this.custom.jars }),
       });
     } catch (error) {
       throw new PasswordChangeError(describeIbmiPasswordError(error, user));
     }
+  }
+
+  /** The programs of a PCML document (bridge: Pcml.java). */
+  parseProgram(pcml: string): Promise<ParseProgramResponse> {
+    return this.bridge.request('programParse', { pcml });
+  }
+
+  /** Calls a program over a connection of its own, always with the bundled jt400. */
+  callProgram(connection: ConnectionProfile, password: string | null, call: ProgramCallRequest): Promise<ProgramCallResponse> {
+    return this.bridge.request('programCall', {
+      callId: call.callId,
+      host: connection.host,
+      user: connection.username,
+      password,
+      secure: isSecure(connection),
+      pcml: call.pcml,
+      name: call.name,
+      library: call.library,
+      program: call.program,
+      libraries: call.libraries,
+      ccsid: call.ccsid,
+      timeoutSeconds: call.timeoutSeconds,
+      values: call.values,
+    });
+  }
+
+  cancelProgram(callId: string): Promise<{ cancelled: boolean }> {
+    return this.bridge.request('programCancel', { callId });
   }
 
   async testConnection(connection: ConnectionProfile, password: string | null): Promise<void> {

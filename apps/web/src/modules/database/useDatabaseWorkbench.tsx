@@ -28,6 +28,7 @@ import { connectionsApi } from './api/connections';
 import { queryAttachment, schemaToChat, tableToChat } from './lib/askAi';
 import { queriesApi } from './api/queries';
 import ActivityMonitorView from './components/ActivityMonitorView';
+import ProgramCallView from './components/ProgramCallView';
 import ChangePasswordDialog from './components/ChangePasswordDialog';
 import CollectionDialog from './components/CollectionDialog';
 import ColumnDesigner from './components/ColumnDesigner';
@@ -106,6 +107,7 @@ type CollectionDialogState =
 const QueryTabPane = stableComponent(QueryTabView);
 const SchemaComparePane = stableComponent(SchemaCompareView);
 const ActivityMonitorPane = stableComponent(ActivityMonitorView);
+const ProgramCallPane = stableComponent(ProgramCallView);
 const ErDiagramPane = stableComponent(ErDiagramView);
 const TableTabPane = stableComponent(TableTabView);
 const ConnectionTreePane = stableComponent(ConnectionTree);
@@ -1180,6 +1182,12 @@ tab.kind === 'query' ? (
                       onResume={() => setMonitorPaused(tab.connectionId, false)}
                       onOpenSql={(sql) => newQueryTab(tab.connectionId, sql)}
                     />
+                  ) : tab.kind === 'program' ? (
+                    <ProgramCallPane
+                      tab={tab}
+                      connection={connections.connections.find((item) => item.id === tab.connectionId)}
+                      onChange={(patch) => workspace.updateTab(tab.id, patch)}
+                    />
                   ) : tab.kind === 'er' ? (
                     <ErDiagramPane
                       connectionId={tab.connectionId}
@@ -1384,6 +1392,7 @@ tab.kind === 'query' ? (
                 onCompareSchema={(connectionId, schema) => workspace.openCompareTab({ connectionId, schema })}
                 onMigrate={(connectionId, schema, table) => newMigration({ connectionId, schema, table })}
                 onOpenActivity={workspace.openActivityTab}
+                onCallProgram={workspace.openProgramTab}
                 onOpenQuery={(connectionId, schema, sql) => workspace.openQueryTab({ connectionId, schema, sql })}
                 onCreateTable={(connectionId, schema) =>
                   setTableDesigner({ connectionId, schema })

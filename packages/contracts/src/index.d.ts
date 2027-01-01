@@ -837,6 +837,117 @@ export interface ActivitySnapshot {
 export type ActivityAction = 'cancel' | 'terminate';
 
 // ---------------------------------------------------------------------------
+// IBM i program calls (PCML)
+// ---------------------------------------------------------------------------
+
+/** A parameter of a program, or a field inside one. */
+export interface ProgramField {
+  name: string;
+  type: 'char' | 'int' | 'packed' | 'zoned' | 'float' | 'byte' | 'date' | 'time' | 'timestamp' | 'struct';
+  /** Type with its length, such as "packed(19,4)". */
+  label: string;
+  input: boolean;
+  output: boolean;
+  /** Entries of an array; null when it is not one, or when `countFrom` holds their number. */
+  count: number | null;
+  /** The field with the number of entries. */
+  countFrom: string | null;
+  /** Start value in the PCML. */
+  init: string | null;
+  /** Fields of a structure. */
+  children?: ProgramField[];
+}
+
+export interface ProgramDefinition {
+  /** Name in the PCML. */
+  name: string;
+  library: string;
+  program: string;
+  parameters: ProgramField[];
+}
+
+export interface ParseProgramRequest {
+  pcml: string;
+}
+
+export interface ParseProgramResponse {
+  programs: ProgramDefinition[];
+}
+
+export interface ProgramCallRequest extends ParseProgramRequest {
+  callId: string;
+  /** Name of the program in the PCML. */
+  name: string;
+  /** Where the program is; may differ from the PCML. */
+  library: string;
+  program: string;
+  /** User part of the library list; empty: as the user has it. */
+  libraries: string[];
+  /** Character set of text fields; null: the user's own. */
+  ccsid: number | null;
+  timeoutSeconds: number;
+  /** Values by parameter name; structures are objects, arrays are lists. */
+  values: Record<string, unknown>;
+}
+
+/** A message of the program or an entry of the job log. */
+export interface ProgramMessage {
+  id: string | null;
+  type: 'completion' | 'diagnostic' | 'information' | 'inquiry' | 'command' | 'notify' | 'escape';
+  severity: number;
+  text: string | null;
+  help: string | null;
+  time: string | null;
+  /** Program, procedure and statement that sent it, and those it was sent to (job log only). */
+  from: string | null;
+  to: string | null;
+}
+
+/** A value of the answer. One that does not fit its type comes with its bytes. */
+export type ProgramValue = string | { hex: string; filler: 'blanks' | 'zeros' | null };
+
+export type ProgramOutput = { name: string; label: string } & (
+  | { kind: 'value'; value: ProgramValue }
+  | { kind: 'struct'; children: ProgramOutput[] }
+  | {
+      kind: 'table';
+      columns: Array<{ name: string; label: string }>;
+      rows: Array<{ row: number; empty: boolean; cells: ProgramValue[] }>;
+      /** Entries the program could return, and those with something in them. */
+      count: number;
+      filled: number;
+      /** Values in filled rows that cannot be read. */
+      badValues: number;
+      /** Empty rows whose number fields were never written. */
+      unwrittenRows: number;
+    }
+);
+
+export interface ProgramCallResponse {
+  /** `done`, or where the call stopped. */
+  stage: 'done' | 'values' | 'connect' | 'libraries' | 'program' | 'timeout' | 'cancelled';
+  error: string | null;
+  /** `path`: "customer.lines[2].amount". */
+  valueErrors: Array<{ path: string; message: string }>;
+  messages: ProgramMessage[];
+  /** Entries written during the call. */
+  jobLog: ProgramMessage[];
+  jobLogError: string | null;
+  /** "123456/USER/NAME" */
+  job: string | null;
+  /** What the job waits for when the program did not finish, such as LCKW. */
+  jobStatus: string | null;
+  libraries: string[] | null;
+  ccsid: number | null;
+  durationMs: number;
+  outputs: ProgramOutput[];
+  badValues: number;
+  unwrittenRows: number;
+  /** The answer was too large to show whole. */
+  cut: boolean;
+}
+
+// ---------------------------------------------------------------------------
 // Importing data into tables (CSV / Excel) and large exports
 // ---------------------------------------------------------------------------
 

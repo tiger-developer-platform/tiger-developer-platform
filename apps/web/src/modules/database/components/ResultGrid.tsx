@@ -79,6 +79,8 @@ interface ResultGridProps {
   // --- Editing (Data Viewer) ---
   getRowState?: (rowIndex: number) => RowState;
   isCellChanged?: (rowIndex: number, column: string) => boolean;
+  /** Cell whose value could not be read (shown in red). */
+  isCellInvalid?: (rowIndex: number, column: string) => boolean;
   /** Untouched cell in a new row (the database default will be used). */
   isCellDefault?: (rowIndex: number, column: string) => boolean;
   editingCell?: { rowIndex: number; column: string } | null;
@@ -240,6 +242,7 @@ export default function ResultGrid({
   databaseType = null,
   getRowState,
   isCellChanged,
+  isCellInvalid,
   isCellDefault,
   editingCell,
   renderEditor,
@@ -1142,6 +1145,7 @@ export default function ResultGrid({
                         editingCell?.rowIndex === source && editingCell.column === column;
                       const changed = isCellChanged?.(source, column) ?? false;
                       const isDefault = isCellDefault?.(source, column) ?? false;
+                      const invalid = isCellInvalid?.(source, column) ?? false;
                       const selected = !editing && inRange(rowIndex, colIndex);
                       const focused = !editing && f?.row === rowIndex && f.col === colIndex;
                       const width = widths[column];
@@ -1176,7 +1180,7 @@ export default function ResultGrid({
                               ? undefined
                               : formatCellValue(value)
                           }
-                          className={`${width === undefined ? 'max-w-[420px]' : ''} ${editing ? 'relative overflow-visible' : 'truncate'} border-b border-r border-(--c-292d36) text-(--grid-text) whitespace-nowrap ${
+                          className={`${width === undefined ? 'max-w-[420px]' : ''} ${editing ? 'relative overflow-visible' : 'truncate'} border-b border-r border-(--c-292d36) ${invalid ? 'text-red-400' : 'text-(--grid-text)'} whitespace-nowrap ${
                             editing ? 'p-0 select-text' : 'px-(--app-grid-pad-x) py-(--app-grid-pad-y)'
                           } ${changed ? 'bg-amber-500/15 text-amber-100' : selected ? 'bg-blue-500/20' : ''} ${
                             focused ? 'outline outline-1 -outline-offset-1 outline-blue-500' : ''

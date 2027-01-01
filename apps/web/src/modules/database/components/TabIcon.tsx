@@ -1,4 +1,4 @@
-import { Activity, ArrowLeftRight, FileCode2, Loader2, Network, Table2 } from '../../../core/icons';
+import { Activity, ArrowLeftRight, Cpu, FileCode2, Loader2, Network, Table2 } from '../../../core/icons';
 import type { WorkspaceTab } from '../tabs';
 
 /** Icon of a database tab in the tab strip. */
@@ -20,6 +20,8 @@ export default function TabIcon({ tab }: { tab: WorkspaceTab }) {
       return <ArrowLeftRight size={14} className="text-amber-400" />;
     case 'activity':
       return <Activity size={14} className="text-sky-400" />;
+    case 'program':
+      return tab.callId ? <Loader2 size={14} className="animate-spin text-blue-400" /> : <Cpu size={14} className="text-orange-400" />;
     default:
       return <Table2 size={14} className={tab.tableType === 'view' ? 'text-purple-400' : 'text-sky-400'} />;
   }

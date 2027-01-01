@@ -182,7 +182,8 @@ function compileBridge() {
 
   execFileSync(
     jdk.javac,
-    ['--release', '11', '-encoding', 'UTF-8', '-d', classes, ...listSources(sourceDir)],
+    // Programs of IBM i are called with jt400's own classes.
+    ['--release', '11', '-encoding', 'UTF-8', '-cp', path.join(libDir, 'jt400.jar'), '-d', classes, ...listSources(sourceDir)],
     { stdio: 'inherit' },
   );
 

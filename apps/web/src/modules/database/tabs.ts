@@ -118,7 +118,29 @@ export interface ActivityTab extends TabExtras {
   connectionId: string;
 }
 
-export type WorkspaceTab = QueryTab | TableTab | ErTab | CompareTab | ActivityTab;
+/** Call of an IBM i program described by PCML. */
+export interface ProgramTab extends TabExtras {
+  kind: 'program';
+  id: string;
+  connectionId: string;
+  pcml: string;
+  /** Chosen <program> when the PCML has several. */
+  programName: string | null;
+  /** Typed over what the PCML says; empty: as in the PCML. */
+  library: string;
+  program: string;
+  /** Library list, names separated by spaces; empty: the user's own. */
+  libraries: string;
+  ccsid: string;
+  timeout: string;
+  /** Input values by parameter name. */
+  values: Record<string, unknown>;
+  /** The running call (memory only). */
+  callId: string | null;
+  callStartedAt: number | null;
+}
+
+export type WorkspaceTab = QueryTab | TableTab | ErTab | CompareTab | ActivityTab | ProgramTab;
 
 export const newId = () => crypto.randomUUID();
 
@@ -160,6 +182,28 @@ export function createQueryTab(
 }
 
 
+export function createProgramTab(init: Partial<ProgramTab> & { connectionId: string }): ProgramTab {
+  return {
+    kind: 'program',
+    id: newId(),
+    pcml: '',
+    programName: null,
+    library: '',
+    program: '',
+    libraries: '',
+    ccsid: '',
+    timeout: '',
+    values: {},
+    callId: null,
+    callStartedAt: null,
+    ...init,
+  };
+}
+
+/** Name of the program a tab calls. */
+export const programTabName = (tab: ProgramTab) =>
+  tab.program.trim().toUpperCase() || tab.programName || (/<program\b[^>]*?\bname="([^"]+)"/.exec(tab.pcml)?.[1] ?? null);
+
 /**
  * Size limit for SQL written to localStorage. Large scripts opened from files
  * must not exceed the quota and break saving the whole workspace; they are
@@ -189,7 +233,7 @@ export function isDatabaseTab(tab: { kind: string }): tab is WorkspaceTab {
   return DATABASE_TAB_KINDS.has(tab.kind);
 }
 
-const DATABASE_TAB_KINDS = new Set(['query', 'table', 'er', 'compare', 'activity']);
+const DATABASE_TAB_KINDS = new Set(['query', 'table', 'er', 'compare', 'activity', 'program']);
 
 /** Object tabs are stored as they are. */
 const plainKind = <T extends ErTab | CompareTab | ActivityTab>(kind: T['kind']): TabKindDefinition<T> => ({
@@ -279,4 +323,20 @@ export const databaseTabKinds: Array<TabKindDefinition<WorkspaceTab>> = [
   plainKind<ErTab>('er') as TabKindDefinition<WorkspaceTab>,
   plainKind<CompareTab>('compare') as TabKindDefinition<WorkspaceTab>,
   plainKind<ActivityTab>('activity') as TabKindDefinition<WorkspaceTab>,
+  {
+    kind: 'program',
+    serialize: (tab) => {
+      const program = tab as ProgramTab;
+      const tooLarge = program.pcml.length + JSON.stringify(program.values).length > MAX_PERSISTED_SQL;
+      return { ...program, callId: null, callStartedAt: null, ...(tooLarge && { pcml: '', values: {} }) };
+    },
+    revive: (stored) => createProgramTab({ ...(stored as unknown as ProgramTab), callId: null, callStartedAt: null }),
+    detachBlocker: (tab) =>
+      (tab as ProgramTab).callId ? 'Wait for the program to finish before moving the tab to another window.' : null,
+    isBlank: (tab) => !(tab as ProgramTab).pcml.trim(),
+    dispose: (tab) => {
+      const { connectionId, callId } = tab as ProgramTab;
+      if (callId) void connectionsApi.cancelProgram(connectionId, callId).catch(() => undefined);
+    },
+  },
 ];

@@ -34,6 +34,8 @@ import {
   RoutineDefinitionDto,
 } from './dto/schema-objects.dto';
 import { PasswordChangeService } from './password-change.service';
+import { ProgramCallService } from './program-call.service';
+import { ParseProgramDto, ProgramCallDto } from './dto/program-call.dto';
 import { SchemaObjectsService } from './schema-objects.service';
 import { ScriptRunnerService } from './script-runner.service';
 import { TransactionSessionsService } from './transaction-sessions.service';
@@ -52,6 +54,7 @@ export class ConnectionTestController {
     private readonly transfer: TableTransferService,
     private readonly lifecycle: ConnectionLifecycleService,
     private readonly passwordChange: PasswordChangeService,
+    private readonly programs: ProgramCallService,
   ) {}
 
   /** Activity Monitor: sessions, queries and lock waits in the database. */
@@ -71,6 +74,23 @@ export class ConnectionTestController {
     }
     if (sessionId.length > 100) throw new BadRequestException('Invalid session id.');
     return this.activity.act(id, sessionId, action as ActivityAction).then(() => ({ success: true }));
+  }
+
+  /** IBM i: the programs and parameters described by PCML. */
+  @Post(':id/programs/parse')
+  parseProgram(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ParseProgramDto) {
+    return this.programs.parse(id, dto.pcml);
+  }
+
+  /** IBM i: calls a program; a program that fails is an answer, not an error. */
+  @Post(':id/programs/call')
+  callProgram(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ProgramCallDto) {
+    return this.programs.call(id, dto);
+  }
+
+  @Delete(':id/programs/calls/:callId')
+  cancelProgram(@Param('id', ParseUUIDPipe) id: string, @Param('callId', ParseUUIDPipe) callId: string) {
+    return this.programs.cancel(id, callId);
   }
 
   @Get(':id/transactions/:sessionId')

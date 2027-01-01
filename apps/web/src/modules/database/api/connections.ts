@@ -1,6 +1,9 @@
 import type {
   ActivityAction,
   ActivitySnapshot,
+  ParseProgramResponse,
+  ProgramCallRequest,
+  ProgramCallResponse,
   TableRelationsResponse,
   ApiMessage,
   ApplyChangesPayload,
@@ -196,6 +199,16 @@ export const connectionsApi = {
   /** Cancels a session's query or terminates the session. */
   activityAction: (id: string, sessionId: string, action: ActivityAction) =>
     request<{ success: boolean }>(`/connections/${id}/activity/${enc(sessionId)}/${action}`, { method: 'POST' }),
+
+  /** IBM i: the programs and parameters a PCML document describes. */
+  parseProgram: (id: string, pcml: string) =>
+    request<ParseProgramResponse>(`/connections/${id}/programs/parse`, { method: 'POST', ...jsonBody({ pcml }) }),
+
+  callProgram: (id: string, call: ProgramCallRequest) =>
+    request<ProgramCallResponse>(`/connections/${id}/programs/call`, { method: 'POST', ...jsonBody(call) }),
+
+  cancelProgram: (id: string, callId: string) =>
+    request<{ cancelled: boolean }>(`/connections/${id}/programs/calls/${callId}`, { method: 'DELETE' }),
 
   explain: (id: string, sql: string, schema?: string | null) =>
     request<ExplainResponse>(`/connections/${id}/explain`, {

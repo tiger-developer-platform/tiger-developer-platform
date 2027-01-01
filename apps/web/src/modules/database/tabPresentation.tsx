@@ -2,13 +2,14 @@ import TabIcon from './components/TabIcon';
 import type { ConnectionSafety } from '../../core/lib/environments';
 import type { TabPresentation } from '../../core/workbench/types';
 import { filterSummary } from './lib/foreignKeys';
-import { hasPendingTransaction, isDirty, type WorkspaceTab } from './tabs';
+import { hasPendingTransaction, isDirty, programTabName, type WorkspaceTab } from './tabs';
 
 /** Name shown on a tab: query tabs have their own title; the others show the object they open. */
 function tabLabel(tab: WorkspaceTab) {
   if (tab.kind === 'query') return tab.title;
   if (tab.kind === 'er') return `ER · ${tab.schema}`;
   if (tab.kind === 'activity') return 'Activity';
+  if (tab.kind === 'program') return programTabName(tab) ?? 'Call Program';
   if (tab.kind === 'compare') {
     return tab.source?.schema && tab.target?.schema
       ? `${tab.source.schema} ⇄ ${tab.target.schema}`
@@ -32,6 +33,8 @@ function tabTitle(tab: WorkspaceTab) {
       return 'Compare Schemas';
     case 'activity':
       return 'Activity Monitor';
+    case 'program':
+      return programTabName(tab) ?? 'Call Program';
     default:
       return tab.table;
   }
@@ -47,6 +50,8 @@ function tabTooltip(tab: WorkspaceTab) {
       return 'Compare schemas (colored by the target connection)';
     case 'activity':
       return 'Activity Monitor: sessions, running queries and locks';
+    case 'program':
+      return `Call IBM i program${programTabName(tab) ? `: ${programTabName(tab)}` : ''}`;
     default:
       return tab.filePath ?? (tab.savedQueryId ? `${tab.title} (saved query)` : tab.title);
   }

@@ -92,7 +92,19 @@ MongoDB is supported with mongosh syntax; see [Database notes](#database-notes).
 - **Running time**: a running statement shows how long it has been running.
 - **Data viewer**: paging, sorting, filtering, inserting, updating and deleting rows, foreign-key navigation, CSV and Excel import, and streaming export of whole tables.
 - **Schema tools**: structure, DDL, a table designer, ER diagrams, EXPLAIN plan trees, schema comparison with sync scripts, and an activity monitor for sessions and locks.
+- **IBM i programs**: call RPG, COBOL and CL programs from their PCML and see why a call fails; see [Calling IBM i programs](#calling-ibm-i-programs).
 - **JDBC drivers**: add drivers from Maven Central (checksums verified) or from local `.jar` files; each driver loads in its own class loader.
+
+### Calling IBM i programs
+
+Right-click an IBM i connection and choose **Call Program (PCML)…**. Paste the PCML of the program or open its file: the library, the program and a field for each input parameter are filled in from it. Enter the values and press **Call** (Ctrl+Enter).
+
+- **Response** shows the output values, and arrays as a table without their empty rows. A value that does not fit its type does not stop the rest: it is red, shows its bytes, and the place (array, row and field) is named above. Empty rows whose number fields were never filled are reported too, because a Java program reading them gets a `NumberFormatException` although the call succeeded.
+- **Messages** and **Job log** show what the system said during the call, with the help text and the program, procedure and statement an error came from. The likely cause is shown on top.
+- Values that do not fit their parameter (too long, too many digits, a character the CCSID does not have) are marked before the program is called.
+- **Library list** replaces the user's library list for the call, and **CCSID** the character set of text (1026 for Turkish). When a program does not finish within the **time limit**, its job is looked up to see what it waits for, such as a lock.
+
+The program really runs and may change data: production connections ask first, and read-only connections cannot call programs. Each call uses a new connection to the sign-on and remote command servers (ports 449, 8476 and 8475; with TLS 9476 and 9475), which a firewall may have to allow; SSH tunnels are not supported. Service programs and the PCML attributes `offset`, `boundary`, `minvrm` and `maxvrm` are not supported yet.
 
 ### Database notes
 

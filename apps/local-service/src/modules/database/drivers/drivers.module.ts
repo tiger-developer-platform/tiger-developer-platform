@@ -14,6 +14,7 @@ import { ConnectionTestService } from './connection-test.service';
 import { DatabaseExplorerService } from './database-explorer.service';
 import { DriverFactory } from './driver.factory';
 import { PasswordChangeService } from './password-change.service';
+import { ProgramCallService } from './program-call.service';
 import { QueryCancelController } from './query-cancel.controller';
 import { RunningQueriesService } from './running-queries.service';
 import { ScriptRunnerService } from './script-runner.service';
@@ -42,6 +43,7 @@ import { TransactionSessionsService } from './transaction-sessions.service';
     ConnectionQueryService,
     DatabaseExplorerService,
     PasswordChangeService,
+    ProgramCallService,
     RunningQueriesService,
     ScriptRunnerService,
     SchemaObjectsService,

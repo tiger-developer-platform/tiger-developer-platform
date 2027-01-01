@@ -8,7 +8,7 @@ import type { ExplorerState } from '../hooks/useExplorer';
 import { connectionMonogram } from '../lib/connectionDisplay';
 import { databases, isMongo } from '../lib/databases';
 import { buildQuickOpenIndex, type QuickOpenItem } from '../lib/quickOpen';
-import type { WorkspaceTab } from '../tabs';
+import { programTabName, type WorkspaceTab } from '../tabs';
 import QuickOpen, { type QuickOpenAction } from './QuickOpen';
 
 interface DatabaseQuickOpenProps {
@@ -63,7 +63,9 @@ export default function DatabaseQuickOpen({
                 ? `ER · ${tab.schema}`
                 : tab.kind === 'activity'
                   ? 'Activity Monitor'
-                  : 'Compare Schemas',
+                  : tab.kind === 'program'
+                    ? `Call ${programTabName(tab) ?? 'Program'}`
+                    : 'Compare Schemas',
         kind: tab.kind,
         connectionId: tab.connectionId,
         detail: tab.kind === 'query' ? (tab.filePath ?? undefined) : undefined,

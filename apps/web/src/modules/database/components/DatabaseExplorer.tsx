@@ -100,6 +100,8 @@ export interface DatabaseExplorerProps {
   onAskAi?: (connection: ConnectionProfile, schema: string, table?: DatabaseTable) => void;
   /** Opens the Activity Monitor tab. */
   onOpenActivity?: (connectionId: string) => void;
+  /** Opens a tab to call an IBM i program. */
+  onCallProgram?: (connectionId: string) => void;
   /** Opens a query tab with the given command, on the schema (MongoDB: Open in Editor). */
   onOpenQuery?: (connectionId: string, schema: string, sql: string) => void;
   onCreateTable: (connectionId: string, schema: string) => void;
@@ -202,6 +204,7 @@ export default function DatabaseExplorer({
   onMigrate,
   onAskAi,
   onOpenActivity,
+  onCallProgram,
   onOpenQuery,
   onCreateTable,
   onOpenRoutine,
@@ -294,6 +297,9 @@ export default function DatabaseExplorer({
       { label: 'Find in Database…', onSelect: () => onFind(connection.id) },
       ...(onOpenActivity && supportsActivity(connection.type)
         ? [{ label: 'Activity Monitor', onSelect: () => onOpenActivity(connection.id) }]
+        : []),
+      ...(onCallProgram && connection.type === 'db2i'
+        ? [{ label: 'Call Program (PCML)…', onSelect: () => onCallProgram(connection.id) }]
         : []),
       {
         label: expanded ? 'Collapse' : 'Show Database Objects',

@@ -25,6 +25,7 @@ import { reviewStatements, type StatementReview } from '../lib/sqlSafety';
 import { splitStatements } from '../lib/sqlStatements';
 import type { EditorErrorRange } from '../components/SqlEditor';
 import {
+  createProgramTab,
   createQueryTab,
   newId,
   nextQueryTitle,
@@ -242,6 +243,9 @@ export function useDatabaseTabs(
     const tab: ActivityTab = { kind: 'activity', id: newId(), connectionId };
     addTab(tab);
   }, [tabsRef, setActiveTabId, addTab]);
+
+  /** New tab to call an IBM i program. */
+  const openProgramTab = useCallback((connectionId: string) => void addTab(createProgramTab({ connectionId })), [addTab]);
 
   /** New schema comparison tab; the source is preselected when given. */
   const openCompareTab = useCallback((source: SchemaRef | null = null) => {
@@ -831,6 +835,7 @@ export function useDatabaseTabs(
     openErTab,
     openCompareTab,
     openActivityTab,
+    openProgramTab,
     renameTab,
     duplicateTab,
     openFileTab,
