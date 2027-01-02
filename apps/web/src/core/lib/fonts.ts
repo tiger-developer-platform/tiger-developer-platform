@@ -21,6 +21,7 @@ export const DEFAULT_STACKS: Record<FontRole, string> = {
   editor: MONO,
   grid: SANS,
   code: MONO,
+  terminal: MONO,
 };
 
 export const ROLE_LABELS: Record<FontRole, { title: string; description: string }> = {
@@ -28,6 +29,7 @@ export const ROLE_LABELS: Record<FontRole, { title: string; description: string 
   editor: { title: 'Query editor', description: 'SQL editor in query tabs' },
   grid: { title: 'Result grid', description: 'Query results and the data viewer' },
   code: { title: 'Code & DDL', description: 'DDL, plans, history and other code blocks' },
+  terminal: { title: 'Terminal', description: 'The panel at the bottom of the window' },
 };
 
 /** Selected family + the section's default (fallback if it cannot load). */
@@ -50,7 +52,7 @@ export const SUGGESTED_FONTS: Record<'sans' | 'mono', string[]> = {
 };
 
 export const roleKind = (role: FontRole): 'sans' | 'mono' =>
-  role === 'editor' || role === 'code' ? 'mono' : 'sans';
+  role === 'editor' || role === 'code' || role === 'terminal' ? 'mono' : 'sans';
 
 // ---------------------------------------------------------------------------
 // Installed font detection

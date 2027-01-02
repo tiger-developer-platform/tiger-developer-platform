@@ -2847,3 +2847,58 @@ export interface ServerLogPage {
   /** To ask for what comes after these. */
   next: number;
 }
+
+// Terminal: shells that run in the panel at the bottom of the window.
+
+/** A shell found on this computer. */
+export interface TerminalShell {
+  id: string;
+  name: string;
+  /** The program, shown as a hint. */
+  path: string;
+}
+
+export interface TerminalShells {
+  shells: TerminalShell[];
+  /** The one opened when none is chosen; null without any. */
+  defaultId: string | null;
+}
+
+export interface TerminalInfo {
+  id: string;
+  name: string;
+  shellPath: string;
+  cols: number;
+  rows: number;
+  /** Set when the shell has ended. */
+  exit: { code: number; /** Soon after its start, so probably because of an error. */ early: boolean } | null;
+}
+
+export interface OpenTerminalPayload {
+  /** Id of the shell; the default one if it is left out or no longer there. */
+  shell?: string;
+  /** Start folder; the home folder if it is left out. */
+  folder?: string;
+  cols: number;
+  rows: number;
+}
+
+/**
+ * Events of all terminals in one stream (NDJSON), as a browser opens only a few
+ * connections at a time. It begins with `start` and a `replay` for each terminal.
+ */
+export type TerminalEvent =
+  | { type: 'start'; terminals: TerminalInfo[] }
+  /** What a terminal has shown so far. */
+  | { type: 'replay'; id: string; data: string }
+  | { type: 'data'; id: string; data: string }
+  /** Opened, renamed or ended. */
+  | { type: 'terminal'; terminal: TerminalInfo }
+  | { type: 'closed'; id: string };
+
+/** A terminal where a program runs, besides the shell itself. */
+export interface RunningTerminal {
+  id: string;
+  name: string;
+  program: string;
+}

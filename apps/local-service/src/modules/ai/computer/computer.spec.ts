@@ -2,8 +2,9 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
+import { commandEnvironment } from '../../../core/shell-environment';
 import { computerTools } from './computer-tools';
-import { commandEnvironment, plainOutput, runCommand } from './run-command';
+import { plainOutput, runCommand } from './run-command';
 import { WorkFolder } from './work-folder';
 
 const posix = process.platform === 'win32' ? describe.skip : describe;

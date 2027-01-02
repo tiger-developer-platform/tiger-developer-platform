@@ -10,7 +10,7 @@ import type { ThemePreference } from './theme.ts';
  */
 
 /** Sections whose font can be chosen separately. */
-export type FontRole = 'ui' | 'editor' | 'grid' | 'code';
+export type FontRole = 'ui' | 'editor' | 'grid' | 'code' | 'terminal';
 
 export type RowDensity = 'compact' | 'normal' | 'comfortable';
 
@@ -65,6 +65,21 @@ export interface FormatSettings {
   newlineBeforeSemicolon: boolean;
 }
 
+export type TerminalCursor = 'block' | 'bar' | 'underline';
+
+export interface TerminalSettings {
+  /** Id of the shell new terminals open; empty: the default one of the computer. */
+  shell: string;
+  /** Folder they start in; empty: the home folder. */
+  folder: string;
+  fontSize: number;
+  /** Lines kept above the visible ones. */
+  scrollback: number;
+  cursor: TerminalCursor;
+  cursorBlink: boolean;
+  copyOnSelect: boolean;
+}
+
 /**
  * Transaction mode of new query tabs: always auto-commit, always manual, or
  * manual only on connections labeled Production.
@@ -90,6 +105,7 @@ export interface AppSettings {
   editor: EditorSettings;
   results: ResultSettings;
   format: FormatSettings;
+  terminal: TerminalSettings;
   /** Ask for confirmation before UPDATE/DELETE without WHERE, DROP and TRUNCATE. */
   confirmDangerousQueries: boolean;
   confirmDataChanges: ConfirmDataChanges;
@@ -111,7 +127,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   timeoutSeconds: 30,
   pageSize: 100,
   theme: 'dark',
-  fonts: { ui: '', editor: '', grid: '', code: '' },
+  fonts: { ui: '', editor: '', grid: '', code: '', terminal: '' },
   editor: {
     fontSize: 13,
     lineHeight: 1.8,
@@ -140,6 +156,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     denseOperators: false,
     newlineBeforeSemicolon: false,
   },
+  terminal: { shell: '', folder: '', fontSize: 12, scrollback: 5000, cursor: 'block', cursorBlink: true, copyOnSelect: false },
   confirmDangerousQueries: true,
   confirmDataChanges: 'production',
   scriptOnError: 'stop',
@@ -162,6 +179,8 @@ export const LIMITS = {
   cellPaddingHorizontal: [0, 32],
   expressionWidth: [20, 200],
   linesBetweenQueries: [0, 5],
+  terminalFontSize: [8, 32],
+  scrollback: [100, 100_000],
 } as const;
 
 /** Cell padding presets offered next to the exact values. */
@@ -217,6 +236,7 @@ export function normalizeSettings(raw: unknown): AppSettings {
   const editor = isObject(source.editor) ? source.editor : {};
   const results = isObject(source.results) ? source.results : {};
   const format = isObject(source.format) ? source.format : {};
+  const terminal = isObject(source.terminal) ? source.terminal : {};
   // Earlier versions stored only a density preset.
   const padding = isObject(results.padding)
     ? results.padding
@@ -232,6 +252,7 @@ export function normalizeSettings(raw: unknown): AppSettings {
       editor: cleanFontFamily(fonts.editor),
       grid: cleanFontFamily(fonts.grid),
       code: cleanFontFamily(fonts.code),
+      terminal: cleanFontFamily(fonts.terminal),
     },
     editor: {
       fontSize: number(editor.fontSize, d.editor.fontSize, LIMITS.editorFontSize),
@@ -276,6 +297,15 @@ export function normalizeSettings(raw: unknown): AppSettings {
       ),
       denseOperators: bool(format.denseOperators, d.format.denseOperators),
       newlineBeforeSemicolon: bool(format.newlineBeforeSemicolon, d.format.newlineBeforeSemicolon),
+    },
+    terminal: {
+      shell: typeof terminal.shell === 'string' ? terminal.shell.slice(0, 200) : d.terminal.shell,
+      folder: typeof terminal.folder === 'string' ? terminal.folder.slice(0, 4000) : d.terminal.folder,
+      fontSize: number(terminal.fontSize, d.terminal.fontSize, LIMITS.terminalFontSize),
+      scrollback: number(terminal.scrollback, d.terminal.scrollback, LIMITS.scrollback),
+      cursor: oneOf(terminal.cursor, ['block', 'bar', 'underline'] as const, d.terminal.cursor),
+      cursorBlink: bool(terminal.cursorBlink, d.terminal.cursorBlink),
+      copyOnSelect: bool(terminal.copyOnSelect, d.terminal.copyOnSelect),
     },
     confirmDangerousQueries: bool(source.confirmDangerousQueries, d.confirmDangerousQueries),
     confirmDataChanges: oneOf(

@@ -23,6 +23,7 @@ export type CommandId =
   | 'quickOpen'
   | 'commandPalette'
   | 'splitEditor'
+  | 'toggleTerminal'
   | 'findInResults';
 
 export interface CommandDefinition {
@@ -52,6 +53,7 @@ export const COMMANDS: CommandDefinition[] = [
   { id: 'quickOpen', label: 'Quick Open (search everything)', group: 'Application', shortcut: 'Ctrl+P' },
   { id: 'commandPalette', label: 'Command palette', group: 'Application', shortcut: 'Ctrl+Shift+P' },
   { id: 'splitEditor', label: 'Split editor (open the tab to the side)', group: 'Application', shortcut: 'Ctrl+\\' },
+  { id: 'toggleTerminal', label: 'Terminal (open, go to or hide)', group: 'Application', shortcut: 'Ctrl+`' },
   { id: 'findInResults', label: 'Search in results', group: 'Results', shortcut: 'Ctrl+F' },
 ];
 
@@ -112,15 +114,16 @@ export function shortcutFromEvent(
   if (['Control', 'Shift', 'Alt', 'Meta', 'OS'].includes(event.key)) return null;
 
   // Physical key instead of characters altered by Alt/Shift (e.g. Alt+F → "F", not "ƒ").
-  // The backslash key by position too: some layouts (e.g. Turkish Q) need AltGr to type it.
+  // The backslash and backquote keys by position too: some layouts (e.g. Turkish Q) need AltGr to type them.
   const physical =
     /^Key([A-Z])$/.exec(event.code)?.[1] ??
     /^Digit(\d)$/.exec(event.code)?.[1] ??
-    (event.code === 'Backslash' && !event.altKey ? '\\' : undefined);
+    (event.code === 'Backslash' && !event.altKey ? '\\' : event.code === 'Backquote' && !event.altKey ? '`' : undefined);
   const key = physical ?? event.key;
 
   const parts = [
-    (isMac ? event.metaKey : event.ctrlKey) && 'Ctrl',
+    // macOS keeps Cmd+` for switching windows, so there it is the real Ctrl key, as in other editors.
+    (isMac ? event.metaKey || (event.ctrlKey && key === '`') : event.ctrlKey) && 'Ctrl',
     event.shiftKey && 'Shift',
     event.altKey && 'Alt',
     key,

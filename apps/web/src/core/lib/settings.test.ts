@@ -5,6 +5,12 @@ import { describeFontFile, fontStack, readFontInfo } from './fonts.ts';
 import { DEFAULT_SETTINGS, normalizeSettings } from './settings.ts';
 
 describe('normalizeSettings', () => {
+  it('reads the terminal, which older settings do not have', () => {
+    assert.deepEqual(normalizeSettings({}).terminal, DEFAULT_SETTINGS.terminal);
+    const { terminal } = normalizeSettings({ terminal: { shell: 'pwsh', folder: 5, fontSize: 99, cursor: 'x', cursorBlink: false } });
+    assert.deepEqual(terminal, { ...DEFAULT_SETTINGS.terminal, shell: 'pwsh', fontSize: 32, cursorBlink: false });
+  });
+
   it('keeps the old flat settings and fills in the new ones', () => {
     const settings = normalizeSettings({ maxRows: 500, timeoutSeconds: 10, pageSize: 50, theme: 'light' });
     assert.equal(settings.maxRows, 500);

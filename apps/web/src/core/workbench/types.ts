@@ -156,6 +156,26 @@ export interface SettingsSection {
   Component: ComponentType<SettingsSectionProps>;
 }
 
+export interface PanelProps {
+  settings: AppSettings;
+  visible: boolean;
+  /** Changes when the panel should take the focus. */
+  focusRequest: number;
+  maximized: boolean;
+  onToggleMaximized(): void;
+  /** Hides the panel; what is in it goes on. */
+  onHide(): void;
+  openSettings(section?: string): void;
+}
+
+/** A panel at the bottom of the window, next to the tabs of every module (the terminal). It stays mounted once it was opened. */
+export interface WorkbenchPanel {
+  label: string;
+  Component: ComponentType<PanelProps>;
+  /** Shown with the shared settings pages. */
+  settingsSection?: SettingsSection;
+}
+
 /** A tool of the studio (databases, and later HTTP requests, …). */
 export interface WorkbenchModule<T extends BaseTab = BaseTab> {
   id: string;

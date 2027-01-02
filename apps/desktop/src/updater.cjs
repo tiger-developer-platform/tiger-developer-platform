@@ -70,9 +70,9 @@ function newestRelease(releases, platform, arch) {
 const releasePage = (version) => `${RELEASES_URL}/tag/v${version.replace(/^v/, '')}`;
 
 /**
- * @param {{ getWindow: () => import('electron').BrowserWindow | null }} options
+ * @param {{ getWindow: () => import('electron').BrowserWindow | null, mayQuit: () => Promise<boolean> }} options
  */
-function initUpdater({ getWindow }) {
+function initUpdater({ getWindow, mayQuit }) {
   const mode = detectMode();
   let state = { mode, status: mode === 'disabled' ? 'disabled' : 'idle', currentVersion: app.getVersion() };
   let checking = null;
@@ -149,9 +149,9 @@ function initUpdater({ getWindow }) {
     }
     return state;
   });
-  ipcMain.handle('tiger:update-install', () => {
+  ipcMain.handle('tiger:update-install', async () => {
     // Silent install into the existing folder, then start the new version.
-    if (mode === 'auto' && state.status === 'downloaded') autoUpdater.quitAndInstall(true, true);
+    if (mode === 'auto' && state.status === 'downloaded' && (await mayQuit())) autoUpdater.quitAndInstall(true, true);
   });
   ipcMain.handle('tiger:update-open-releases', () => shell.openExternal(state.releaseUrl ?? RELEASES_URL));
 

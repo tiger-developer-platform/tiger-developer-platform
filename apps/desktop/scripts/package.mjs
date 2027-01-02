@@ -20,7 +20,7 @@
  *      used because it contains the decorator metadata Nest DI needs. The
  *      Electron main process is bundled too, with electron-updater.
  *   3. Create a staging folder under build/app with runtime files only; native
- *      modules (better-sqlite3, keyring) are unpacked there from the tarballs
+ *      modules (better-sqlite3, keyring, node-pty) are unpacked there from the tarballs
  *      in vendor/npm, so no npm registry is needed. The development
  *      node_modules is left untouched.
  *   4. Package with electron-builder. Native modules use N-API and ship
@@ -60,7 +60,7 @@ const args = new Set(process.argv.slice(2));
 const require = createRequire(import.meta.url);
 
 /** Native modules kept out of the service bundle and unpacked into staging from vendor/npm. */
-const NATIVE_MODULES = ['better-sqlite3', '@napi-rs/keyring'];
+const NATIVE_MODULES = ['better-sqlite3', '@napi-rs/keyring', 'node-pty'];
 
 /**
  * Optional packages that Nest and the drivers `require` only when installed.
@@ -243,6 +243,22 @@ function pruneForeignPrebuilds() {
   }
 }
 
+/** node-pty too; without its sources, debug symbols and the console host of its own, which is not used. */
+function pruneNodePty() {
+  const root = path.join(stagingDir, 'node_modules/node-pty');
+  const prebuilds = path.join(root, 'prebuilds');
+  const keep = `${targetPlatform}-${targetArch}`;
+  if (!existsSync(path.join(prebuilds, keep))) throw new Error(`node-pty has no prebuilt binary for ${keep}.`);
+
+  for (const folder of readdirSync(prebuilds)) {
+    if (folder !== keep) rmSync(path.join(prebuilds, folder), { recursive: true });
+  }
+  for (const name of readdirSync(path.join(prebuilds, keep))) {
+    if (name.endsWith('.pdb') || name === 'conpty') rmSync(path.join(prebuilds, keep, name), { recursive: true });
+  }
+  for (const name of ['third_party', 'deps', 'src', 'scripts', 'binding.gyp', 'typings']) rmSync(path.join(root, name), { recursive: true, force: true });
+}
+
 const javaBuildDir = path.join(desktopDir, 'build/java');
 const jreBuildDir = path.join(desktopDir, 'build/jre');
 
@@ -336,6 +352,7 @@ async function main() {
   installNativeModules(nativeDependencies);
 
   pruneForeignPrebuilds();
+  pruneNodePty();
 
   const javaReady = prepareJava();
   const bundleJre = javaReady && !args.has('--no-jre');

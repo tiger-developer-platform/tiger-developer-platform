@@ -93,7 +93,7 @@ When packaging, the JDK tools in `bin/` (keytool, jwebserver, etc.) are removed;
 
 ## Vendored npm packages
 
-`better-sqlite3`, `@napi-rs/keyring` (with its binaries for Windows, macOS and Linux on x64/arm64) and `node-addon-api` are installed from tarballs in `vendor/npm/`, because some private registries (e.g. Nexus mirrors) do not carry them. `apps/local-service/package.json` points to them with `file:` specifiers, and `pnpm-workspace.yaml` overrides the dependencies they pull in (keyring's platform packages, `node-addon-api`); keyring binaries for other platforms are dropped. Packaging unpacks the same tarballs into the app, so neither install nor packaging needs these packages from a registry.
+`better-sqlite3`, `@napi-rs/keyring` (with its binaries for Windows, macOS and Linux on x64/arm64), `node-pty` and `node-addon-api` are installed from tarballs in `vendor/npm/`, because some private registries (e.g. Nexus mirrors) do not carry them. `apps/local-service/package.json` points to them with `file:` specifiers, and `pnpm-workspace.yaml` overrides the dependencies they pull in (keyring's platform packages, `node-addon-api`); keyring binaries for other platforms are dropped. Packaging unpacks the same tarballs into the app, so neither install nor packaging needs these packages from a registry.
 
 To update, download the new versions with `npm pack <name>@<version> --pack-destination vendor/npm`, update the file names in both files, remove the old tarballs and run `pnpm install`.
 

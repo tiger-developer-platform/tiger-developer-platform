@@ -17,6 +17,7 @@ import { notesModule } from './modules/notes';
 import type { NotePageTab } from './modules/notes/tabs';
 import { serversModule } from './modules/servers';
 import type { ServersTab } from './modules/servers/tabs';
+import { terminalPanel } from './modules/terminal';
 
 /**
  * Each module's workbench hook, always called in the same order as MODULES.
@@ -36,7 +37,7 @@ function useModules(shell: ShellApi): ModuleWorkbench[] {
 }
 
 function App() {
-  return <Workbench modules={MODULES} useModules={useModules} />;
+  return <Workbench modules={MODULES} useModules={useModules} panel={terminalPanel} />;
 }
 
 export default App;

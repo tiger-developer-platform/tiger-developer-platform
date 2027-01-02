@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { setTimeout as delay } from 'node:timers/promises';
 
+import { commandEnvironment } from '../../../core/shell-environment';
 import { loginPath } from '../mcp/login-path';
 
 /** Longest output kept: the start, and the end, where errors are. */
@@ -28,10 +29,6 @@ const windows = process.platform === 'win32';
 /** The shell commands are written for: the user's own if it understands sh. */
 export const shellName = () => (windows ? 'powershell' : path.basename(posixShell()));
 const posixShell = () => (/\/(zsh|bash)$/.test(process.env.SHELL ?? '') ? process.env.SHELL! : '/bin/sh');
-
-/** Without the variables of the app itself, which hold its session token. */
-export const commandEnvironment = (source: NodeJS.ProcessEnv): NodeJS.ProcessEnv =>
-  Object.fromEntries(Object.entries(source).filter(([name]) => !/^(TIGER_|ELECTRON_|LOCAL_SERVICE_|NODE_OPTIONS$|NODE_ENV$)/i.test(name)));
 
 function start(command: string, cwd: string, env: NodeJS.ProcessEnv): ChildProcess {
   const stdio = ['ignore' as const, 'pipe' as const, 'pipe' as const];

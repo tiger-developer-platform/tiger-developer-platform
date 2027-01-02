@@ -375,6 +375,57 @@ async function stopLocalService() {
 }
 
 // ---------------------------------------------------------------------------
+// Terminals
+// ---------------------------------------------------------------------------
+
+/** The user was asked about programs in the terminals, or nothing ran: the app may end. */
+let terminalsMayEnd = false;
+let askingAboutTerminals = null;
+
+/**
+ * Terminals end with the app. True when none of them runs a program, or when
+ * the user agrees to end it.
+ */
+function askAboutTerminals() {
+  // Without an address the service has not started yet.
+  if (!serviceUrl) terminalsMayEnd = true;
+  if (terminalsMayEnd) return Promise.resolve(true);
+  askingAboutTerminals ??= (async () => {
+    let running;
+    try {
+      const response = await fetch(`${serviceUrl}/terminals/running`, {
+        headers: { Authorization: `Bearer ${sessionToken}` },
+        signal: AbortSignal.timeout(5000),
+      });
+      running = response.ok ? await response.json() : [];
+    } catch {
+      // The service is gone, and its terminals with it.
+      running = [];
+    }
+    if (running.length > 0) {
+      const options = {
+        type: 'warning',
+        buttons: ['Quit', 'Cancel'],
+        defaultId: 1,
+        cancelId: 1,
+        noLink: true,
+        title: 'Programs in the terminal',
+        message: 'Quit and end the programs in the terminal?',
+        detail: running.map(({ name, program }) => `"${program}" is running in ${name}.`).join('\n'),
+      };
+      const window = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
+      const { response } = await (window ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options));
+      if (response !== 0) return false;
+    }
+    terminalsMayEnd = true;
+    return true;
+  })().finally(() => {
+    askingAboutTerminals = null;
+  });
+  return askingAboutTerminals;
+}
+
+// ---------------------------------------------------------------------------
 // UI
 // ---------------------------------------------------------------------------
 
@@ -883,6 +934,8 @@ function createWindow(windowId = null, point = null) {
     });
 
     if (choice === 0) event.preventDefault();
+    // The app stays open, so it asks again about what runs by then.
+    else terminalsMayEnd = false;
   });
 
   window.webContents.on('will-navigate', (event, url) => {
@@ -908,6 +961,14 @@ function createWindow(windowId = null, point = null) {
     });
   } else {
     mainWindow = window;
+    // Where closing the window ends the app. On macOS the terminals go on without it.
+    window.on('close', (event) => {
+      if (process.platform === 'darwin' || terminalsMayEnd) return;
+      event.preventDefault();
+      void askAboutTerminals().then((agreed) => {
+        if (agreed && !window.isDestroyed()) window.close();
+      });
+    });
     window.on('closed', () => {
       mainWindow = null;
       // Their tabs stay stored and return to the main window on the next start.
@@ -985,7 +1046,7 @@ if (!app.requestSingleInstanceLock()) {
         ? await startBundledService()
         : await startDevService();
 
-      initUpdater({ getWindow: () => mainWindow });
+      initUpdater({ getWindow: () => mainWindow, mayQuit: askAboutTerminals });
       createWindow();
       releaseLegacyWindows();
 
@@ -1006,10 +1067,17 @@ if (!app.requestSingleInstanceLock()) {
 let serviceStopped = false;
 
 app.on('before-quit', (event) => {
-  quitting = true;
   if (serviceStopped) return;
 
   event.preventDefault();
+
+  if (!terminalsMayEnd && serviceProcess) {
+    void askAboutTerminals().then((agreed) => agreed && app.quit());
+    return;
+  }
+  // The service is being stopped already.
+  if (quitting) return;
+  quitting = true;
 
   void stopLocalService()
     .catch((error) => console.error('Local Service shutdown failed:', error))

@@ -32,6 +32,7 @@ export function formatShortcut(shortcut: string) {
   if (!isMac) return shortcut;
 
   return shortcut
+    .replace(/Ctrl\+(?=(Shift\+|Alt\+)*`$)/, '⌃')
     .replace('Ctrl+', '⌘')
     .replace('Shift+', '⇧')
     .replace('Alt+', '⌥')

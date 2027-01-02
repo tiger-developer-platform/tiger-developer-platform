@@ -55,6 +55,8 @@ interface SettingsDialogProps {
   settings: AppSettings;
   /** The pages of the module whose sidebar panel is selected, listed under its name. */
   module?: { label: string; sections: SettingsSection[] };
+  /** More pages for every module (the terminal's). */
+  shared?: SettingsSection[];
   /** Id of the page shown first. */
   initialSection?: string;
   onClose: () => void;
@@ -290,14 +292,14 @@ function FontLibrary({
 // Window
 // ---------------------------------------------------------------------------
 
-export default function SettingsDialog({ settings, module, initialSection = 'appearance', onClose, onSave }: SettingsDialogProps) {
+export default function SettingsDialog({ settings, module, shared = [], initialSection = 'appearance', onClose, onSave }: SettingsDialogProps) {
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [section, setSection] = useState(initialSection);
   const groups = [
-    { label: 'General', sections: [...GENERAL_SECTIONS, ...SHARED_PAGES] },
+    { label: 'General', sections: [...GENERAL_SECTIONS, ...shared, ...SHARED_PAGES] },
     ...(module?.sections.length ? [module] : []),
   ];
-  const moduleSection = [...SHARED_PAGES, ...(module?.sections ?? [])].find((item) => item.id === section);
+  const moduleSection = [...shared, ...SHARED_PAGES, ...(module?.sections ?? [])].find((item) => item.id === section);
   /** Unsaved changes of a page that saves on its own (see `SettingsSection.fill`). */
   const unsaved = useRef<string | null>(null);
   const [embedding] = useState<SettingsEmbedding>(() => ({
@@ -353,6 +355,14 @@ export default function SettingsDialog({ settings, module, initialSection = 'app
         onChange: (fontSize: number) => setEditor({ fontSize }),
         min: LIMITS.editorFontSize[0],
         max: LIMITS.editorFontSize[1],
+      };
+    }
+    if (role === 'terminal') {
+      return {
+        value: draft.terminal.fontSize,
+        onChange: (fontSize: number) => setDraft((previous) => ({ ...previous, terminal: { ...previous.terminal, fontSize } })),
+        min: LIMITS.terminalFontSize[0],
+        max: LIMITS.terminalFontSize[1],
       };
     }
     if (role === 'grid') {
@@ -487,7 +497,7 @@ export default function SettingsDialog({ settings, module, initialSection = 'app
               </div>
 
               <div className="space-y-3">
-                {(['ui', 'editor', 'grid', 'code'] as const).map((role) => (
+                {(['ui', 'editor', 'grid', 'code', 'terminal'] as const).map((role) => (
                   <FontRoleRow
                     key={role}
                     role={role}

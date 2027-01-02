@@ -18,7 +18,7 @@ await build({
   // Nest loads these only when they are installed.
   external: [/^@nestjs\/(microservices|websockets)(\/|$)/, /^class-(transformer|validator)/],
   // Native modules of the service's database and credential store, which the tool does not use.
-  resolve: { alias: { 'better-sqlite3': false, '@napi-rs/keyring': false } },
+  resolve: { alias: { 'better-sqlite3': false, '@napi-rs/keyring': false, 'node-pty': false } },
   logLevel: 'warn',
   output: { file: output, format: 'cjs', codeSplitting: false, minify: false, banner: '#!/usr/bin/env node' },
 });

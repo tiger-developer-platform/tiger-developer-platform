@@ -6,9 +6,10 @@ import { MessagingFeatureModule } from './messaging/messaging-feature.module';
 import { MigrationFeatureModule } from './migration/migration-feature.module';
 import { NotesFeatureModule } from './notes/notes-feature.module';
 import { ServersFeatureModule } from './servers/servers-feature.module';
+import { TerminalFeatureModule } from './terminal/terminal-feature.module';
 
 /**
  * Feature modules loaded by the service. A new tool adds its Nest module
  * here; it may use `src/core` but not another feature's files.
  */
-export const FEATURE_MODULES = [DatabaseFeatureModule, HttpFeatureModule, LoadFeatureModule, MessagingFeatureModule, MigrationFeatureModule, NotesFeatureModule, ServersFeatureModule, AiFeatureModule];
+export const FEATURE_MODULES = [DatabaseFeatureModule, HttpFeatureModule, LoadFeatureModule, MessagingFeatureModule, MigrationFeatureModule, NotesFeatureModule, ServersFeatureModule, TerminalFeatureModule, AiFeatureModule];

@@ -15,7 +15,7 @@ import { UpdateIndicator } from '../components/UpdateIndicator';
 import { useAppUpdates } from '../hooks/useAppUpdates';
 import { SettingsContext, useApplyAppearance, useSettings } from '../hooks/useSettings';
 import { readStorage, writeStorage } from '../lib/storage';
-import { Circle, Columns2, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, X, Zap } from '../icons';
+import { Circle, Columns2, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, Terminal, X, Zap } from '../icons';
 import { isExtraWindow, openAppWindow, startHeartbeat, watchExtraWindows } from '../lib/appWindow';
 import type { Group } from '../lib/editorGroups';
 import { DEFAULT_LAYOUT, setLayout, useLayoutSizes } from '../lib/layout';
@@ -30,7 +30,9 @@ import type {
   QuickOpenState,
   ShellApi,
   WorkbenchModule,
+  WorkbenchPanel,
 } from './types';
+import { usePanel } from './usePanel';
 import { useTabStore } from './useTabStore';
 
 const desktop = window.desktopAPI;
@@ -51,13 +53,16 @@ interface WorkbenchProps {
    * cannot be called in a loop over a prop).
    */
   useModules: (shell: ShellApi) => ModuleWorkbench[];
+  /** The panel at the bottom; only in the main window. */
+  panel?: WorkbenchPanel;
 }
 
 /**
  * The window: title bar and menus, sidebar, one or two tab groups, status bar,
  * Settings, About and Quick Open. What is inside comes from the modules.
  */
-export default function Workbench({ modules, useModules }: WorkbenchProps) {
+export default function Workbench({ modules, useModules, panel: bottomPanel }: WorkbenchProps) {
+  const panel = isExtraWindow ? undefined : bottomPanel;
   const { settings, updateSettings } = useSettings();
   const theme = useResolvedTheme(settings.theme);
   useApplyAppearance(settings);
@@ -101,6 +106,8 @@ export default function Workbench({ modules, useModules }: WorkbenchProps) {
   /** Page the Settings window opens on (null: the first one). */
   const [settingsPage, setSettingsPage] = useState<string | null>(null);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const { ref: panelRef, ...panelState } = usePanel();
+  const mainRef = useRef<HTMLElement>(null);
   const appUpdates = useAppUpdates();
   const layout = useLayoutSizes();
   const editorAreaRef = useRef<HTMLDivElement>(null);
@@ -368,6 +375,8 @@ export default function Workbench({ modules, useModules }: WorkbenchProps) {
             )
           : []),
         ...contributions.flatMap((module) => module.menus?.viewPanels ?? []),
+        // Opened by the app-wide key handler below, also from inside the panel.
+        ...(panel ? [{ label: panel.label, shortcut: key('toggleTerminal'), checked: panelState.open, onSelect: () => (panelState.open ? panelState.hide() : panelState.show()) } satisfies MenuEntry] : []),
         { separator: true },
         // Opened by the app-wide key handler below (also in the browser), so not `global` here.
         { label: 'Quick Open…', shortcut: key('quickOpen'), onSelect: () => setQuickOpen({ query: '' }) },
@@ -451,10 +460,14 @@ export default function Workbench({ modules, useModules }: WorkbenchProps) {
   // Quick Open (Ctrl+P), command palette (Ctrl+Shift+P) and split (app-wide keys)
   // ---------------------------------------------------------------------------
 
-  const appKeys = useRef({ open: key('quickOpen'), commands: key('commandPalette'), split: key('splitEditor') });
+  const appKeys = useRef({ open: key('quickOpen'), commands: key('commandPalette'), split: key('splitEditor'), panel: key('toggleTerminal') });
   const splitActiveTab = useRef(() => undefined as void);
+  const panelKey = useRef(() => undefined as void);
   useEffect(() => {
-    appKeys.current = { open: key('quickOpen'), commands: key('commandPalette'), split: key('splitEditor') };
+    appKeys.current = { open: key('quickOpen'), commands: key('commandPalette'), split: key('splitEditor'), panel: key('toggleTerminal') };
+    panelKey.current = () => {
+      if (panel) panelState.toggle();
+    };
     splitActiveTab.current = () => {
       if (activeTab) splitTab(activeTab.id);
     };
@@ -464,7 +477,15 @@ export default function Workbench({ modules, useModules }: WorkbenchProps) {
       if (event.repeat) return;
       const pressed = shortcutFromEvent(event, window.desktopAPI?.platform === 'darwin');
       if (!pressed) return;
-      const { open, commands, split } = appKeys.current;
+      const { open, commands, split, panel: panelShortcut } = appKeys.current;
+      if (panelShortcut && pressed === panelShortcut) {
+        event.preventDefault();
+        event.stopPropagation();
+        panelKey.current();
+        return;
+      }
+      // Ctrl with one key belongs to the program in the terminal (on macOS the app's keys use Cmd).
+      if (/^Ctrl\+.$/.test(pressed) && !event.metaKey && (event.target as Element | null)?.closest?.('[data-terminal]')) return;
       if (split && pressed === split) {
         event.preventDefault();
         event.stopPropagation();
@@ -585,6 +606,18 @@ export default function Workbench({ modules, useModules }: WorkbenchProps) {
             <div className="flex items-center gap-1">
               <UpdateIndicator updates={appUpdates} />
 
+              {panel && (
+                <button
+                  type="button"
+                  onClick={() => (panelState.open ? panelState.hide() : panelState.show())}
+                  title={`${panelState.open ? 'Hide' : 'Show'} ${panel.label.toLowerCase()}${key('toggleTerminal') ? ` (${formatShortcut(key('toggleTerminal')!)})` : ''}`}
+                  aria-pressed={panelState.open}
+                  className={`p-1.5 rounded-md hover:bg-(--c-292e39) ${panelState.open ? 'text-white' : 'text-gray-400'}`}
+                >
+                  <Terminal size={16} />
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => shell.openSettings()}
@@ -653,8 +686,8 @@ export default function Workbench({ modules, useModules }: WorkbenchProps) {
             )}
 
             {/* Main workspace: one or two tab groups side by side (split editor). */}
-            <main className="flex-1 min-w-0 flex flex-col">
-              <div className="flex shrink-0">
+            <main ref={mainRef} className="flex-1 min-w-0 flex flex-col">
+              <div className={panelState.open && panelState.maximized ? 'hidden' : 'flex shrink-0'}>
                 {([0, 1] as const)
                   .filter((group) => group === 0 || groups.split)
                   .map((group) => (
@@ -714,7 +747,7 @@ export default function Workbench({ modules, useModules }: WorkbenchProps) {
               {/* Tabs stay mounted (editor history, viewer state): only their position changes with the split. */}
               <div
                 ref={editorAreaRef}
-                className="relative flex-1 min-h-0"
+                className={panelState.open && panelState.maximized ? 'hidden' : 'relative flex-1 min-h-0'}
                 onDragOver={(event) => {
                   if (!event.dataTransfer.types.includes(TAB_DRAG_TYPE)) return;
                   event.preventDefault();
@@ -805,6 +838,37 @@ export default function Workbench({ modules, useModules }: WorkbenchProps) {
                   />
                 )}
               </div>
+
+              {panel && panelState.open && !panelState.maximized && (
+                <ResizeHandle
+                  orientation="horizontal"
+                  label={`Resize ${panel.label}`}
+                  onResize={(y) => {
+                    const rect = mainRef.current?.getBoundingClientRect();
+                    if (rect && rect.height > 0) setLayout({ panelRatio: (rect.bottom - y) / rect.height });
+                  }}
+                  onStep={(delta) => setLayout({ panelRatio: layout.panelRatio - delta / (mainRef.current?.clientHeight || 800) })}
+                  onReset={() => setLayout({ panelRatio: DEFAULT_LAYOUT.panelRatio })}
+                />
+              )}
+              {panel && panelState.mounted && (
+                <section
+                  ref={panelRef}
+                  aria-label={panel.label}
+                  className={panelState.open ? `min-h-0 border-t border-(--c-292d36) ${panelState.maximized ? 'flex-1' : 'shrink-0'}` : 'hidden'}
+                  style={panelState.maximized ? undefined : { height: `${layout.panelRatio * 100}%` }}
+                >
+                  <panel.Component
+                    settings={settings}
+                    visible={panelState.open}
+                    focusRequest={panelState.focusRequest}
+                    maximized={panelState.maximized}
+                    onToggleMaximized={() => panelState.setMaximized((maximized) => !maximized)}
+                    onHide={panelState.hide}
+                    openSettings={shell.openSettings}
+                  />
+                </section>
+              )}
             </main>
           </div>
 
@@ -843,6 +907,7 @@ export default function Workbench({ modules, useModules }: WorkbenchProps) {
               initialSection={settingsPage ?? undefined}
               settings={settings}
               module={settingsModule}
+              shared={panel?.settingsSection ? [panel.settingsSection] : undefined}
               onClose={() => setSettingsOpen(false)}
               onSave={(next) => {
                 updateSettings(next);

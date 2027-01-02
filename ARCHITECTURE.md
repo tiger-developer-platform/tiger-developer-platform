@@ -44,6 +44,11 @@ modules/
     messaging-feature.module.ts  Brokers and their messages (/messaging/connections), list of drivers
     messaging-driver.ts      What a messaging system must be able to do (MessagingDriver)
     kafka/                   The Kafka driver
+  terminal/
+    terminal-feature.module.ts  Shells of the panel at the bottom (/terminals)
+    terminals.service.ts     Opens, feeds, resizes and ends them, and streams their output
+    shells.ts                Finds the shells of the computer
+    running-programs.ts      Which terminals run a program
   servers/
     servers-feature.module.ts  Servers on this computer (/servers), list of recipes
     server-recipe.ts         What the app must know of a kind of server (ServerRecipe)
@@ -133,6 +138,9 @@ modules/
     tabs.ts           The "messaging:destination", "messaging:groups" and "messaging:compose" tab kinds
     lib/              Formatting of values, drafts of messages
     components/       Tree, connection dialog, messages, one message, consumer groups, composer
+  terminal/
+    index.ts          terminalPanel (a WorkbenchPanel, not a module with tabs)
+    lib/terminalStore.ts The xterm terminals of the page and the stream that feeds them
   servers/
     index.ts          serversModule
     useServersWorkbench.tsx  Tabs, and creating, starting, stopping and deleting servers
@@ -296,6 +304,17 @@ To add a server: write its recipe and add it to `SERVER_RECIPES` in `servers-fea
 - **Starting** answers at once; the state (`installing`, `starting`, `running`, `stopping`, `stopped`, `failed`) tells how it goes. A server is running when its port is open and the recipe's `ready` agrees. The running program is compared with the saved settings to tell that a restart is needed.
 - **Log**: every line has a number, and the UI asks for those after the last one it has.
 - **Kafka** runs as a single KRaft process, and before 3.3 as a broker with its own ZooKeeper, started with the bundled Java directly, without its scripts. **PostgreSQL** gets UTF-8 and a locale that does not depend on the system.
+
+## Terminal
+
+The terminal is a `WorkbenchPanel`, given to the workbench in `src/App.tsx`. The workbench draws the panel, its handle, button and shortcut (`usePanel.ts`); what is in it comes from `modules/terminal`. Extra windows do not have it.
+
+- **Shells** run in the service with `node-pty`, which is vendored and used with its prebuilt binaries. It is the 1.2 beta, as 1.1 has none for Linux. The package is kept outside of the asar archive: macOS starts its `spawn-helper`, and on Windows it starts a thread from a file of its own.
+- **Output** of all terminals goes through one NDJSON stream (`GET /terminals/events`), as a browser opens only six connections to an address. It starts with what each terminal has shown so far (the last million characters), so a page that loads again goes on where it was. While that is drawn, what xterm answers is not sent to the shell.
+- **Back pressure**: the page reads on when it has drawn enough, the service then pauses the shell, and the program waits.
+- **Input** is sent by one request at a time (`inputQueue.ts`), which keeps its order.
+- **Ending**: the page (`GET /terminals/running`) and, before the app quits or an update is installed, the main process (`askAboutTerminals`) ask about running programs. On macOS and Linux that is the foreground group of the terminal, on Windows a process below the shell.
+- **Access**: without a session token, as in a service started alone in development, no terminal opens.
 
 ## Adding a module
 

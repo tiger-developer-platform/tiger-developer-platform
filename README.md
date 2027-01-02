@@ -22,6 +22,7 @@
   <a href="#load-testing">Load testing</a> ·
   <a href="#messaging">Messaging</a> ·
   <a href="#servers">Servers</a> ·
+  <a href="#terminal">Terminal</a> ·
   <a href="#notes">Notes</a> ·
   <a href="#ai-chat">AI chat</a> ·
   <a href="#security-and-privacy">Security</a> ·
@@ -41,6 +42,7 @@ Tiger Developer Platform brings the tools developers reach for every day into on
 - **Load testing**: HTTP test scenarios run by many virtual users at once, with live response times, throughput and errors, thresholds, run history and comparison, and JMeter test plan import. Scenarios and load tests also run [from the command line](#command-line).
 - **Messaging**: Apache Kafka topics, messages and consumer groups: look at messages without consuming them, follow new ones live, send, and return failed messages to where they came from.
 - **Servers**: installs Apache Kafka and PostgreSQL in the version you choose, or uses the ones you already have, starts and stops them with one click, and shows their logs live. Without Docker.
+- **Terminal**: the shells of your computer, such as PowerShell, CMD, Git Bash, WSL, zsh or bash, in tabs at the bottom of the window.
 - **Notes**: notebooks with sections of rich-text pages, with task lists, tables, code and images.
 - **AI chat** (optional): ask the model of your choice about your queries, schemas, requests, load tests, notes and files, with your own account or a model on your computer.
 
@@ -260,6 +262,16 @@ Runs servers for development on your own computer, in a tool of its own in the l
 - **Only for this computer**: servers listen on `127.0.0.1`. They stop when the app closes, also when it crashes, and their data stays. They do not start by themselves with the app.
 - **Deleting** a server deletes its data too, and the program files when no other server uses them.
 
+## Terminal
+
+A panel at the bottom of the window, next to the tabs of every tool. The button at the top right opens and hides it, and so does **Ctrl+`** (also on a Mac; on keyboards without this character it is the key at its place on a US keyboard, and can be changed under **Settings → Shortcuts**). When the panel is open but the focus is elsewhere, the shortcut goes to it.
+
+- **Several terminals** in tabs: **+** opens the default shell, the arrow beside it lists those found on your computer: PowerShell 7, Windows PowerShell, Command Prompt, Git Bash and the Linux distributions of WSL on Windows; zsh, bash, fish, PowerShell and Nushell on macOS and Linux. Double-click a tab to rename it.
+- **Everything a terminal does**: colors, programs that use the whole screen such as `vim`, and the mouse in them. Ctrl+click (⌘+click on a Mac) opens a link. **Ctrl+F** (⌘F) searches the output.
+- **Copy and paste** on Windows and Linux: Ctrl+C copies when text is selected and stops the program otherwise; Ctrl+V pastes. Or right-click.
+- **Hidden is not closed**: programs go on while the panel is hidden or the page loads again. They end with the app. Before you close a terminal or the app while a program runs in one, you are asked; a program inside WSL is not recognized.
+- **Settings → Terminal** has the default shell, the start folder, the font size, the scrollback and the cursor; the font is under **Settings → Fonts**.
+
 A server is not added to the connections of Databases or Messaging; add it there with the address on its page. Topics for a new Kafka can be created in Messaging. Kafka is a single broker without TLS or sign-in, and PostgreSQL comes without extra extensions such as PostGIS. Another version can be given to a server with **Change Program…**; its data stays, but an older version may not read it, and PostgreSQL reads only data of the same major version.
 
 The Kafka project does not support running brokers on Windows, where Kafka can stop when it deletes old messages. So there, messages are kept for ever unless you change it, and compacted topics are not cleaned up; deleting a topic can still stop the broker.
@@ -331,6 +343,7 @@ Off until you set up a provider in **Settings → AI assistance**: Anthropic (Cl
 - **Secrets**: database passwords are kept in the OS credential store (Keychain, Windows Credential Manager, Secret Service). Secret HTTP variables, tokens, passwords, API keys and client secrets are stored encrypted with a key held in the credential store. Passwords and private keys of messaging connections and passwords of servers are stored the same way. OAuth access tokens never leave the local service, and history keeps no secrets. Notes are stored as plain text in the app's database, so keep passwords out of them.
 - **Local service**: the UI talks to the service over `127.0.0.1` with a per-session token.
 - **Servers on this computer**: downloads are checked against the checksum their publisher gives; for a file or an installation you choose yourself there is no such check. PostgreSQL itself publishes no plain archives, so they come from the [postgresql-binaries](https://github.com/theseus-rs/postgresql-binaries) project, which builds them from the official source. The servers run with your rights and can be reached only from this computer, but by every program on it: Kafka has no sign-in, and PostgreSQL only when you give it a password, which is stored like the other secrets.
+- **Terminal**: shells run with your rights and get your environment, but not the app's own variables. The service opens one only for the app's own window, which has the session token. AI chat cannot see the terminals or write to them.
 - **Script sandbox**: pre-request scripts run in a QuickJS interpreter compiled to WebAssembly, with memory and time limits and no access to the app, its storage or the network other than `tdp.sendRequest`. Imports that contain scripts are flagged so you can review them first.
 - **Safe database work**: read-only connections are enforced by the service, for databases and messaging, and risky statements are confirmed before they run.
 

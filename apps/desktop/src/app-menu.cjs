@@ -12,13 +12,13 @@ const APP_ROLES = ['about', 'updates', 'settings'];
 const KEY = /^([A-Z0-9]|F([1-9]|1\d|2[0-4])|[-=,.;/\\[\]'`]|Enter|Tab|Space|Escape|Backspace|Delete|Insert|Home|End|PageUp|PageDown|Up|Down|Left|Right)$/;
 const MAX_ENTRIES = 200;
 
-/** "Ctrl+Shift+N" → "Cmd+Shift+N"; undefined for what macOS would not take. */
+/** "Ctrl+Shift+N" → "Cmd+Shift+N" (not with `, as Cmd+` switches windows); undefined for what macOS would not take. */
 function acceleratorOf(shortcut) {
   if (typeof shortcut !== 'string' || !shortcut) return undefined;
   const parts = shortcut.split('+');
   const key = parts.pop();
   if (!KEY.test(key) || !parts.every((part) => ['Ctrl', 'Shift', 'Alt'].includes(part))) return undefined;
-  return [...parts.map((part) => (part === 'Ctrl' ? 'Cmd' : part)), key].join('+');
+  return [...parts.map((part) => (part !== 'Ctrl' ? part : key === '`' ? 'Ctrl' : 'Cmd')), key].join('+');
 }
 
 /** Keeps only what a menu may have. */

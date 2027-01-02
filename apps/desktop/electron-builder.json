@@ -14,7 +14,8 @@
   "artifactName": "Tiger-Developer-Platform-${version}-${arch}.${ext}",
   "asar": true,
   "asarUnpack": [
-    "**/*.node"
+    "**/*.node",
+    "node_modules/node-pty/**"
   ],
   "npmRebuild": false,
   "publish": {

@@ -150,12 +150,13 @@ export async function requestBlob(endpoint: string, options: RequestInit = {}): 
 
 /**
  * Endpoint returning an NDJSON stream: each line is parsed and passed to
- * `onEvent`. Error responses before the stream starts become an ApiError, as in `request`.
+ * `onEvent`; a promise it returns is waited for before more is read. Error
+ * responses before the stream starts become an ApiError, as in `request`.
  */
 export async function requestStream<T>(
   endpoint: string,
   options: RequestInit,
-  onEvent: (event: T) => void,
+  onEvent: (event: T) => void | Promise<void>,
 ): Promise<void> {
   const response = await send(endpoint, options);
   if (!response.body) return;
@@ -170,13 +171,16 @@ export async function requestStream<T>(
     let newline = buffer.indexOf('\n');
     while (newline !== -1) {
       const line = buffer.slice(start, newline);
-      if (line.trim()) onEvent(JSON.parse(line) as T);
+      if (line.trim()) {
+        const busy = onEvent(JSON.parse(line) as T);
+        if (busy) await busy;
+      }
       start = newline + 1;
       newline = buffer.indexOf('\n', start);
     }
     buffer = buffer.slice(start);
   }
-  if (buffer.trim()) onEvent(JSON.parse(buffer) as T);
+  if (buffer.trim()) await onEvent(JSON.parse(buffer) as T);
 }
 
 export function jsonBody(payload: unknown): Pick<RequestInit, 'body'> {

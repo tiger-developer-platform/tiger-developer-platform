@@ -1,0 +1,4 @@
+/* xterm's own black shows as a thin line around the terminal when its size has a fraction. */
+[data-terminal] .xterm .xterm-viewport {
+  background-color: transparent;
+}
