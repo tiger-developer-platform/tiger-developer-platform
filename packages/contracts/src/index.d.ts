@@ -107,7 +107,7 @@ export type UpdateCollectionPayload = Partial<CreateCollectionPayload> & {
 };
 
 /** What can be grouped besides database connections, which have collections of their own. */
-export type CollectionScope = 'messaging' | 'servers';
+export type CollectionScope = 'messaging' | 'servers' | 'projects';
 
 /** A group in the sidebar of a module. */
 export interface ItemCollection {
@@ -118,7 +118,7 @@ export interface ItemCollection {
   sortOrder: number;
 }
 
-/** Moves a server or a messaging connection; null: out of every collection. */
+/** Moves a server, a messaging connection or a project; null: out of every collection. */
 export interface MoveToCollectionPayload {
   collectionId: string | null;
 }
@@ -2901,4 +2901,79 @@ export interface RunningTerminal {
   id: string;
   name: string;
   program: string;
+}
+
+// ---------------------------------------------------------------------------
+// Projects: folders with source code. Paths in a project use "/" and begin at its folder ("" is the folder itself).
+// ---------------------------------------------------------------------------
+
+export type ProjectKind = 'nestjs' | 'nextjs' | 'angular' | 'react' | 'vue' | 'node' | 'java' | 'dotnet' | 'python' | 'go' | 'rust' | 'php';
+
+export interface Project {
+  id: string;
+  name: string;
+  /** Full path of the folder. */
+  path: string;
+  collectionId: string | null;
+  /** Found by its files; null when it is not known. */
+  kind: ProjectKind | null;
+  /** The folder is not there now. */
+  missing: boolean;
+}
+
+export interface AddProjectPayload {
+  path: string;
+  /** Default: the name of the folder. */
+  name?: string;
+  collectionId?: string | null;
+}
+
+export interface ProjectEntry {
+  name: string;
+  folder: boolean;
+}
+
+export interface ProjectFolder {
+  path: string;
+  /** Folders first; null when the folder cannot be read. */
+  entries: ProjectEntry[] | null;
+  /** Entries left out, as there are too many. */
+  more: number;
+}
+
+export interface ProjectFile {
+  /** The bytes of the file, in base64. */
+  data: string;
+  /** Changes with the contents. */
+  version: string;
+  /** Changes when the file is written; cheap to ask for. */
+  stamp: string;
+}
+
+export interface SaveProjectFilePayload {
+  path: string;
+  data: string;
+  /** The version it was read in; null for a file that must not exist yet. The file is not saved if it is another one now. */
+  version: string | null;
+  /** Saves it in any case. */
+  overwrite?: boolean;
+}
+
+export type SavedProjectFile = Omit<ProjectFile, 'data'>;
+
+export interface ProjectFileRef {
+  projectId: string;
+  path: string;
+}
+
+/** `stamp` is null when the file is gone. */
+export interface ProjectFileStamp extends ProjectFileRef {
+  stamp: string | null;
+}
+
+/** Files of a project for Quick Open. */
+export interface ProjectFileList {
+  files: string[];
+  /** There are more files than are listed. */
+  truncated: boolean;
 }

@@ -693,6 +693,13 @@ ipcMain.handle('tiger:sql-reveal', (event, filePath) => {
   }
 });
 
+/** A file or folder deleted in a project: it can be restored from the trash. */
+ipcMain.handle('tiger:trash', async (event, filePath) => {
+  checkSender(event);
+  if (typeof filePath !== 'string' || !path.isAbsolute(filePath) || path.dirname(filePath) === filePath) throw new Error('This cannot be deleted.');
+  await shell.trashItem(path.normalize(filePath));
+});
+
 // ---------------------------------------------------------------------------
 // Custom title bar and menu (IPC from the UI)
 // ---------------------------------------------------------------------------

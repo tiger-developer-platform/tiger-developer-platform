@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { AlertTriangle, Info } from '../icons';
-import { settleDialog, subscribeDialogs, type DialogRequest } from '../lib/dialogs';
+import { settleDialog, subscribeDialogs, type DialogAnswer, type DialogRequest } from '../lib/dialogs';
 import { primaryButtonClass, secondaryButtonClass } from './Modal';
 
 const APP_NAME = 'Tiger Developer Platform';
@@ -19,7 +19,8 @@ export default function DialogHost() {
 function ConfirmWindow({ request }: { request: DialogRequest }) {
   const confirmRef = useRef<HTMLButtonElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
-  const answer = (confirmed: boolean) => settleDialog(request.id, confirmed);
+  const otherRef = useRef<HTMLButtonElement>(null);
+  const answer = (value: DialogAnswer) => settleDialog(request.id, value);
   const alert = request.kind === 'alert';
   // A blank line separates the question from its details.
   const [message, ...rest] = request.message.split(/\n\s*\n/);
@@ -37,8 +38,8 @@ function ConfirmWindow({ request }: { request: DialogRequest }) {
         event.stopImmediatePropagation();
         settleDialog(request.id, alert);
       } else if (event.key === 'Tab') {
-        // Focus stays on the two buttons.
-        const buttons = [cancelRef.current, confirmRef.current].filter(Boolean) as HTMLElement[];
+        // Focus stays on the buttons.
+        const buttons = [otherRef.current, cancelRef.current, confirmRef.current].filter(Boolean) as HTMLElement[];
         const index = buttons.indexOf(document.activeElement as HTMLElement);
         event.preventDefault();
         buttons[(index + (event.shiftKey ? buttons.length - 1 : 1)) % buttons.length]?.focus();
@@ -86,6 +87,11 @@ function ConfirmWindow({ request }: { request: DialogRequest }) {
           </div>
         </div>
         <div className="flex justify-end gap-2 border-t border-(--c-2b303b) bg-(--c-171b24) px-5 py-3">
+          {request.otherLabel && (
+            <button ref={otherRef} type="button" onClick={() => answer('other')} className={`mr-auto ${secondaryButtonClass}`}>
+              {request.otherLabel}
+            </button>
+          )}
           {!alert && (
             <button ref={cancelRef} type="button" onClick={() => answer(false)} className={secondaryButtonClass}>
               {request.cancelLabel ?? 'Cancel'}

@@ -67,7 +67,9 @@ export default function Workbench({ modules, useModules, panel: bottomPanel }: W
   const theme = useResolvedTheme(settings.theme);
   useApplyAppearance(settings);
 
-  const [sidebarModule, setSidebarModule] = useState<string | null>(() => readStorage<string | null>(SIDEBAR_KEY, null));
+  /** The module of the default tab: also its panel is shown at first, and its palette lists the commands. */
+  const mainIndex = Math.max(0, modules.findIndex((item) => item.createDefaultTab));
+  const [sidebarModule, setSidebarModule] = useState<string | null>(() => readStorage<string | null>(SIDEBAR_KEY, null) ?? modules[mainIndex].id);
   useEffect(() => writeStorage(SIDEBAR_KEY, sidebarModule), [sidebarModule]);
   /**
    * With this setting, the module of the sidebar is the only one whose tabs are
@@ -79,8 +81,8 @@ export default function Workbench({ modules, useModules, panel: bottomPanel }: W
   const tabs = useTabStore<BaseTab>({
     kinds: modules.flatMap((module) => module.tabKinds),
     createDefaultTab: (first) => {
-      const module = modules.find((item) => item.createDefaultTab);
-      if (!module?.createDefaultTab) throw new Error('No module opens a default tab.');
+      const module = modules[mainIndex];
+      if (!module.createDefaultTab) throw new Error('No module opens a default tab.');
       return module.createDefaultTab(first);
     },
     scope: tabsPerModule
@@ -163,11 +165,12 @@ export default function Workbench({ modules, useModules, panel: bottomPanel }: W
     },
     quickOpen,
     setQuickOpen,
+    openTerminal: panel ? panelState.openFolder : undefined,
   };
 
   const contributions = useModules(shell);
   const ownerOf = (tab: BaseTab) => contributions.find((module) => module.owns(tab));
-  const primary = contributions[0];
+  const primary = contributions[mainIndex];
   /** Sidebar panels of the modules, in module order. */
   const sidebars = contributions.flatMap((module, index) =>
     module.sidebar ? [{ moduleId: modules[index].id, ...module.sidebar }] : [],
@@ -204,10 +207,10 @@ export default function Workbench({ modules, useModules, panel: bottomPanel }: W
     for (const id of ids) await closeTab(id);
   };
 
-  /** A new tab of the module that owns `beside` (or the first module, or the one whose tabs are shown). */
-  const newTab = (beside?: BaseTab) => {
+  /** A new tab of the module that owns `beside` (or the main module, or the one whose tabs are shown). */
+  const newTab = (beside?: BaseTab, split = false) => {
     const fallback = tabsPerModule ? contributions[modules.indexOf(currentModule)] : primary;
-    return ((beside && ownerOf(beside)) || fallback).newTab(beside);
+    return ((beside && ownerOf(beside)) || fallback).newTab(beside, split);
   };
 
   /**
@@ -223,7 +226,8 @@ export default function Workbench({ modules, useModules, panel: bottomPanel }: W
       tabs.moveTabToGroup(id, from === 0 ? 1 : 0);
       return;
     }
-    const created = newTab(tab);
+    const created = newTab(tab, true);
+    if (created === null) return;
     tabs.moveTabToGroup(created, from === 0 ? 1 : 0);
   };
 
@@ -551,7 +555,13 @@ export default function Workbench({ modules, useModules, panel: bottomPanel }: W
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quickOpen]);
 
-  const quickOpenHost = contributions.find((module) => module.renderQuickOpen);
+  /** The palette that is shown: the selected sidebar panel's, if it has one; the commands are always in the main module's. */
+  const quickOpenHost = (() => {
+    const hosts = contributions.flatMap((module, index) => (module.renderQuickOpen ? [{ id: modules[index].id, module }] : []));
+    const commands = quickOpen?.query.startsWith('>') || quickOpen?.scope;
+    const wanted = quickOpen?.moduleId ?? (sidebarOpen ? sidebar?.moduleId : undefined);
+    return ((!commands && hosts.find(({ id }) => id === wanted)) || (hosts.find(({ id }) => id === modules[mainIndex].id) ?? hosts[0]))?.module;
+  })();
 
   return (
     <SettingsContext.Provider value={settings}>
@@ -592,7 +602,7 @@ export default function Workbench({ modules, useModules, panel: bottomPanel }: W
               >
                 <Search size={13} className="shrink-0" />
                 <span className="flex-1 truncate text-left">
-                  {activeTabTitle && showMenuBar ? activeTabTitle : (primary?.searchPlaceholder ?? 'Search…')}
+                  {activeTabTitle && showMenuBar ? activeTabTitle : (quickOpenHost?.searchPlaceholder ?? 'Search…')}
                 </span>
                 {key('quickOpen') && (
                   <kbd className="shrink-0 text-[10.5px] text-gray-500">{formatShortcut(key('quickOpen')!)}</kbd>
@@ -862,6 +872,7 @@ export default function Workbench({ modules, useModules, panel: bottomPanel }: W
                     settings={settings}
                     visible={panelState.open}
                     focusRequest={panelState.focusRequest}
+                    folderRequest={panelState.folderRequest}
                     maximized={panelState.maximized}
                     onToggleMaximized={() => panelState.setMaximized((maximized) => !maximized)}
                     onHide={panelState.hide}

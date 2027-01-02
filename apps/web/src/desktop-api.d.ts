@@ -98,6 +98,8 @@ declare global {
         /** Renames the file in its folder (adds .sql when there is no script extension). */
         rename: (options: { filePath: string; name: string }) => Promise<DesktopSavedFile>;
         reveal: (filePath: string) => Promise<void>;
+        /** Moves a file or folder to the trash; fails where there is none. */
+        trash: (filePath: string) => Promise<void>;
         pathFor: (file: File) => string | null;
       };
       /** Window command from the title bar menu. */

@@ -320,7 +320,7 @@ export default function TabsBar({
                   className="h-6 w-40 rounded border border-blue-500 bg-(--c-171b24) px-1.5 text-xs text-(--c-e5e7eb) outline-none"
                 />
               ) : (
-                <span className="min-w-0 flex-1 truncate">{presentation.label}</span>
+                <span className={`min-w-0 flex-1 truncate ${presentation.preview ? 'italic' : ''}`}>{presentation.label}</span>
               )}
 
               {environment && (

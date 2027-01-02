@@ -1,6 +1,6 @@
 # Architecture
 
-Tiger Developer Platform is built as a **core** (the shell every tool shares) plus **modules** (one per tool). There are eight modules: `database`, `migration` (copies tables between databases), `http` (an API client), `load` (load tests of HTTP scenarios), `messaging` (message brokers, now Kafka), `servers` (installs and runs Kafka and PostgreSQL on this computer), `notes` and `chat` (AI chat). New tools are added as new modules next to them, without changing the core.
+Tiger Developer Platform is built as a **core** (the shell every tool shares) plus **modules** (one per tool). There are nine modules: `database`, `migration` (copies tables between databases), `http` (an API client), `load` (load tests of HTTP scenarios), `messaging` (message brokers, now Kafka), `servers` (installs and runs Kafka and PostgreSQL on this computer), `projects` (folders with source code and an editor), `notes` and `chat` (AI chat). New tools are added as new modules next to them, without changing the core.
 
 ## The rule
 
@@ -25,7 +25,7 @@ core/
   core.module.ts      CoreModule: StorageModule and BackupModule (global) + CredentialModule
   storage/            App SQLite database (StorageService) and its migrations
   credentials/        OS keychain access for saved secrets, and SecretVault (encrypts larger ones)
-  item-collections/   Collections that group servers and messaging connections (/item-collections)
+  item-collections/   Collections that group servers, messaging connections and projects (/item-collections)
   backup/             One-file backups and restoring them (/backup)
   auth/               Session token guard (every request from the desktop shell)
   lifecycle.ts        Shutdown handling, process-memory reporting
@@ -44,6 +44,12 @@ modules/
     messaging-feature.module.ts  Brokers and their messages (/messaging/connections), list of drivers
     messaging-driver.ts      What a messaging system must be able to do (MessagingDriver)
     kafka/                   The Kafka driver
+  projects/
+    projects-feature.module.ts  Folders with source code (/projects)
+    projects.service.ts      The list of projects
+    project-files.ts         Reading, saving, moving and deleting files in one project
+    file-list.ts             Files for Quick Open, from Git where there is a repository
+    project-kind.ts          What a project is made with
   terminal/
     terminal-feature.module.ts  Shells of the panel at the bottom (/terminals)
     terminals.service.ts     Opens, feeds, resizes and ends them, and streams their output
@@ -138,6 +144,12 @@ modules/
     tabs.ts           The "messaging:destination", "messaging:groups" and "messaging:compose" tab kinds
     lib/              Formatting of values, drafts of messages
     components/       Tree, connection dialog, messages, one message, consumer groups, composer
+  projects/
+    index.ts          projectsModule
+    useProjectsWorkbench.tsx  Tabs, and everything done with files and projects
+    useProjects.ts    The projects and the open folders of the tree (polled while it is shown)
+    lib/documents.ts  The open files: CodeMirror views, drafts, saving, changes on disk
+    tabs.ts           The "projects:file" tab kind
   terminal/
     index.ts          terminalPanel (a WorkbenchPanel, not a module with tabs)
     lib/terminalStore.ts The xterm terminals of the page and the stream that feeds them
@@ -304,6 +316,17 @@ To add a server: write its recipe and add it to `SERVER_RECIPES` in `servers-fea
 - **Starting** answers at once; the state (`installing`, `starting`, `running`, `stopping`, `stopped`, `failed`) tells how it goes. A server is running when its port is open and the recipe's `ready` agrees. The running program is compared with the saved settings to tell that a restart is needed.
 - **Log**: every line has a number, and the UI asks for those after the last one it has.
 - **Kafka** runs as a single KRaft process, and before 3.3 as a broker with its own ZooKeeper, started with the bundled Java directly, without its scripts. **PostgreSQL** gets UTF-8 and a locale that does not depend on the system.
+
+## Projects
+
+`projects` (migration 30) holds name, folder and collection. Paths in the API are relative to the project, with "/"; `ProjectFiles.resolve` refuses any part that could lead out of it. Links in a project are followed, but deleting one deletes only the link. Like the terminal, the API needs a session token.
+
+- **Files** travel as base64, so the service knows nothing of encodings: `lib/encoding.ts` decodes and encodes. `version` is a hash of the contents, `stamp` the time and size. A save names the version it began with; if the file is another one by then the answer is 409 with `FILE_CHANGED`, and the editor shows the choice. Files are written in place, which keeps permissions and links.
+- **Open files** live in `lib/documents.ts`, outside of React, by tab id. Tabs hold a `draft` of unsaved text (up to 300,000 characters), written with the workspace; `serialize` takes the current one. Every two seconds the stamps of the open files are compared.
+- **Languages** are loaded when the first file of them opens. To add one: `lib/languages.ts`.
+- **Quick Open**: a module can have its own palette (`renderQuickOpen`); the one of the selected sidebar panel is shown. Commands (">") are always in that of the module with the default tab (`database`).
+- **Trash**: moving to it needs Electron (`tiger:trash` in `main.cjs`). Where it fails, the user is asked before the service deletes for good.
+- **Open in Terminal** goes through the shell (`ShellApi.openTerminal`), as modules do not know the panel.
 
 ## Terminal
 

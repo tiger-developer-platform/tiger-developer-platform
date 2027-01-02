@@ -28,6 +28,7 @@ const COUNTED: Array<[table: string, one: string, many: string]> = [
   ['migration_mappings', 'data migration mapping', 'data migration mappings'],
   ['messaging_connections', 'messaging connection', 'messaging connections'],
   ['managed_servers', 'local server', 'local servers'],
+  ['projects', 'project', 'projects'],
   ['http_collections', 'HTTP collection', 'HTTP collections'],
   ['http_environments', 'environment', 'environments'],
   ['http_scenarios', 'test scenario', 'test scenarios'],

@@ -4,7 +4,7 @@ import type { CollectionScope, ItemCollection } from '@tiger-developer-platform/
 import { CreateItemCollectionDto, UpdateItemCollectionDto } from './item-collections.dto';
 import { ItemCollectionsService } from './item-collections.service';
 
-const SCOPES: Record<CollectionScope, CollectionScope> = { messaging: 'messaging', servers: 'servers' };
+const SCOPES: Record<CollectionScope, CollectionScope> = { messaging: 'messaging', servers: 'servers', projects: 'projects' };
 const scopePipe = new ParseEnumPipe(SCOPES);
 
 @Controller('item-collections/:scope')

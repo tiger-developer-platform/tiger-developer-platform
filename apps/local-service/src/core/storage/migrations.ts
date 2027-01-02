@@ -701,4 +701,16 @@ export const migrations: Migration[] = [
       ALTER TABLE managed_servers ADD COLUMN home TEXT;
     `,
   },
+  {
+    version: 30,
+    description: 'Folders with source code',
+    up: `
+      CREATE TABLE IF NOT EXISTS projects (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        path TEXT NOT NULL,
+        collection_id TEXT REFERENCES item_collections(id) ON DELETE SET NULL
+      );
+    `,
+  },
 ];

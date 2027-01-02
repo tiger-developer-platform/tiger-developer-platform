@@ -24,8 +24,8 @@ import {
 import { Prec, type EditorState, type Extension } from '@codemirror/state';
 import { EditorView, keymap, runScopeHandlers, type Panel, type ViewUpdate } from '@codemirror/view';
 
-import { ArrowDown, ArrowUp, ChevronRight, X } from '../../../core/icons/icon-data';
-import type { IconData } from '../../../core/icons/Icon';
+import { ArrowDown, ArrowUp, ChevronRight, X } from '../icons/icon-data';
+import type { IconData } from '../icons/Icon';
 
 /** Counting stops here; larger counts are shown as "10000+". */
 const MAX_COUNTED = 10_000;

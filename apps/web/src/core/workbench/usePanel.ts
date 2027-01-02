@@ -12,6 +12,7 @@ export function usePanel() {
   const [mounted, setMounted] = useState(open);
   const [maximized, setMaximized] = useState(false);
   const [focusRequest, setFocusRequest] = useState(0);
+  const [folderRequest, setFolderRequest] = useState<{ id: number; folder: string } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   /** What had the focus before the panel took it. */
   const before = useRef<HTMLElement | null>(null);
@@ -30,11 +31,15 @@ export function usePanel() {
     setOpen(true);
     setFocusRequest((count) => count + 1);
   };
+  const openFolder = (folder: string) => {
+    setFolderRequest((previous) => ({ id: (previous?.id ?? 0) + 1, folder }));
+    show();
+  };
   /** The shortcut: hides the panel only when the focus is already in it. */
   const toggle = () => {
     if (open && ref.current?.contains(document.activeElement)) hide();
     else show();
   };
 
-  return { open, mounted, maximized, setMaximized, focusRequest, ref, hide, show, toggle };
+  return { open, mounted, maximized, setMaximized, focusRequest, folderRequest, ref, hide, show, toggle, openFolder };
 }

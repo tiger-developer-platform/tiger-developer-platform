@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('desktopAPI', {
     save: (options) => ipcRenderer.invoke('tiger:sql-save', options),
     rename: (options) => ipcRenderer.invoke('tiger:sql-rename', options),
     reveal: (filePath) => ipcRenderer.invoke('tiger:sql-reveal', filePath),
+    trash: (filePath) => ipcRenderer.invoke('tiger:trash', filePath),
     /** Path of a dropped File object (empty when it has none). */
     pathFor: (file) => {
       try {

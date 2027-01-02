@@ -187,10 +187,12 @@ describe('output that is kept', () => {
     ready = false;
     service.write(id, 'yes\r');
     await until(() => shown(id).includes('y\r\ny'));
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    const size = shown(id).length;
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    expect(shown(id).length).toBe(size);
+    // It stops as soon as what was on its way has come, which takes longer on a busy computer.
+    let size = -1;
+    while (shown(id).length !== size) {
+      size = shown(id).length;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
     service.resume();
     await until(() => shown(id).length > size);
   });

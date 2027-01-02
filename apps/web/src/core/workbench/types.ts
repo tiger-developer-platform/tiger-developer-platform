@@ -56,6 +56,8 @@ export interface TabPresentation {
   markers?: ReactNode;
   environment?: TabEnvironment | null;
   readOnly?: boolean;
+  /** The next item opened takes the place of this tab; its name is shown in italics. */
+  preview?: boolean;
 }
 
 /** Shell state and actions a module may use. */
@@ -75,12 +77,16 @@ export interface ShellApi<T extends BaseTab = BaseTab> {
   /** Quick Open palette: null when closed; `scope` limits it to one resource. */
   quickOpen: QuickOpenState | null;
   setQuickOpen(state: QuickOpenState | null): void;
+  /** Opens the panel at the bottom with a new terminal in a folder; undefined where there is no panel (extra windows). */
+  openTerminal?(folder: string): void;
 }
 
 export interface QuickOpenState {
   /** Text it opens with (">" lists commands). */
   query: string;
   scope?: string;
+  /** The module whose palette it is; otherwise that of the selected sidebar panel, or else of the module with the default tab. */
+  moduleId?: string;
 }
 
 /** A command of the command palette (built by the shell from the menus). */
@@ -117,8 +123,8 @@ export interface ModuleWorkbench<T extends BaseTab = BaseTab> {
   /** Asks before the tab closes (unsaved changes, open transaction); false keeps it. */
   canCloseTab?(tab: T): Promise<boolean>;
   renameTab?(tab: T, title: string): void;
-  /** "+" in the tab bar and "Split Right" on the only tab: opens a new tab, like `beside`. */
-  newTab(beside?: T): string;
+  /** "+" in the tab bar and "Split Right" on the only tab (`split`): opens a new tab, like `beside`. Null: the user is asked what to open. */
+  newTab(beside?: T, split?: boolean): string | null;
   menus?: ModuleMenus;
   /**
    * Sidebar panel (the shell draws the panel and its resize handle). With more
@@ -130,7 +136,7 @@ export interface ModuleWorkbench<T extends BaseTab = BaseTab> {
   overlays?: ReactNode;
   /** Placeholder of the title bar search box. */
   searchPlaceholder?: string;
-  /** Quick Open palette (the shell opens and closes it). */
+  /** Quick Open palette (the shell opens and closes it). That of the module with the default tab also lists the commands. */
   renderQuickOpen?(state: QuickOpenState, commands: PaletteCommand[], close: () => void): ReactNode;
   /** Tabs came back from a closed window. */
   onTabsAdopted?(): void;
@@ -161,6 +167,8 @@ export interface PanelProps {
   visible: boolean;
   /** Changes when the panel should take the focus. */
   focusRequest: number;
+  /** A folder to open a new terminal in, once for each `id`. */
+  folderRequest: { id: number; folder: string } | null;
   maximized: boolean;
   onToggleMaximized(): void;
   /** Hides the panel; what is in it goes on. */

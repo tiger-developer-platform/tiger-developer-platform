@@ -15,6 +15,8 @@ import { migrationModule } from './modules/migration';
 import type { MigrationModuleTab } from './modules/migration/tabs';
 import { notesModule } from './modules/notes';
 import type { NotePageTab } from './modules/notes/tabs';
+import { projectsModule } from './modules/projects';
+import type { ProjectFileTab } from './modules/projects/tabs';
 import { serversModule } from './modules/servers';
 import type { ServersTab } from './modules/servers/tabs';
 import { terminalPanel } from './modules/terminal';
@@ -25,6 +27,7 @@ import { terminalPanel } from './modules/terminal';
  * on its own kinds.
  */
 function useModules(shell: ShellApi): ModuleWorkbench[] {
+  const projects = projectsModule.useWorkbench(shell as unknown as ShellApi<ProjectFileTab>);
   const database = databaseModule.useWorkbench(shell as unknown as ShellApi<WorkspaceTab>);
   const migration = migrationModule.useWorkbench(shell as unknown as ShellApi<MigrationModuleTab>);
   const http = httpModule.useWorkbench(shell as unknown as ShellApi<HttpModuleTab>);
@@ -33,7 +36,7 @@ function useModules(shell: ShellApi): ModuleWorkbench[] {
   const servers = serversModule.useWorkbench(shell as unknown as ShellApi<ServersTab>);
   const notes = notesModule.useWorkbench(shell as unknown as ShellApi<NotePageTab>);
   const chat = chatModule.useWorkbench(shell as unknown as ShellApi<ChatTab>);
-  return [database, migration, http, load, messaging, servers, notes, chat] as unknown as ModuleWorkbench[];
+  return [projects, database, migration, http, load, messaging, servers, notes, chat] as unknown as ModuleWorkbench[];
 }
 
 function App() {

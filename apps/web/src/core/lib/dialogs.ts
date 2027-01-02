@@ -14,13 +14,17 @@ export interface ConfirmOptions {
   cancelLabel?: string;
   /** For deleting or discarding: a red confirm button. */
   danger?: boolean;
+  /** A third button, left of the others, such as "Don't Save". */
+  otherLabel?: string;
 }
+
+export type DialogAnswer = boolean | 'other';
 
 export interface DialogRequest extends ConfirmOptions {
   id: number;
   /** An alert has only the confirm button. */
   kind: 'confirm' | 'alert';
-  resolve(confirmed: boolean): void;
+  resolve(answer: DialogAnswer): void;
 }
 
 type Listener = (queue: DialogRequest[]) => void;
@@ -41,16 +45,16 @@ export function subscribeDialogs(listener: Listener): () => void {
 }
 
 /** Answers the dialog `id` and removes it from the queue. */
-export function settleDialog(id: number, confirmed: boolean) {
+export function settleDialog(id: number, answer: DialogAnswer) {
   const request = queue.find((item) => item.id === id);
   if (!request) return;
   queue = queue.filter((item) => item.id !== id);
   publish();
-  request.resolve(confirmed);
+  request.resolve(answer);
 }
 
 const open = (kind: DialogRequest['kind'], options: ConfirmOptions | string) =>
-  new Promise<boolean>((resolve) => {
+  new Promise<DialogAnswer>((resolve) => {
     const base = typeof options === 'string' ? { message: options } : options;
     // Without a host (tests, a page outside the shell) the browser's dialog is used.
     if (listeners.size === 0) {
@@ -65,9 +69,15 @@ const open = (kind: DialogRequest['kind'], options: ConfirmOptions | string) =>
   });
 
 /** Asks a yes/no question; true when confirmed. */
-export const confirmDialog = (options: ConfirmOptions | string) => open('confirm', options);
+export const confirmDialog = async (options: Omit<ConfirmOptions, 'otherLabel'> | string) => (await open('confirm', options)) === true;
+
+/** Asks what to do with unsaved changes. */
+export const askToSave = async (message: string, title?: string): Promise<'save' | 'discard' | 'cancel'> => {
+  const answer = await open('confirm', { message, title, confirmLabel: 'Save', otherLabel: "Don't Save" });
+  return answer === 'other' ? 'discard' : answer ? 'save' : 'cancel';
+};
 
 /** Shows a message with an OK button; resolves when it is closed. */
-export const alertDialog = async (options: Omit<ConfirmOptions, 'cancelLabel' | 'danger'> | string) => {
+export const alertDialog = async (options: Omit<ConfirmOptions, 'cancelLabel' | 'danger' | 'otherLabel'> | string) => {
   await open('alert', options);
 };

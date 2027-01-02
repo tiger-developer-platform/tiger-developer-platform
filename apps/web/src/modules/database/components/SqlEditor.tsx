@@ -61,7 +61,6 @@ import type { EditorSettings, FormatSettings } from '../../../core/lib/settings'
 import { codeMirrorKey, shortcutFor, type ShortcutOverrides } from '../../../core/lib/shortcuts';
 import { findSnippet, snippetPreview, type Snippet } from '../../../core/lib/snippets';
 import { findParameters } from '@tiger-developer-platform/http-engine/queryParameters';
-import { findWidget } from '../lib/editorSearch';
 import {
   connectionMetadata,
   sqlCompletionSource,
@@ -74,6 +73,7 @@ import { pickSqlFile, readSqlFile } from '../lib/sqlFile';
 import type { StatementMarks, StatementStatus } from '../lib/scriptRun';
 import { statementAt } from '../lib/sqlStatements';
 import { codeThemeExtension } from '../../../core/lib/codeTheme';
+import { findWidget } from '../../../core/lib/editorSearch';
 import { Sparkles } from '../../../core/icons';
 import { useTheme, type ResolvedTheme } from '../../../core/lib/theme';
 import ContextMenu from '../../../core/components/ContextMenu';

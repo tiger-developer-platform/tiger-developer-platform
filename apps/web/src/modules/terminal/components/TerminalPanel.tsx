@@ -31,7 +31,7 @@ function measureSize(area: HTMLElement | null, font: string, fontSize: number) {
 }
 
 /** Terminals in tabs; they go on while the panel is hidden. */
-export default function TerminalPanel({ settings, visible, focusRequest, maximized, onToggleMaximized, onHide, openSettings }: PanelProps) {
+export default function TerminalPanel({ settings, visible, focusRequest, folderRequest, maximized, onToggleMaximized, onHide, openSettings }: PanelProps) {
   const { views, activeId, ready } = useSyncExternalStore(terminalStore.subscribe, terminalStore.getSnapshot);
   const active = views.find((view) => view.info.id === activeId) ?? null;
   const theme = useTheme();
@@ -65,10 +65,10 @@ export default function TerminalPanel({ settings, visible, focusRequest, maximiz
   }, [theme, font, fontSize, scrollback, cursor, cursorBlink, copyOnSelect, fitActive]);
 
   const open = useCallback(
-    async (chosen: string) => {
+    async (chosen: string, inFolder = folder) => {
       setError(null);
       try {
-        await openTerminal(chosen, folder, measureSize(areaRef.current, font, fontSize));
+        await openTerminal(chosen, inFolder, measureSize(areaRef.current, font, fontSize));
       } catch (failure) {
         setError(errorMessage(failure, 'The terminal could not be opened.'));
       }
@@ -76,18 +76,23 @@ export default function TerminalPanel({ settings, visible, focusRequest, maximiz
     [folder, font, fontSize],
   );
 
+  /** The last folder request that was answered. */
+  const opened = useRef(0);
   // The first one opens with the panel. Only when it is shown: closing the last one hides it.
   const openFirst = useRef(() => undefined as void);
   useEffect(() => {
     openFirst.current = () => {
-      if (terminalStore.getSnapshot().views.length === 0) void open(shell);
+      if (folderRequest && folderRequest.id !== opened.current) {
+        opened.current = folderRequest.id;
+        void open(shell, folderRequest.folder);
+      } else if (terminalStore.getSnapshot().views.length === 0) void open(shell);
     };
   });
   useEffect(() => {
     if (!visible || !ready) return;
     const timer = setTimeout(() => openFirst.current());
     return () => clearTimeout(timer);
-  }, [visible, ready]);
+  }, [visible, ready, folderRequest]);
 
   const hide = useRef(onHide);
   useEffect(() => {
