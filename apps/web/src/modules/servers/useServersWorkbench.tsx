@@ -11,6 +11,7 @@ import type { ModuleWorkbench, ShellApi } from '../../core/workbench/types';
 import { serversApi } from './api';
 import NewServerDialog from './components/NewServerDialog';
 import OverviewView from './components/OverviewView';
+import ProgramDialog from './components/ProgramDialog';
 import ServersPanel from './components/ServersPanel';
 import ServerView from './components/ServerView';
 import { Notice, ProductIcon, StateDot, type ServerActions } from './components/ui';
@@ -28,6 +29,8 @@ export function useServersWorkbench(shell: ShellApi<ServersTab>): ModuleWorkbenc
   const groups = useItemCollections({ scope: 'servers', noun: 'servers', items: servers ?? [], move: serversApi.move, reload: catalog.reload });
   /** The open dialog, with what is chosen at first. */
   const [dialog, setDialog] = useState<{ product: string | null; collectionId?: string } | null>(null);
+  /** The server that gets another program. */
+  const [programOf, setProgramOf] = useState<string | null>(null);
   const activeTab = store.tabs.filter(isServersTab).find((tab) => tab.id === store.activeTabId) ?? null;
 
   const open = (find: (tab: ServersTab) => boolean, create: () => ServersTab) => {
@@ -72,9 +75,25 @@ export function useServersWorkbench(shell: ShellApi<ServersTab>): ModuleWorkbenc
     ...server.connection.map(({ label, value }): MenuEntry => ({ label: `Copy ${label}`, onSelect: () => void navigator.clipboard.writeText(value) })),
     ...(openFolder ? [{ label: 'Open Folder', onSelect: () => openFolder(server) }] : []),
     { separator: true },
+    { label: 'Change Program…', onSelect: () => setProgramOf(server.id) },
     groups.moveEntry(server),
     { label: 'Delete…', onSelect: () => void remove(server) },
   ];
+
+  const changed = servers?.find((server) => server.id === programOf);
+  const changedProduct = products?.find((product) => product.id === changed?.product);
+  const programDialog = changed && changedProduct && (
+    <ProgramDialog
+      key={changed.id}
+      server={changed}
+      product={changedProduct}
+      onClose={() => setProgramOf(null)}
+      onChanged={() => {
+        setProgramOf(null);
+        void catalog.reload();
+      }}
+    />
+  );
 
   return {
     owns: isServersTab,
@@ -97,6 +116,7 @@ export function useServersWorkbench(shell: ShellApi<ServersTab>): ModuleWorkbenc
           watch={catalog.watch}
           onSaved={() => void catalog.reload()}
           onOpenFolder={openFolder}
+          onChangeProgram={(item) => setProgramOf(item.id)}
           onRemove={(item) => void remove(item)}
           {...actions}
         />
@@ -119,7 +139,7 @@ export function useServersWorkbench(shell: ShellApi<ServersTab>): ModuleWorkbenc
       icon: <Server size={19} />,
       content: <ServersPanel catalog={catalog} groups={groups} activeId={activeTab?.kind === 'servers:server' ? activeTab.serverId : null} menuOf={menuOf} onOpen={(server) => openServer(server.id)} onOverview={openOverview} onNew={(collectionId) => setDialog({ product: null, collectionId })} {...actions} />,
     },
-    overlays: groups.dialog ?? (dialog && (
+    overlays: groups.dialog ?? programDialog ?? (dialog && (
       <NewServerDialog
         product={dialog.product}
         servers={servers ?? []}

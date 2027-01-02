@@ -40,6 +40,7 @@ export const postgresqlRecipe: ServerRecipe = {
     source: `github.com/${PROJECT} (builds of the official source code by that project), checked with the SHA-256 checksum published there`,
     archives: 'Choose a binary archive of PostgreSQL 14 or later for this computer: one of EDB (enterprisedb.com, "binaries") or of github.com/theseus-rs/postgresql-binaries.',
     installations: 'Choose the folder that has "bin" in it, with postgres and initdb there.',
+    dataNote: 'PostgreSQL reads only data of the same major version, such as 17 with 17.5.',
     note: null,
     fields: [
       { name: 'user', label: 'User name', kind: 'text', default: 'postgres', maxLength: 60, required: true, fixed: true },

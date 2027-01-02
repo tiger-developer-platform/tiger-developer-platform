@@ -180,7 +180,7 @@ export class ServerSoftwareService implements OnModuleInit {
       return response;
     } catch (error) {
       if (signal.aborted && (signal.reason as Error)?.name !== 'TimeoutError') throw signal.reason;
-      throw new Error(`${new URL(url).host} could not be reached: ${reasonOf(error)}. If this computer needs a proxy, set it in the settings of the HTTP client. Or choose an archive you downloaded, or a program that is on this computer already.`, { cause: error });
+      throw new Error(`${new URL(url).host} could not be reached: ${reasonOf(error)}. If this computer needs a proxy, set it in the settings of the HTTP client. ${ELSEWHERE}`, { cause: error });
     }
   }
 
@@ -270,6 +270,8 @@ function reasonOf(error: unknown): string {
   return cause instanceof Error ? cause.message || ((cause as NodeJS.ErrnoException).code ?? message) : message;
 }
 
+const ELSEWHERE = 'You can also use one that is on this computer already, by its folder, or an archive file.';
+
 class HttpStatusError extends Error {
   constructor(
     url: string,
@@ -279,7 +281,7 @@ class HttpStatusError extends Error {
       status === 404
         ? `The file is not at ${new URL(url).host} (any more).`
         : status === 403 || status === 429
-          ? `${new URL(url).host} refused the request (${status}). It may allow only some requests an hour; try again later, or download the archive yourself and choose it.`
+          ? `${new URL(url).host} refused the request (${status}). The network of a company may block it, or it allows only some requests an hour. ${ELSEWHERE}`
           : status === 407
             ? 'The proxy needs a sign-in, or its user name or password is wrong (407).'
             : `${new URL(url).host} answered with an error (${status}).`,

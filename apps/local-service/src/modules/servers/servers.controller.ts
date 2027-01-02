@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Pu
 import type { ManagedServer, ServerLogPage, ServerProduct, ServerVersions } from '@tiger-developer-platform/contracts';
 
 import { MoveToCollectionDto } from '../../core/item-collections/item-collections.dto';
-import { CreateServerDto, LogQueryDto, UpdateServerDto } from './servers.dto';
+import { CreateServerDto, LogQueryDto, ServerProgramDto, UpdateServerDto } from './servers.dto';
 import { ServersService } from './servers.service';
 
 /** Servers that run on this computer. Starting and installing go on after the answer; the list tells how far they are. */
@@ -33,6 +33,11 @@ export class ServersController {
   @Put(':id')
   update(@Param('id', ParseUUIDPipe) id: string, @Body() body: UpdateServerDto): ManagedServer {
     return this.servers.update(id, body);
+  }
+
+  @Put(':id/program')
+  changeProgram(@Param('id', ParseUUIDPipe) id: string, @Body() body: ServerProgramDto): Promise<ManagedServer> {
+    return this.servers.changeProgram(id, body);
   }
 
   @Put(':id/collection')

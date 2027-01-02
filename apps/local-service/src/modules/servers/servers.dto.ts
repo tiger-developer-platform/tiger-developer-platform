@@ -1,4 +1,5 @@
-import type { CreateServerPayload, ServerSettings, UpdateServerPayload } from '@tiger-developer-platform/contracts';
+import { applyDecorators } from '@nestjs/common';
+import type { CreateServerPayload, ServerProgramSource, ServerSettings, UpdateServerPayload } from '@tiger-developer-platform/contracts';
 import { Type } from 'class-transformer';
 import { IsInt, IsNotEmpty, IsObject, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
 
@@ -24,26 +25,32 @@ export class UpdateServerDto implements UpdateServerPayload {
   extra!: string;
 }
 
+const IsVersion = () => applyDecorators(IsOptional(), Matches(/^\d+(\.\d+){1,3}$/), MaxLength(30));
+const IsPath = () => applyDecorators(IsOptional(), IsString(), IsNotEmpty(), MaxLength(4000));
+
+export class ServerProgramDto implements ServerProgramSource {
+  @IsVersion()
+  version?: string;
+
+  @IsPath()
+  archive?: string;
+
+  @IsPath()
+  home?: string;
+}
+
 export class CreateServerDto extends UpdateServerDto implements CreateServerPayload {
   @IsString()
   @MaxLength(50)
   product!: string;
 
-  @IsOptional()
-  @Matches(/^\d+(\.\d+){1,3}$/)
-  @MaxLength(30)
+  @IsVersion()
   version?: string;
 
-  @IsOptional()
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(4000)
+  @IsPath()
   archive?: string;
 
-  @IsOptional()
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(4000)
+  @IsPath()
   home?: string;
 
   @IsOptional()

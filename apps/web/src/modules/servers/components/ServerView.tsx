@@ -18,6 +18,7 @@ interface ServerViewProps extends ServerActions {
   watch: () => () => void;
   onSaved: () => void;
   onOpenFolder: ((server: ManagedServer) => void) | null;
+  onChangeProgram: (server: ManagedServer) => void;
   onRemove: (server: ManagedServer) => void;
 }
 
@@ -67,7 +68,12 @@ export default function ServerView(props: ServerViewProps) {
           <ProgressBar server={server} />
         </div>
       )}
-      {server.problem && <p role="alert" className="max-h-40 shrink-0 select-text overflow-auto whitespace-pre-wrap break-words border-b border-red-500/30 bg-red-500/10 px-4 py-2.5 text-xs leading-5 text-red-300">{server.problem}</p>}
+      {server.problem && (
+        <div className="flex shrink-0 items-start gap-3 border-b border-red-500/30 bg-red-500/10 px-4 py-2.5">
+          <p role="alert" className="max-h-40 min-w-0 flex-1 select-text overflow-auto whitespace-pre-wrap break-words text-xs leading-5 text-red-300">{server.problem}</p>
+          <button type="button" onClick={() => props.onChangeProgram(server)} className={`${plainButtonClass} shrink-0`}>Change Program…</button>
+        </div>
+      )}
       {server.restartNeeded && server.state === 'running' && (
         <div className="flex shrink-0 items-center gap-3 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-300">
           The new settings are used after a restart.
@@ -79,7 +85,7 @@ export default function ServerView(props: ServerViewProps) {
       <div className={`min-h-0 flex-1 ${page === 'log' ? '' : 'hidden'}`}>
         <LogView serverId={server.id} visible={visible && page === 'log'} />
       </div>
-      <div className={`min-h-0 flex-1 overflow-auto ${page === 'settings' ? '' : 'hidden'}`}>{product && <ServerSettingsForm server={server} product={product} onSaved={props.onSaved} />}</div>
+      <div className={`min-h-0 flex-1 overflow-auto ${page === 'settings' ? '' : 'hidden'}`}>{product && <ServerSettingsForm server={server} product={product} onSaved={props.onSaved} onChangeProgram={() => props.onChangeProgram(server)} />}</div>
     </div>
   );
 }
@@ -116,7 +122,7 @@ function Secret({ serverId, name, label }: { serverId: string; name: string; lab
 
 const formOf = ({ name, port, settings, extra }: ManagedServer) => ({ name, port, settings, extra });
 
-function ServerSettingsForm({ server, product, onSaved }: { server: ManagedServer; product: ServerProduct; onSaved: () => void }) {
+function ServerSettingsForm({ server, product, onSaved, onChangeProgram }: { server: ManagedServer; product: ServerProduct; onSaved: () => void; onChangeProgram: () => void }) {
   const [form, setForm] = useState(() => formOf(server));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -149,10 +155,16 @@ function ServerSettingsForm({ server, product, onSaved }: { server: ManagedServe
         </Field>
         <PortField id={`${server.id}-port`} port={form.port} onChange={(port) => setForm({ ...form, port })} />
       </div>
+      <div className="flex items-center gap-3 rounded-md border border-(--c-2b303b) px-3 py-2.5">
+        <div className="min-w-0 flex-1">
+          <p className="text-xs font-medium text-(--c-d5d8df)">Program: {product.name} {server.version}</p>
+          <p className="mt-0.5 break-all text-[11px] leading-4 text-(--c-737d8d)">{server.home ? <>Your installation in <span className="select-text font-mono">{server.home}</span>. Nothing is changed there.</> : 'Files of the app. You can use an installation on this computer instead.'}</p>
+        </div>
+        <button type="button" onClick={onChangeProgram} className={`${plainButtonClass} shrink-0`}>Change…</button>
+      </div>
       <SettingsFields idPrefix={server.id} fields={product.fields.filter((field) => !field.fixed)} settings={form.settings} onChange={(name, value) => setForm((before) => ({ ...before, settings: { ...before.settings, [name]: value } }))} />
       <ExtraField id={`${server.id}-extra`} product={product} value={form.extra} onChange={(extra) => setForm({ ...form, extra })} />
       {fixed.length > 0 && <p className="text-[11px] leading-4 text-(--c-737d8d)">Set when it was created: {fixed.map((field) => `${field.label} ${String(server.settings[field.name])}`).join(', ')}.</p>}
-      {server.home && <p className="break-all text-[11px] leading-4 text-(--c-737d8d)">Runs the installation in <span className="select-text font-mono">{server.home}</span>. Nothing is changed there.</p>}
       <p className="break-all text-[11px] leading-4 text-(--c-737d8d)">Folder: <span className="select-text font-mono">{server.directory}</span></p>
       {error && <p role="alert" className="whitespace-pre-wrap rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs leading-5 text-red-300">{error}</p>}
       <div className="flex gap-2">

@@ -198,6 +198,7 @@ describe('Running servers', () => {
   let checksum = '';
   let mode = '';
   let companion = '';
+  let refused = false;
   let storage: StorageService;
   let service: ServersService;
   let software: ServerSoftwareService;
@@ -249,6 +250,7 @@ describe('Running servers', () => {
     execFileSync('tar', ['-czf', archive, '-C', root, 'fake-1.0']);
     web = http.createServer((request, response) => {
       if (request.url === '/missing') return void response.writeHead(404).end();
+      if (refused) return void response.writeHead(403).end();
       requests++;
       const from = Number(/^bytes=(\d+)-$/.exec(request.headers.range ?? '')?.[1] ?? 0);
       const rest = served.subarray(from);
@@ -270,6 +272,7 @@ describe('Running servers', () => {
     breaks = 0;
     mode = '';
     companion = '';
+    refused = false;
     storage = new StorageService();
     storage.onModuleInit();
     software = new ServerSoftwareService(storage, { dispatcher: () => undefined } as unknown as HttpProxyService);
@@ -396,6 +399,32 @@ describe('Running servers', () => {
     await expect(create({ version: undefined, home: os.homedir() })).rejects.toThrow('Fake was not found');
     await expect(create({ version: undefined, home: 'mine' })).rejects.toThrow('full path');
     await expect(create({ home: mine })).rejects.toThrow('Choose a version');
+  });
+
+  it('gives a server another program, and keeps its data', async () => {
+    refused = true;
+    const mine = fs.mkdtempSync(path.join(root, 'mine-'));
+    fs.cpSync(path.join(root, 'fake-1.0'), mine, { recursive: true });
+    fs.writeFileSync(path.join(mine, 'VERSION'), '1.1');
+    const { id, directory } = await create();
+    expect((await until(id, (server) => server.state === 'failed')).problem).toMatch(/refused the request \(403\).*on this computer/);
+    await expect(service.changeProgram(id, { home: os.homedir() })).rejects.toThrow('Fake was not found');
+    await expect(service.changeProgram(id, {})).rejects.toThrow('Choose a version');
+    expect(service.get(id).state).toBe('failed');
+    expect(await service.changeProgram(id, { home: mine })).toMatchObject({ version: '1.1', home: mine, problem: null });
+    const { pid } = await until(id, (server) => server.state === 'running');
+    fs.writeFileSync(path.join(directory, 'kept'), '');
+
+    // Back to the app's own files, while it runs.
+    refused = false;
+    await service.changeProgram(id, { version: '1.0' });
+    expect(alive(pid!)).toBe(false);
+    expect(await until(id, (server) => server.state === 'running')).toMatchObject({ version: '1.0', home: null, savedSecrets: ['password'] });
+    await service.changeProgram(id, { home: mine });
+    await until(id, (server) => server.state === 'running');
+    expect([fs.existsSync(path.join(directory, 'kept')), software.installed(recipe)]).toEqual([true, ['1.0']]);
+    await service.remove(id);
+    expect([fs.existsSync(mine), software.installed(recipe)]).toEqual([true, []]);
   });
 
   it('does not count an installation of the user when it deletes its own files', async () => {

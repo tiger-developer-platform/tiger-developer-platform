@@ -2744,6 +2744,8 @@ export interface ServerProduct {
   archives: string;
   /** Which folder to choose for one that is on this computer already. */
   installations: string;
+  /** What to know before a server with data gets another version. */
+  dataNote?: string;
   /** What to know about it on this system; null: nothing. */
   note: string | null;
   fields: ServerSettingField[];
@@ -2819,12 +2821,15 @@ export interface UpdateServerPayload {
   extra: string;
 }
 
-export interface CreateServerPayload extends UpdateServerPayload {
-  product: string;
-  /** One of: the version to download, the path of an archive, the folder of an installation. */
+/** One of: the version to download, the path of an archive, the folder of an installation. */
+export interface ServerProgramSource {
   version?: string;
   archive?: string;
   home?: string;
+}
+
+export interface CreateServerPayload extends UpdateServerPayload, ServerProgramSource {
+  product: string;
   collectionId?: string | null;
 }
 

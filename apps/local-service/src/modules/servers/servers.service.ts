@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, type OnModuleDestroy, type OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
-import type { CreateServerPayload, ManagedServer, ServerLogPage, ServerProduct, ServerProgress, ServerSettings, ServerState, ServerVersions, UpdateServerPayload } from '@tiger-developer-platform/contracts';
+import type { CreateServerPayload, ManagedServer, ServerLogPage, ServerProduct, ServerProgramSource, ServerProgress, ServerSettings, ServerState, ServerVersions, UpdateServerPayload } from '@tiger-developer-platform/contracts';
 import type { ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
@@ -145,12 +145,10 @@ export class ServersService implements OnModuleInit, OnModuleDestroy {
   /** Saves a new server, and installs and starts it. */
   async create(payload: CreateServerPayload): Promise<ManagedServer> {
     const recipe = this.recipe(payload.product);
-    if ([payload.version, payload.archive, payload.home].filter(Boolean).length !== 1) throw new BadRequestException('Choose a version, an archive or an installation.');
-    if (payload.archive) this.checkArchive(payload.archive);
+    const program = await this.programOf(recipe, payload);
     const collectionId = this.collections.check('servers', payload.collectionId);
-    const installation = payload.home ? await this.software.findInstallation(recipe, payload.home.trim()).catch((error: unknown) => Promise.reject(new BadRequestException(messageOf(error)))) : null;
     const id = randomUUID();
-    this.write(id, recipe, payload, null, { version: installation?.version ?? payload.version ?? '', archive: payload.archive ?? null, home: installation?.home ?? null, collection_id: collectionId });
+    this.write(id, recipe, payload, null, { ...program, collection_id: collectionId });
     this.start(id);
     return this.get(id);
   }
@@ -161,13 +159,32 @@ export class ServersService implements OnModuleInit, OnModuleDestroy {
     return this.get(id);
   }
 
+  /** Stops the server, and starts it with another program. Its settings and data stay. */
+  async changeProgram(id: string, source: ServerProgramSource): Promise<ManagedServer> {
+    const row = this.row(id);
+    const { version, archive, home } = await this.programOf(this.recipe(row.product), source);
+    const runtime = this.runtime(row);
+    while (ACTIVE.includes(runtime.state)) await this.halt(runtime, STOP_TIMEOUT_MS);
+    // Files of the app that are not needed now stay, as they may be hard to get again; `remove` deletes them.
+    this.db.prepare('UPDATE managed_servers SET version = ?, archive = ?, home = ? WHERE id = ?').run(version, archive, home, id);
+    this.start(id);
+    return this.get(id);
+  }
+
+  private async programOf(recipe: ServerRecipe, { version, archive, home }: ServerProgramSource): Promise<Pick<ServerRow, 'version' | 'archive' | 'home'>> {
+    if ([version, archive, home].filter(Boolean).length !== 1) throw new BadRequestException('Choose a version, an archive or an installation.');
+    if (archive) this.checkArchive(archive);
+    const installation = home ? await this.software.findInstallation(recipe, home.trim()).catch((error: unknown) => Promise.reject(new BadRequestException(messageOf(error)))) : null;
+    return { version: installation?.version ?? version ?? '', archive: archive ?? null, home: installation?.home ?? null };
+  }
+
   move(id: string, collectionId: string | null): ManagedServer {
     this.row(id);
     this.db.prepare('UPDATE managed_servers SET collection_id = ? WHERE id = ?').run(this.collections.check('servers', collectionId), id);
     return this.get(id);
   }
 
-  /** Deletes the server with its data, and the program files when they are the app's own and no other server needs them. */
+  /** Deletes the server with its data, and the app's own files of this product that no server needs any more. */
   async remove(id: string): Promise<void> {
     const row = this.row(id);
     const runtime = this.runtime(row);
@@ -178,8 +195,12 @@ export class ServersService implements OnModuleInit, OnModuleDestroy {
     });
     this.db.prepare('DELETE FROM managed_servers WHERE id = ?').run(id);
     this.runtimes.delete(id);
-    if (row.version && !row.home && !this.rows().some((other) => !other.home && other.product === row.product && other.version === row.version)) {
-      await this.software.remove(this.recipe(row.product), row.version).catch((error: unknown) => this.logger.warn(`The files of ${row.product} ${row.version} could not be deleted: ${String(error)}`));
+    const recipe = this.recipe(row.product);
+    const others = this.rows().filter((other) => !other.home && other.product === row.product);
+    // Which version is in an archive is not known before it is unpacked.
+    if (others.some((other) => other.archive !== null)) return;
+    for (const version of this.software.installed(recipe).filter((installed) => !others.some((other) => other.version === installed))) {
+      await this.software.remove(recipe, version).catch((error: unknown) => this.logger.warn(`The files of ${row.product} ${version} could not be deleted: ${String(error)}`));
     }
   }
 

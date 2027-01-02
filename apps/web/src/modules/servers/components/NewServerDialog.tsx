@@ -1,12 +1,13 @@
-import type { CreateServerPayload, ItemCollection, ManagedServer, ServerProduct, ServerVersions } from '@tiger-developer-platform/contracts';
+import type { CreateServerPayload, ItemCollection, ManagedServer, ServerProduct } from '@tiger-developer-platform/contracts';
 import { useEffect, useState } from 'react';
 
 import { errorMessage } from '../../../core/api/client';
 import Modal, { inputClass, primaryButtonClass, secondaryButtonClass } from '../../../core/components/Modal';
-import { Segmented } from '../../../core/components/settingsControls';
 import { ChevronDown, ChevronRight, Loader2, Server } from '../../../core/icons';
 import { serversApi } from '../api';
+import { sourceOf, type ProgramChoice } from '../lib/program';
 import { defaultsOf, suggestName } from '../lib/servers';
+import ProgramFields from './ProgramFields';
 import { ExtraField, Field, PortField, SettingsFields } from './SettingsFields';
 import { ProductIcon } from './ui';
 
@@ -96,21 +97,8 @@ interface NewServerFormProps {
   onSubmit: (payload: Omit<CreateServerPayload, 'product'>) => Promise<void>;
 }
 
-/** Where the program comes from. */
-type Source = 'version' | 'archive' | 'home';
-
-const SOURCES: Array<[Source, string]> = [
-  ['version', 'Download'],
-  ['archive', 'Archive file'],
-  ['home', 'On this computer'],
-];
-
 function NewServerForm({ product, servers, collections, collectionId, onSubmit }: NewServerFormProps) {
-  const [list, setList] = useState<ServerVersions | null>(null);
-  const [version, setVersion] = useState('');
-  const [source, setSource] = useState<Source>('version');
-  /** The file or folder that is used in place of the download. */
-  const [paths, setPaths] = useState({ archive: '', home: '' });
+  const [program, setProgram] = useState<ProgramChoice>({ source: 'version', version: '', archive: '', home: '' });
   const [collection, setCollection] = useState(collectionId);
   /** Null until it is typed: the suggestion follows the version. */
   const [name, setName] = useState<string | null>(null);
@@ -118,28 +106,9 @@ function NewServerForm({ product, servers, collections, collectionId, onSubmit }
   const [settings, setSettings] = useState(() => defaultsOf(product.fields));
   const [extra, setExtra] = useState('');
   const [more, setMore] = useState(false);
-  const selectFile = window.desktopAPI?.selectFile;
 
-  useEffect(() => {
-    let current = true;
-    const show = (found: ServerVersions) => {
-      if (!current) return;
-      setList(found);
-      setVersion(found.versions[0]?.version ?? '');
-    };
-    serversApi.versions(product.id).then(show, (failure: unknown) => show({ versions: [], error: errorMessage(failure, 'The versions could not be loaded.') }));
-    return () => {
-      current = false;
-    };
-  }, [product.id]);
-
-  const shownName = name ?? suggestName(product, source === 'version' ? version : '', servers);
+  const shownName = name ?? suggestName(product, program.source === 'version' ? program.version : '', servers);
   const change = (key: string, value: string | number | boolean) => setSettings((before) => ({ ...before, [key]: value }));
-  const browse = async (kind: 'archive' | 'home') => {
-    const chosen = await selectFile?.(kind === 'archive' ? 'server-archive' : 'folder');
-    if (chosen) setPaths((before) => ({ ...before, [kind]: chosen }));
-  };
-  const installed = list?.versions.find((item) => item.version === version)?.installed;
 
   return (
     <form
@@ -147,29 +116,10 @@ function NewServerForm({ product, servers, collections, collectionId, onSubmit }
       className="space-y-4"
       onSubmit={(event) => {
         event.preventDefault();
-        void onSubmit({ name: shownName, [source]: source === 'version' ? version : paths[source].trim(), collectionId: collection, port, settings, extra });
+        void onSubmit({ name: shownName, ...sourceOf(program), collectionId: collection, port, settings, extra });
       }}
     >
-      <Segmented<Source> label="Where the program comes from" value={source} onChange={setSource} options={SOURCES} />
-      {source === 'version' ? (
-        <div>
-          <Field id="server-version" label="Version">
-            <select id="server-version" value={version} required disabled={!list} onChange={(event) => setVersion(event.target.value)} className={inputClass}>
-              {!list && <option value="">Loading the versions…</option>}
-              {list?.versions.map((item) => <option key={item.version} value={item.version}>{item.version}{item.installed ? ' (already downloaded)' : ''}</option>)}
-            </select>
-          </Field>
-          {list?.error && <p role="alert" className="mt-1.5 text-[11px] leading-4 text-amber-300">{list.error}</p>}
-          <p className="mt-1 text-[11px] leading-4 text-(--c-737d8d)">{installed ? 'Nothing needs to be downloaded.' : `Downloaded from ${product.source}.`}</p>
-        </div>
-      ) : (
-        <Field key={source} id={`server-${source}`} label={source === 'archive' ? 'Archive' : 'Folder'} hint={source === 'archive' ? product.archives : `${product.installations} It is only run: its files are not changed, and the data of the server is kept in a folder of the app.`}>
-          <div className="flex gap-2">
-            <input id={`server-${source}`} value={paths[source]} required autoFocus spellCheck={false} onChange={(event) => setPaths({ ...paths, [source]: event.target.value })} placeholder={`Full path of the ${source === 'archive' ? 'file' : 'folder'}`} className={`${inputClass} font-mono text-xs`} />
-            {selectFile && <button type="button" onClick={() => void browse(source)} className={secondaryButtonClass}>Browse…</button>}
-          </div>
-        </Field>
-      )}
+      <ProgramFields product={product} value={program} onChange={setProgram} />
       <div className="grid grid-cols-[minmax(0,1fr)_150px] gap-4">
         <Field id="server-name" label="Name">
           <input id="server-name" value={shownName} required maxLength={100} onChange={(event) => setName(event.target.value)} className={inputClass} />
