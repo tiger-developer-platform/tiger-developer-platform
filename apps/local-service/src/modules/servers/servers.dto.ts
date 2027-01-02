@@ -1,6 +1,6 @@
 import type { CreateServerPayload, ServerSettings, UpdateServerPayload } from '@tiger-developer-platform/contracts';
 import { Type } from 'class-transformer';
-import { IsInt, IsNotEmpty, IsObject, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
+import { IsInt, IsNotEmpty, IsObject, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
 
 export class UpdateServerDto implements UpdateServerPayload {
   @IsString()
@@ -39,6 +39,16 @@ export class CreateServerDto extends UpdateServerDto implements CreateServerPayl
   @IsNotEmpty()
   @MaxLength(4000)
   archive?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(4000)
+  home?: string;
+
+  @IsOptional()
+  @IsUUID()
+  collectionId?: string | null;
 }
 
 export class LogQueryDto {

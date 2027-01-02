@@ -30,7 +30,7 @@ import { queriesApi } from './api/queries';
 import ActivityMonitorView from './components/ActivityMonitorView';
 import ProgramCallView from './components/ProgramCallView';
 import ChangePasswordDialog from './components/ChangePasswordDialog';
-import CollectionDialog from './components/CollectionDialog';
+import CollectionDialog from '../../core/components/CollectionDialog';
 import ColumnDesigner from './components/ColumnDesigner';
 import ConnectionDialog, { type ConnectionConfig } from './components/ConnectionDialog';
 import { ExportConnectionsDialog, ImportConnectionsDialog } from './components/ConnectionTransferDialog';
@@ -1505,6 +1505,7 @@ tab.kind === 'query' ? (
 
       {collectionDialog && (
         <CollectionDialog
+          noun="connections"
           mode={collectionDialog.mode}
           initialName={
             collectionDialog.mode === 'edit' ? collectionDialog.collection.name : ''

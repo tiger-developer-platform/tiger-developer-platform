@@ -685,4 +685,20 @@ export const migrations: Migration[] = [
       );
     `,
   },
+  {
+    version: 29,
+    description: 'Collections of servers and messaging connections, and servers from an installation of the user',
+    up: `
+      CREATE TABLE IF NOT EXISTS item_collections (
+        id TEXT PRIMARY KEY,
+        scope TEXT NOT NULL,
+        name TEXT NOT NULL,
+        color TEXT,
+        sort_order INTEGER NOT NULL DEFAULT 0
+      );
+      ALTER TABLE messaging_connections ADD COLUMN collection_id TEXT REFERENCES item_collections(id) ON DELETE SET NULL;
+      ALTER TABLE managed_servers ADD COLUMN collection_id TEXT REFERENCES item_collections(id) ON DELETE SET NULL;
+      ALTER TABLE managed_servers ADD COLUMN home TEXT;
+    `,
+  },
 ];

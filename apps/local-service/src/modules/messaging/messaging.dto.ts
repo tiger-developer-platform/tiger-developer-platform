@@ -27,6 +27,10 @@ export class SaveMessagingConnectionDto implements SaveMessagingConnectionPayloa
   @MaxLength(100)
   name!: string;
 
+  @IsOptional()
+  @IsUUID()
+  collectionId?: string | null;
+
   /** The drivers decide which there are. */
   @IsString()
   @MaxLength(50)

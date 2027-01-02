@@ -152,6 +152,7 @@ function ServerSettingsForm({ server, product, onSaved }: { server: ManagedServe
       <SettingsFields idPrefix={server.id} fields={product.fields.filter((field) => !field.fixed)} settings={form.settings} onChange={(name, value) => setForm((before) => ({ ...before, settings: { ...before.settings, [name]: value } }))} />
       <ExtraField id={`${server.id}-extra`} product={product} value={form.extra} onChange={(extra) => setForm({ ...form, extra })} />
       {fixed.length > 0 && <p className="text-[11px] leading-4 text-(--c-737d8d)">Set when it was created: {fixed.map((field) => `${field.label} ${String(server.settings[field.name])}`).join(', ')}.</p>}
+      {server.home && <p className="break-all text-[11px] leading-4 text-(--c-737d8d)">Runs the installation in <span className="select-text font-mono">{server.home}</span>. Nothing is changed there.</p>}
       <p className="break-all text-[11px] leading-4 text-(--c-737d8d)">Folder: <span className="select-text font-mono">{server.directory}</span></p>
       {error && <p role="alert" className="whitespace-pre-wrap rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs leading-5 text-red-300">{error}</p>}
       <div className="flex gap-2">

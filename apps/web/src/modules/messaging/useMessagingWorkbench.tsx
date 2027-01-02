@@ -3,6 +3,7 @@ import { useState } from 'react';
 
 import { errorMessage } from '../../core/api/client';
 import { Inbox, MessageSquareText, Send, Users } from '../../core/icons';
+import { useItemCollections } from '../../core/hooks/useItemCollections';
 import { alertDialog, confirmDialog } from '../../core/lib/dialogs';
 import { ENVIRONMENTS } from '../../core/lib/environments';
 import { stableComponent } from '../../core/lib/latestCallbacks';
@@ -28,8 +29,9 @@ export function useMessagingWorkbench(shell: ShellApi<MessagingTab>): ModuleWork
   const store = shell.tabs;
   const catalog = useMessagingCatalog();
   const connections = catalog.connections ?? [];
+  const groups = useItemCollections({ scope: 'messaging', noun: 'connections', items: connections, move: messagingApi.move, reload: catalog.reload });
   /** The open connection dialog; `connection` is null for a new one. */
-  const [dialog, setDialog] = useState<{ connection: MessagingConnection | null } | null>(null);
+  const [dialog, setDialog] = useState<{ connection: MessagingConnection | null; collectionId?: string } | null>(null);
   /** Where the open dialog makes a topic; `openIt`: it is shown afterwards. */
   const [newTopic, setNewTopic] = useState<{ connection: MessagingConnection; name: string; openIt: boolean } | null>(null);
   const activeTab = store.tabs.filter(isMessagingTab).find((tab) => tab.id === store.activeTabId) ?? null;
@@ -162,6 +164,7 @@ export function useMessagingWorkbench(shell: ShellApi<MessagingTab>): ModuleWork
       file: [
         { label: 'New Message', onSelect: () => void compose(activeTab?.connectionId ?? null) },
         { label: 'New Messaging Connection…', onSelect: () => setDialog({ connection: null }) },
+        { label: 'New Messaging Collection…', onSelect: groups.onNew },
       ],
     },
     sidebar: {
@@ -170,8 +173,9 @@ export function useMessagingWorkbench(shell: ShellApi<MessagingTab>): ModuleWork
       content: (
         <MessagingPanel
           catalog={catalog}
+          groups={groups}
           active={activeTab && { connectionId: activeTab.connectionId, destination: activeTab.kind === 'messaging:destination' ? activeTab.destination : null, groups: activeTab.kind === 'messaging:groups' }}
-          onNewConnection={() => setDialog({ connection: null })}
+          onNewConnection={(collectionId) => setDialog({ connection: null, collectionId })}
           onEditConnection={(connection) => setDialog({ connection })}
           onRemoveConnection={(connection) => void removeConnection(connection)}
           onOpenDestination={openDestination}
@@ -181,7 +185,7 @@ export function useMessagingWorkbench(shell: ShellApi<MessagingTab>): ModuleWork
         />
       ),
     },
-    overlays: newTopic ? (
+    overlays: groups.dialog ?? (newTopic ? (
       <NewTopicDialog
         connection={newTopic.connection}
         name={newTopic.name}
@@ -197,6 +201,8 @@ export function useMessagingWorkbench(shell: ShellApi<MessagingTab>): ModuleWork
     ) : dialog && (
       <ConnectionDialog
         connection={dialog.connection}
+        collections={groups.collections}
+        collectionId={dialog.collectionId ?? null}
         onClose={() => setDialog(null)}
         onSaved={(connection) => {
           setDialog(null);
@@ -205,7 +211,7 @@ export function useMessagingWorkbench(shell: ShellApi<MessagingTab>): ModuleWork
           void catalog.reload();
         }}
       />
-    ),
+    )),
     searchPlaceholder: 'Search messaging',
   };
 }

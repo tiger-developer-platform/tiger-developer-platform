@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { BackupRegistry } from '../../core/backup/backup.registry';
 import { CredentialService } from '../../core/credentials/credential.service';
 import { SecretVault } from '../../core/credentials/secret-vault';
+import { ItemCollectionsService } from '../../core/item-collections/item-collections.service';
 import { StorageService } from '../../core/storage/storage.service';
 import { MESSAGING_DRIVERS, type MessagingDriver, type MessagingTarget } from './messaging-driver';
 
@@ -21,6 +22,7 @@ interface ConnectionRow {
   settings_json: string;
   /** Encrypted JSON: the secrets by name. */
   secrets_encrypted: string;
+  collection_id: string | null;
 }
 
 /** The saved connections to brokers, and the driver of each. */
@@ -32,6 +34,7 @@ export class MessagingConnectionsService implements OnModuleInit {
     private readonly storage: StorageService,
     credentials: CredentialService,
     private readonly backups: BackupRegistry,
+    private readonly collections: ItemCollectionsService,
     @Inject(MESSAGING_DRIVERS) private readonly drivers: MessagingDriver[],
   ) {
     this.vault = new SecretVault(credentials, VAULT_KEY_ACCOUNT);
@@ -58,6 +61,12 @@ export class MessagingConnectionsService implements OnModuleInit {
 
   update(id: string, payload: SaveMessagingConnectionPayload): MessagingConnection {
     this.write(id, payload, this.row(id));
+    return this.toConnection(this.row(id));
+  }
+
+  move(id: string, collectionId: string | null): MessagingConnection {
+    this.row(id);
+    this.db.prepare('UPDATE messaging_connections SET collection_id = ? WHERE id = ?').run(this.collections.check('messaging', collectionId), id);
     return this.toConnection(this.row(id));
   }
 
@@ -94,13 +103,14 @@ export class MessagingConnectionsService implements OnModuleInit {
     const driver = this.driver(payload.system);
     if (before && before.system !== payload.system) throw new BadRequestException('The system of a saved connection cannot be changed.');
     const settings = driver.parseSettings(payload.settings);
+    const collectionId = payload.collectionId === undefined ? (before?.collection_id ?? null) : this.collections.check('messaging', payload.collectionId);
     const secrets = this.mergeSecrets(driver, before ? this.secretsOf(before, true) : {}, payload.secrets);
     this.db
       .prepare(
-        `INSERT INTO messaging_connections (id, name, system, environment, read_only, settings_json, secrets_encrypted) VALUES (?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET name = excluded.name, environment = excluded.environment, read_only = excluded.read_only, settings_json = excluded.settings_json, secrets_encrypted = excluded.secrets_encrypted`,
+        `INSERT INTO messaging_connections (id, name, system, environment, read_only, settings_json, secrets_encrypted, collection_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET name = excluded.name, environment = excluded.environment, read_only = excluded.read_only, settings_json = excluded.settings_json, secrets_encrypted = excluded.secrets_encrypted, collection_id = excluded.collection_id`,
       )
-      .run(id, payload.name.trim(), payload.system, payload.environment, payload.readOnly ? 1 : 0, JSON.stringify(settings), Object.keys(secrets).length ? this.vault.encrypt(JSON.stringify(secrets)) : '');
+      .run(id, payload.name.trim(), payload.system, payload.environment, payload.readOnly ? 1 : 0, JSON.stringify(settings), Object.keys(secrets).length ? this.vault.encrypt(JSON.stringify(secrets)) : '', collectionId);
   }
 
   private mergeSecrets(driver: MessagingDriver, saved: MessagingSecrets, changes: MessagingSecrets): MessagingSecrets {
@@ -141,6 +151,7 @@ export class MessagingConnectionsService implements OnModuleInit {
       settings: JSON.parse(row.settings_json) as KafkaSettings,
       savedSecrets,
       capabilities: this.driver(row.system).capabilities,
+      collectionId: row.collection_id,
     };
   }
 }

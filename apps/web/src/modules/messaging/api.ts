@@ -25,6 +25,7 @@ export const messagingApi = {
   connections: () => request<MessagingConnection[]>(ROOT),
   create: (payload: SaveMessagingConnectionPayload) => request<MessagingConnection>(ROOT, { method: 'POST', ...jsonBody(payload) }),
   update: (id: string, payload: SaveMessagingConnectionPayload) => request<MessagingConnection>(`${ROOT}/${id}`, { method: 'PUT', ...jsonBody(payload) }),
+  move: (id: string, collectionId: string | null) => request<MessagingConnection>(`${ROOT}/${id}/collection`, { method: 'PUT', ...jsonBody({ collectionId }) }),
   remove: (id: string) => request<void>(`${ROOT}/${id}`, { method: 'DELETE' }),
   test: (payload: TestMessagingConnectionPayload) => request<MessagingServerInfo>(`${ROOT}/test`, { method: 'POST', ...jsonBody(payload) }),
   destinations: (id: string) => request<MessagingDestination[]>(`${ROOT}/${id}/destinations`),

@@ -20,10 +20,20 @@ export interface ServerCommand {
   cwd?: string;
 }
 
+/** A program that a server needs next to it. It is started before the server, and stopped after it. */
+export interface ServerCompanion {
+  name: string;
+  command: ServerCommand;
+  /** The server is started once this port is open. */
+  port: number;
+  /** What to wait for after that. */
+  settled?: () => Promise<void>;
+}
+
 /** One server, as its recipe sees it. */
 export interface ServerContext {
   version: string;
-  /** Folder of the program's files; shared by the servers of this version, so nothing is written there. */
+  /** Folder of the program's files; shared with other servers, or an installation of the user, so nothing is written there. */
   home: string;
   /** Folder of this server alone: its configuration and log, and its data in `data`. */
   directory: string;
@@ -53,10 +63,10 @@ export interface ServerRecipe {
   /** The versions that can be installed here, the newest first. */
   versions(read: ReadText): Promise<string[]>;
   artifact(version: string, read: ReadText): Promise<ServerArtifact>;
-  /** The version of the program in a folder; null when it is something else. Throws when it is too old. */
+  /** The version of the program in a folder; null when it is something else. Throws when the app cannot run it. */
   inspect(home: string): Promise<string | null>;
-  /** Before every start: writes the configuration, and sets up the data the first time. */
-  prepare(context: ServerContext): Promise<void>;
+  /** Before every start: writes the configuration, and sets up the data the first time. Gives what has to run next to the server, if anything. */
+  prepare(context: ServerContext): Promise<ServerCompanion | void>;
   command(context: ServerContext): ServerCommand;
   /** Asked once the port is open; true when the server answers. */
   ready?(context: ServerContext): Promise<boolean>;

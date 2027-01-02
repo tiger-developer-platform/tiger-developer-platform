@@ -9,11 +9,12 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { BackupRegistry } from '../../core/backup/backup.registry';
 import { CredentialService } from '../../core/credentials/credential.service';
 import { SecretVault } from '../../core/credentials/secret-vault';
+import { ItemCollectionsService } from '../../core/item-collections/item-collections.service';
 import { StorageService } from '../../core/storage/storage.service';
 import { freePort, freePortFrom, isFree, isOpen } from './ports';
 import { memoryOf, runTool, spawnGuarded } from './process';
 import { ServerLog } from './server-log';
-import { SERVER_RECIPES, type ServerCommand, type ServerContext, type ServerRecipe } from './server-recipe';
+import { SERVER_RECIPES, type ServerCommand, type ServerCompanion, type ServerContext, type ServerRecipe } from './server-recipe';
 import { checkExtra, parseSettings } from './settings';
 import { removeFolder, ServerSoftwareService } from './software.service';
 import { newestFirst } from './versions';
@@ -23,6 +24,10 @@ const VAULT_KEY_ACCOUNT = 'servers-vault-key';
 const STOP_TIMEOUT_MS = 30_000;
 /** The same when the app closes; the service itself has 5 seconds. */
 const QUIT_TIMEOUT_MS = 3_500;
+/** For the program next to a server, once the server has stopped. */
+const COMPANION_TIMEOUT_MS = 5_000;
+/** It goes on this long when the app was killed, so that the server can still stop in order. */
+const COMPANION_LINGER_SECONDS = 5;
 const READY_INTERVAL_MS = 250;
 const MEMORY_INTERVAL_MS = 3_000;
 const VERSIONS_CACHE_MS = 30 * 60_000;
@@ -39,6 +44,9 @@ interface ServerRow {
   extra: string;
   /** File to install from, until that is done. */
   archive: string | null;
+  /** Folder of an installation of the user; null: the files are the app's own. */
+  home: string | null;
+  collection_id: string | null;
 }
 
 /** What is known of a server only while the app runs. */
@@ -48,6 +56,8 @@ interface Runtime {
   problem: string | null;
   progress: ServerProgress | null;
   child: ChildProcess | null;
+  /** What runs next to it; `ending` once it is being stopped. */
+  companion: { child: ChildProcess; ending: Promise<void> | null } | null;
   /** What the running program was started with. */
   context: ServerContext | null;
   startedAt: string | null;
@@ -77,6 +87,7 @@ export class ServersService implements OnModuleInit, OnModuleDestroy {
     credentials: CredentialService,
     private readonly backups: BackupRegistry,
     private readonly software: ServerSoftwareService,
+    private readonly collections: ItemCollectionsService,
     @Inject(SERVER_RECIPES) private readonly recipes: ServerRecipe[],
   ) {
     this.vault = new SecretVault(credentials, VAULT_KEY_ACCOUNT);
@@ -132,23 +143,31 @@ export class ServersService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Saves a new server, and installs and starts it. */
-  create(payload: CreateServerPayload): ManagedServer {
+  async create(payload: CreateServerPayload): Promise<ManagedServer> {
     const recipe = this.recipe(payload.product);
-    if (!payload.version === !payload.archive) throw new BadRequestException('Choose a version or an archive.');
+    if ([payload.version, payload.archive, payload.home].filter(Boolean).length !== 1) throw new BadRequestException('Choose a version, an archive or an installation.');
     if (payload.archive) this.checkArchive(payload.archive);
+    const collectionId = this.collections.check('servers', payload.collectionId);
+    const installation = payload.home ? await this.software.findInstallation(recipe, payload.home.trim()).catch((error: unknown) => Promise.reject(new BadRequestException(messageOf(error)))) : null;
     const id = randomUUID();
-    this.write(id, recipe, payload, null, payload.version ?? '', payload.archive ?? null);
+    this.write(id, recipe, payload, null, { version: installation?.version ?? payload.version ?? '', archive: payload.archive ?? null, home: installation?.home ?? null, collection_id: collectionId });
     this.start(id);
     return this.get(id);
   }
 
   update(id: string, payload: UpdateServerPayload): ManagedServer {
     const row = this.row(id);
-    this.write(id, this.recipe(row.product), payload, row, row.version, row.archive);
+    this.write(id, this.recipe(row.product), payload, row, row);
     return this.get(id);
   }
 
-  /** Deletes the server with its data, and the program files when no other server needs them. */
+  move(id: string, collectionId: string | null): ManagedServer {
+    this.row(id);
+    this.db.prepare('UPDATE managed_servers SET collection_id = ? WHERE id = ?').run(this.collections.check('servers', collectionId), id);
+    return this.get(id);
+  }
+
+  /** Deletes the server with its data, and the program files when they are the app's own and no other server needs them. */
   async remove(id: string): Promise<void> {
     const row = this.row(id);
     const runtime = this.runtime(row);
@@ -159,7 +178,7 @@ export class ServersService implements OnModuleInit, OnModuleDestroy {
     });
     this.db.prepare('DELETE FROM managed_servers WHERE id = ?').run(id);
     this.runtimes.delete(id);
-    if (row.version && !this.rows().some((other) => other.product === row.product && other.version === row.version)) {
+    if (row.version && !row.home && !this.rows().some((other) => !other.home && other.product === row.product && other.version === row.version)) {
       await this.software.remove(this.recipe(row.product), row.version).catch((error: unknown) => this.logger.warn(`The files of ${row.product} ${row.version} could not be deleted: ${String(error)}`));
     }
   }
@@ -187,10 +206,9 @@ export class ServersService implements OnModuleInit, OnModuleDestroy {
     runtime.state = 'starting';
     runtime.problem = null;
     const done = this.launch(id, runtime, abort.signal)
-      .catch((error: unknown) => {
+      .catch(async (error: unknown) => {
         // A server that is running by now was stopped by what ended the job.
-        if (abort.signal.aborted) return;
-        this.fail(runtime, messageOf(error));
+        if (!abort.signal.aborted) await this.fail(runtime, messageOf(error));
       })
       .finally(() => {
         runtime.progress = null;
@@ -214,7 +232,14 @@ export class ServersService implements OnModuleInit, OnModuleDestroy {
     const onProgress = (progress: ServerProgress) => {
       if (!signal.aborted) runtime.progress = progress;
     };
-    if (row.archive !== null || !this.software.isInstalled(recipe, row.version)) {
+    if (row.home !== null) {
+      // It belongs to the user, who may have updated or removed it.
+      const { home, version } = await this.software.findInstallation(recipe, row.home);
+      signal.throwIfAborted();
+      if (version !== row.version) runtime.log.app(`${home} now has version ${version}, before it was ${row.version}`);
+      this.db.prepare('UPDATE managed_servers SET version = ?, home = ? WHERE id = ?').run(version, home, id);
+      row = this.row(id);
+    } else if (row.archive !== null || !this.software.isInstalled(recipe, row.version)) {
       runtime.state = 'installing';
       if (row.archive !== null) {
         runtime.log.app(`Installing ${recipe.product.name} from ${row.archive}`);
@@ -239,10 +264,11 @@ export class ServersService implements OnModuleInit, OnModuleDestroy {
     fs.mkdirSync(context.directory, { recursive: true });
     // Without this, it would be set up without a password, and nobody would notice.
     if (row.secrets_encrypted && !this.savedSecrets(row).length && !fs.existsSync(path.join(context.directory, 'data'))) throw new Error('Its password was not in the backup it comes from. Delete this server and create it again with a password.');
-    const startedWith = fingerprint(row);
+    const startedWith = this.fingerprint(row);
     runtime.log.app(`Starting ${recipe.product.name} ${row.version} on port ${row.port}`);
-    await recipe.prepare(context);
+    const companion = await recipe.prepare(context);
     signal.throwIfAborted();
+    if (companion) await this.runCompanion(companion, runtime, signal);
     await this.runServer(recipe, context, runtime, startedWith);
   }
 
@@ -252,22 +278,8 @@ export class ServersService implements OnModuleInit, OnModuleDestroy {
     runtime.child = child;
     runtime.context = context;
     runtime.startedWith = startedWith;
-    const streams = [child.stdout!, child.stderr!].map((stream) => {
-      const sink = runtime.log.stream();
-      stream.on('data', (chunk: Buffer) => sink.push(chunk));
-      stream.on('end', () => sink.end());
-      return stream;
-    });
     let ended = false;
-    const exited = new Promise<string>((resolve) => {
-      child.once('error', (error) => resolve(`The program could not be started: ${error.message}`));
-      child.once('exit', (code, killedBy) => {
-        // What it wrote last can still be on its way.
-        const wait = Promise.race([Promise.all(streams.map((stream) => new Promise<void>((end) => (stream.readableEnded ? end() : void stream.once('close', end))))), delay(1000)]);
-        void wait.then(() => resolve(killedBy ? `It was ended from outside (${killedBy}).` : `It stopped with code ${code}.`));
-      });
-    });
-    void exited.then((how) => {
+    void this.follow(child, runtime).then((how) => {
       ended = true;
       if (runtime.child !== child) return;
       runtime.child = null;
@@ -276,7 +288,7 @@ export class ServersService implements OnModuleInit, OnModuleDestroy {
       runtime.startedWith = null;
       // Stopping it was asked for: `halt` goes on from here.
       if (runtime.stopping || signal.aborted) return;
-      this.fail(runtime, [how, runtime.log.lastError()].filter(Boolean).join('\n'), how);
+      void this.fail(runtime, [how, runtime.log.lastError()].filter(Boolean).join('\n'), how);
     });
 
     while (!ended && !signal.aborted) {
@@ -290,8 +302,70 @@ export class ServersService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /** Starts what the server needs next to it, and waits until it can be used. The server cannot go on without it. */
+  private async runCompanion({ name, command, port, settled }: ServerCompanion, runtime: Runtime, signal: AbortSignal): Promise<void> {
+    runtime.log.app(`Starting ${name}`);
+    const child = spawnGuarded(command, 'SIGTERM', COMPANION_LINGER_SECONDS);
+    const companion: NonNullable<Runtime['companion']> = { child, ending: null };
+    runtime.companion = companion;
+    let problem: string | null = null;
+    void this.follow(child, runtime).then((how) => {
+      problem = [`${name}: ${how}`, runtime.log.lastError()].filter(Boolean).join('\n');
+      if (runtime.companion !== companion || companion.ending) return;
+      runtime.companion = null;
+      const server = runtime.child;
+      // Before the server is started, the loop below tells it.
+      if (!server || runtime.stopping || signal.aborted) return;
+      runtime.child = null;
+      runtime.startedAt = null;
+      runtime.memory = null;
+      runtime.startedWith = null;
+      server.kill('SIGKILL');
+      void this.fail(runtime, problem, `${name}: ${how}`);
+    });
+    const check = () => {
+      signal.throwIfAborted();
+      if (problem !== null) throw new Error(problem);
+    };
+    while (!(await isOpen(port))) {
+      check();
+      await delay(READY_INTERVAL_MS);
+    }
+    await settled?.();
+    check();
+  }
+
+  /** Writes what a program says to the log, and tells how it ended. */
+  private follow(child: ChildProcess, runtime: Runtime): Promise<string> {
+    const streams = [child.stdout!, child.stderr!].map((stream) => {
+      const sink = runtime.log.stream();
+      stream.on('data', (chunk: Buffer) => sink.push(chunk));
+      stream.on('end', () => sink.end());
+      return stream;
+    });
+    return new Promise<string>((resolve) => {
+      child.once('error', (error) => resolve(`The program could not be started: ${error.message}`));
+      child.once('exit', (code, killedBy) => {
+        // What it wrote last can still be on its way.
+        const wait = Promise.race([Promise.all(streams.map((stream) => new Promise<void>((end) => (stream.readableEnded ? end() : void stream.once('close', end))))), delay(1000)]);
+        void wait.then(() => resolve(killedBy ? `It was ended from outside (${killedBy}).` : `It stopped with code ${code}.`));
+      });
+    });
+  }
+
+  private endCompanion(runtime: Runtime, timeout: number): Promise<void> {
+    const { companion } = runtime;
+    if (!companion) return Promise.resolve();
+    return (companion.ending ??= endProcess(companion.child, timeout, () => companion.child.kill('SIGTERM')).then(() => {
+      if (runtime.companion === companion) runtime.companion = null;
+    }));
+  }
+
   /** `logged`: less than the problem when the log has the rest already. */
-  private fail(runtime: Runtime, problem: string, logged = problem): void {
+  private async fail(runtime: Runtime, problem: string, logged = problem): Promise<void> {
+    await this.endCompanion(runtime, COMPANION_TIMEOUT_MS);
+    // It was stopped meanwhile.
+    if (runtime.stopping || !ACTIVE.includes(runtime.state)) return;
     runtime.state = 'failed';
     runtime.problem = problem;
     runtime.log.app(logged);
@@ -310,16 +384,11 @@ export class ServersService implements OnModuleInit, OnModuleDestroy {
     runtime.progress = null;
     const { child, job } = runtime;
     job?.abort.abort(new Error('Stopped.'));
-    if (child && child.exitCode === null && child.signalCode === null && child.pid !== undefined) {
+    if (child && isAlive(child)) {
       runtime.log.app('Stopping');
-      const gone = new Promise<true>((resolve) => child.once('exit', () => resolve(true)));
-      await this.askToStop(runtime.recipe, runtime, child);
-      if (!(await Promise.race([gone, delay(timeout, false, { ref: false })]))) {
-        runtime.log.app('It did not stop in time and was ended');
-        child.kill('SIGKILL');
-        await Promise.race([gone, delay(2000, false, { ref: false })]);
-      }
+      if (!(await endProcess(child, timeout, () => this.askToStop(runtime.recipe, runtime, child)))) runtime.log.app('It did not stop in time and was ended');
     }
+    await this.endCompanion(runtime, Math.min(timeout / 3, COMPANION_TIMEOUT_MS));
     await Promise.race([job?.done, delay(Math.min(timeout, 5000), undefined, { ref: false })]);
     runtime.child = null;
     runtime.startedAt = null;
@@ -344,7 +413,7 @@ export class ServersService implements OnModuleInit, OnModuleDestroy {
     const recipe = this.recipe(row.product);
     return {
       version: row.version,
-      home: this.software.home(recipe, row.version),
+      home: row.home ?? this.software.home(recipe, row.version),
       directory: this.directory(row.id),
       port: row.port,
       settings: this.settingsOf(row),
@@ -366,8 +435,9 @@ export class ServersService implements OnModuleInit, OnModuleDestroy {
     const running = [...this.runtimes.values()].filter((runtime) => runtime.child?.pid);
     if (!running.length || Date.now() - this.memoryAt < MEMORY_INTERVAL_MS) return;
     this.memoryAt = Date.now();
-    void memoryOf(running.map((runtime) => runtime.child!.pid!)).then((found) => {
-      for (const runtime of running) if (runtime.child?.pid) runtime.memory = found.get(runtime.child.pid) ?? null;
+    const pidsOf = ({ child, companion }: Runtime) => [child?.pid, companion?.child.pid].filter((pid) => pid !== undefined);
+    void memoryOf(running.flatMap(pidsOf)).then((found) => {
+      for (const runtime of running) if (runtime.child?.pid) runtime.memory = pidsOf(runtime).reduce((sum, pid) => sum + (found.get(pid) ?? 0), 0) || null;
     });
   }
 
@@ -399,7 +469,7 @@ export class ServersService implements OnModuleInit, OnModuleDestroy {
     let runtime = this.runtimes.get(row.id);
     if (!runtime) {
       const recipe = this.recipe(row.product);
-      runtime = { recipe, state: 'stopped', problem: null, progress: null, child: null, context: null, startedAt: null, startedWith: null, memory: null, job: null, stopping: null, log: new ServerLog(this.directory(row.id), recipe.levelOf) };
+      runtime = { recipe, state: 'stopped', problem: null, progress: null, child: null, companion: null, context: null, startedAt: null, startedWith: null, memory: null, job: null, stopping: null, log: new ServerLog(this.directory(row.id), recipe.levelOf) };
       this.runtimes.set(row.id, runtime);
     }
     return runtime;
@@ -410,7 +480,7 @@ export class ServersService implements OnModuleInit, OnModuleDestroy {
     if (!/\.(tgz|tar\.gz|zip)$/i.test(archive)) throw new BadRequestException('Choose a .tgz, .tar.gz or .zip file.');
   }
 
-  private write(id: string, recipe: ServerRecipe, payload: UpdateServerPayload, before: ServerRow | null, version: string, archive: string | null): void {
+  private write(id: string, recipe: ServerRecipe, payload: UpdateServerPayload, before: ServerRow | null, source: Pick<ServerRow, 'version' | 'archive' | 'home' | 'collection_id'>): void {
     const { fields } = recipe.product;
     const other = this.rows().find((row) => row.id !== id && row.port === payload.port);
     if (other) throw new BadRequestException(`Port ${payload.port} is the one of "${other.name}". Choose another one.`);
@@ -421,15 +491,26 @@ export class ServersService implements OnModuleInit, OnModuleDestroy {
     const secrets = part(true);
     this.db
       .prepare(
-        `INSERT INTO managed_servers (id, name, product, version, port, settings_json, secrets_encrypted, extra, archive) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO managed_servers (id, name, product, port, settings_json, secrets_encrypted, extra, version, archive, home, collection_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET name = excluded.name, port = excluded.port, settings_json = excluded.settings_json, secrets_encrypted = excluded.secrets_encrypted, extra = excluded.extra`,
       )
-      .run(id, payload.name.trim(), recipe.product.id, version, payload.port, JSON.stringify(part(false)), Object.keys(secrets).length ? this.vault.encrypt(JSON.stringify(secrets)) : '', payload.extra, archive);
+      .run(id, payload.name.trim(), recipe.product.id, payload.port, JSON.stringify(part(false)), Object.keys(secrets).length ? this.vault.encrypt(JSON.stringify(secrets)) : '', payload.extra, source.version, source.archive, source.home, source.collection_id);
   }
 
   private settingsOf(row: ServerRow): ServerSettings {
     const { fields } = this.recipe(row.product).product;
     return parseSettings(fields, { ...(JSON.parse(row.settings_json) as ServerSettings), ...this.secretsOf(row) }, null);
+  }
+
+  /** Without the secrets. Settings that came with a later version of the app have their defaults. */
+  private openSettingsOf(row: ServerRow): ServerSettings {
+    const fields = this.recipe(row.product).product.fields.filter((field) => field.kind !== 'secret');
+    return parseSettings(fields, JSON.parse(row.settings_json) as ServerSettings, null);
+  }
+
+  /** What a running server was started with; the name does not matter to it. */
+  private fingerprint(row: ServerRow): string {
+    return JSON.stringify([row.port, this.openSettingsOf(row), row.extra]);
   }
 
   private secretsOf(row: ServerRow): ServerSettings {
@@ -455,12 +536,14 @@ export class ServersService implements OnModuleInit, OnModuleDestroy {
   private toServer(row: ServerRow): ManagedServer {
     const recipe = this.recipe(row.product);
     const runtime = this.runtime(row);
-    const settings = JSON.parse(row.settings_json) as ServerSettings;
+    const settings = this.openSettingsOf(row);
     return {
       id: row.id,
       name: row.name,
       product: row.product,
       version: row.version,
+      home: row.home,
+      collectionId: row.collection_id,
       port: row.port,
       settings,
       savedSecrets: this.savedSecrets(row),
@@ -468,7 +551,7 @@ export class ServersService implements OnModuleInit, OnModuleDestroy {
       state: runtime.state,
       problem: runtime.problem,
       progress: runtime.progress,
-      restartNeeded: runtime.startedWith !== null && runtime.startedWith !== fingerprint(row),
+      restartNeeded: runtime.startedWith !== null && runtime.startedWith !== this.fingerprint(row),
       startedAt: runtime.startedAt,
       pid: runtime.child?.pid ?? null,
       memory: runtime.memory,
@@ -478,7 +561,17 @@ export class ServersService implements OnModuleInit, OnModuleDestroy {
   }
 }
 
-/** What a running server was started with; the name does not matter to it. */
-const fingerprint = (row: ServerRow) => JSON.stringify([row.port, row.settings_json, row.extra]);
+const isAlive = (child: ChildProcess) => child.pid !== undefined && child.exitCode === null && child.signalCode === null;
+
+/** Asks a program to stop, and ends it when it does not in time; then gives false. */
+async function endProcess(child: ChildProcess, timeout: number, ask: () => unknown): Promise<boolean> {
+  if (!isAlive(child)) return true;
+  const gone = new Promise<true>((resolve) => child.once('exit', () => resolve(true)));
+  await ask();
+  if (await Promise.race([gone, delay(timeout, false, { ref: false })])) return true;
+  child.kill('SIGKILL');
+  await Promise.race([gone, delay(2000, false, { ref: false })]);
+  return false;
+}
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));

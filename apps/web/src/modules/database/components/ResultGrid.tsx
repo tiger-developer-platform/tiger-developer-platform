@@ -19,7 +19,9 @@ import type { DatabaseType, TableSort } from '@tiger-developer-platform/contract
 import { useAppSettings } from '../../../core/hooks/useSettings';
 import { formatStat, selectionStats, toTsv } from '../lib/cellValue';
 import { dateFormatter } from '../../../core/lib/dateFormat';
+import { numberFormatter } from '../../../core/lib/numberFormat';
 import { formatCellValue } from '../lib/format';
+import { numberColumn, numberText, type NumberColumn } from '../lib/numberColumns';
 import type { MenuEntry } from '../../../core/lib/menu';
 import { sortRowIndexes } from '../lib/resultSort';
 import type { ColumnInfo } from '../lib/columnInfo';
@@ -177,15 +179,19 @@ function Highlighted({ text, needle }: { text: string; needle: string }) {
   return <>{parts}</>;
 }
 
-type Display = (value: unknown) => string;
+const UNKNOWN_COLUMN: NumberColumn = { numbers: 'byValue', grouped: true };
+
+type Display = (value: unknown, column: string) => string;
 
 function Cell({
   value,
+  column,
   nullText,
   needle,
   display,
 }: {
   value: unknown;
+  column: string;
   nullText: string;
   needle: string;
   display: Display;
@@ -206,13 +212,14 @@ function Cell({
     );
   }
 
-  const text = display(value);
+  const text = display(value, column);
   return needle ? <Highlighted text={text} needle={needle} /> : <>{text}</>;
 }
 
-/** Text compared when searching (same as what the table shows). */
-function searchText(value: unknown, nullText: string, display: Display): string {
-  return value === null || value === undefined ? nullText : display(value);
+/** Whether a cell has the text, as the table shows it; numbers are also found as they are typed. */
+function cellMatches(value: unknown, column: string, needle: string, nullText: string, display: Display): boolean {
+  if (value === null || value === undefined) return nullText.toLowerCase().includes(needle);
+  return display(value, column).toLowerCase().includes(needle) || ((typeof value === 'number' || typeof value === 'string') && String(value).toLowerCase().includes(needle));
 }
 
 const rowStateClass: Record<Exclude<RowState, null>, string> = {
@@ -257,13 +264,24 @@ export default function ResultGrid({
 }: ResultGridProps) {
   const keyColumns = new Set(primaryKey);
   const settings = useAppSettings();
-  const { nullText, dates } = settings.results;
-  // Dates use the format from settings (display only; copy and export use the
-  // raw value). The raw value is shown on hover.
+  const { nullText, dates, numbers } = settings.results;
+  const keyNames = primaryKey.join('\u0000');
+  const numberColumns = useMemo(() => {
+    const keys = keyNames.split('\u0000');
+    return new Map(columns.map((column) => [column, numberColumn(column, columnInfo?.[column], keys.includes(column))]));
+  }, [columns, columnInfo, keyNames]);
+  const formatNumber = useMemo(() => numberFormatter(numbers), [numbers]);
+  // Dates and numbers use the formats from settings (display only; copy and export use
+  // the raw value). The raw value is shown on hover.
   const display = useMemo<Display>(() => {
     const formatDate = dateFormatter(dates);
-    return (value) => formatDate(value) ?? formatCellValue(value);
-  }, [dates]);
+    return (value, column) => {
+      const info = numberColumns.get(column) ?? UNKNOWN_COLUMN;
+      const number = numberText(value, info);
+      if (number !== null) return (info.grouped ? formatNumber(number) : null) ?? number;
+      return formatDate(value) ?? formatCellValue(value);
+    };
+  }, [dates, formatNumber, numberColumns]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const tableRef = useRef<HTMLTableElement>(null);
   const theadRef = useRef<HTMLTableSectionElement>(null);
@@ -321,7 +339,7 @@ export default function ResultGrid({
     const searched = searchColumn && columns.includes(searchColumn) ? [searchColumn] : columns;
     const indexes: number[] = [];
     rows.forEach((row, index) => {
-      if (searched.some((column) => searchText(row[column], nullText, display).toLowerCase().includes(needle))) {
+      if (searched.some((column) => cellMatches(row[column], column, needle, nullText, display))) {
         indexes.push(index);
       }
     });
@@ -903,7 +921,7 @@ export default function ResultGrid({
         ? ([
             {
               label: 'Filter by This Value',
-              onSelect: () => changeSearch(searchText(focusValue, nullText, display), columns[f.col]),
+              onSelect: () => changeSearch(focusValue === null || focusValue === undefined ? nullText : display(focusValue, columns[f.col]), columns[f.col]),
             },
           ] satisfies MenuEntry[])
         : []),
@@ -1149,6 +1167,9 @@ export default function ResultGrid({
                       const selected = !editing && inRange(rowIndex, colIndex);
                       const focused = !editing && f?.row === rowIndex && f.col === colIndex;
                       const width = widths[column];
+                      const numbersOf = numberColumns.get(column) ?? UNKNOWN_COLUMN;
+                      // Numbers stand under each other, digit by digit.
+                      const alignRight = !editing && (numbersOf.numbers === 'declared' || numberText(value, numbersOf) !== null);
                       const link = editing || isDefault ? null : (cellLink?.(source, column) ?? null);
 
                       return (
@@ -1180,7 +1201,7 @@ export default function ResultGrid({
                               ? undefined
                               : formatCellValue(value)
                           }
-                          className={`${width === undefined ? 'max-w-[420px]' : ''} ${editing ? 'relative overflow-visible' : 'truncate'} border-b border-r border-(--c-292d36) ${invalid ? 'text-red-400' : 'text-(--grid-text)'} whitespace-nowrap ${
+                          className={`${width === undefined ? 'max-w-[420px]' : ''} ${alignRight ? 'text-right tabular-nums' : ''} ${editing ? 'relative overflow-visible' : 'truncate'} border-b border-r border-(--c-292d36) ${invalid ? 'text-red-400' : 'text-(--grid-text)'} whitespace-nowrap ${
                             editing ? 'p-0 select-text' : 'px-(--app-grid-pad-x) py-(--app-grid-pad-y)'
                           } ${changed ? 'bg-amber-500/15 text-amber-100' : selected ? 'bg-blue-500/20' : ''} ${
                             focused ? 'outline outline-1 -outline-offset-1 outline-blue-500' : ''
@@ -1193,7 +1214,7 @@ export default function ResultGrid({
                           ) : link ? (
                             <span className="flex min-w-0 items-center gap-1">
                               <span className="min-w-0 flex-1 truncate">
-                                <Cell value={value} nullText={nullText} needle={highlightColumn(column)} display={display} />
+                                <Cell value={value} column={column} nullText={nullText} needle={highlightColumn(column)} display={display} />
                               </span>
                               <button
                                 type="button"
@@ -1211,7 +1232,7 @@ export default function ResultGrid({
                               </button>
                             </span>
                           ) : (
-                            <Cell value={value} nullText={nullText} needle={highlightColumn(column)} display={display} />
+                            <Cell value={value} column={column} nullText={nullText} needle={highlightColumn(column)} display={display} />
                           )}
                         </td>
                       );
@@ -1300,12 +1321,12 @@ export default function ResultGrid({
                   <Stat label="Distinct" value={stats.distinct.toLocaleString()} />
                   {stats.numeric > 0 && (
                     <>
-                      <Stat label="Sum" value={formatStat(stats.sum)} />
-                      <Stat label="Avg" value={formatStat(stats.avg)} />
+                      <Stat label="Sum" value={formatStat(stats.sum, formatNumber)} />
+                      <Stat label="Avg" value={formatStat(stats.avg, formatNumber)} />
                     </>
                   )}
-                  {stats.min !== null && <Stat label="Min" value={formatStat(stats.min)} />}
-                  {stats.max !== null && <Stat label="Max" value={formatStat(stats.max)} />}
+                  {stats.min !== null && <Stat label="Min" value={formatStat(stats.min, formatNumber)} />}
+                  {stats.max !== null && <Stat label="Max" value={formatStat(stats.max, formatNumber)} />}
                 </>
               )}
             </>

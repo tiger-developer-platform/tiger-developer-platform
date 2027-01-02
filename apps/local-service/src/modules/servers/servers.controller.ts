@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
 import type { ManagedServer, ServerLogPage, ServerProduct, ServerVersions } from '@tiger-developer-platform/contracts';
 
+import { MoveToCollectionDto } from '../../core/item-collections/item-collections.dto';
 import { CreateServerDto, LogQueryDto, UpdateServerDto } from './servers.dto';
 import { ServersService } from './servers.service';
 
@@ -25,13 +26,18 @@ export class ServersController {
   }
 
   @Post()
-  create(@Body() body: CreateServerDto): ManagedServer {
+  create(@Body() body: CreateServerDto): Promise<ManagedServer> {
     return this.servers.create(body);
   }
 
   @Put(':id')
   update(@Param('id', ParseUUIDPipe) id: string, @Body() body: UpdateServerDto): ManagedServer {
     return this.servers.update(id, body);
+  }
+
+  @Put(':id/collection')
+  move(@Param('id', ParseUUIDPipe) id: string, @Body() body: MoveToCollectionDto): ManagedServer {
+    return this.servers.move(id, body.collectionId);
   }
 
   @Delete(':id')

@@ -36,7 +36,7 @@ import { mongoFindCommand } from '../lib/mongo';
 import { supportsActivity } from '../lib/activity';
 import { connectionSafety } from '../../../core/lib/environments';
 import { connectionMonogram, connectionSubtitle } from '../lib/connectionDisplay';
-import { CONNECTION_DRAG_TYPE } from '../lib/dragTypes';
+import { ITEM_DRAG_TYPE, moveToCollectionEntry } from '../../../core/lib/collections';
 import type { MenuEntry } from '../../../core/lib/menu';
 import { rebuildIndexSql, supportsIndexDdl, supportsSequenceDdl } from '../lib/objectDdl';
 import ContextMenu from '../../../core/components/ContextMenu';
@@ -267,30 +267,6 @@ export default function DatabaseExplorer({
   const connectionMenu = (connection: ConnectionProfile): MenuEntry[] => {
     const expanded = explorer.expandedConnections.has(connection.id);
     const testing = testStatuses[connection.id]?.loading ?? false;
-    const current = connection.collection_id ?? null;
-
-    const moveItems: MenuEntry[] = [
-      {
-        label: 'No collection',
-        checked: current === null,
-        onSelect: () => {
-          if (current !== null) onMoveConnection?.(connection.id, null);
-        },
-      },
-      ...collections.map<MenuEntry>((collection) => ({
-        label: collection.name,
-        checked: current === collection.id,
-        onSelect: () => {
-          if (current !== collection.id) onMoveConnection?.(connection.id, collection.id);
-        },
-      })),
-      ...(onNewCollectionFor
-        ? ([
-            { separator: true },
-            { label: 'New Collection…', onSelect: () => onNewCollectionFor(connection.id) },
-          ] as MenuEntry[])
-        : []),
-    ];
 
     return [
       { label: 'New Query', onSelect: () => onNewQuery(connection.id) },
@@ -333,13 +309,14 @@ export default function DatabaseExplorer({
         ? [{ label: 'Change Password…', onSelect: () => onChangePassword(connection) }]
         : []),
       ...(onMoveConnection
-        ? ([
-            {
-              label: 'Move to Collection',
-              submenu: moveItems,
-              onSelect: () => {},
-            },
-          ] as MenuEntry[])
+        ? [
+            moveToCollectionEntry(
+              collections,
+              connection.collection_id ?? null,
+              (collectionId) => onMoveConnection(connection.id, collectionId),
+              onNewCollectionFor && (() => onNewCollectionFor(connection.id)),
+            ),
+          ]
         : []),
       {
         label: 'Copy Name',
@@ -523,7 +500,7 @@ export default function DatabaseExplorer({
               draggable
               onDragStart={(event) => {
                 // For moving between collections (see ConnectionTree).
-                event.dataTransfer.setData(CONNECTION_DRAG_TYPE, connection.id);
+                event.dataTransfer.setData(ITEM_DRAG_TYPE, connection.id);
                 event.dataTransfer.effectAllowed = 'move';
               }}
               onContextMenu={(event) => {

@@ -11,6 +11,7 @@ export const serversApi = {
   /** Saves it; installing and starting go on after the answer. */
   create: (payload: CreateServerPayload) => request<ManagedServer>(ROOT, { method: 'POST', ...jsonBody(payload) }),
   update: (id: string, payload: UpdateServerPayload) => request<ManagedServer>(`${ROOT}/${id}`, { method: 'PUT', ...jsonBody(payload) }),
+  move: (id: string, collectionId: string | null) => request<ManagedServer>(`${ROOT}/${id}/collection`, { method: 'PUT', ...jsonBody({ collectionId }) }),
   remove: (id: string) => request<void>(`${ROOT}/${id}`, { method: 'DELETE' }),
   start: (id: string) => request<void>(`${ROOT}/${id}/start`, { method: 'POST' }),
   stop: (id: string) => request<void>(`${ROOT}/${id}/stop`, { method: 'POST' }),

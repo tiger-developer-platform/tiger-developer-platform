@@ -76,11 +76,12 @@ export function selectionStats(values: unknown[]): SelectionStats {
   };
 }
 
-/** Short display for summary numbers (at most 6 decimals). */
-export function formatStat(value: number | string | null): string {
+/** Short display for summary numbers (at most 6 decimals), with the number format of the grid. */
+export function formatStat(value: number | string | null, format: (text: string) => string | null): string {
   if (value === null) return '—';
   if (typeof value === 'string') return value.length > 40 ? `${value.slice(0, 39)}…` : value;
-  return value.toLocaleString(undefined, { maximumFractionDigits: 6 });
+  const text = String(Number(value.toFixed(6)));
+  return format(text) ?? text;
 }
 
 // ---------------------------------------------------------------------------

@@ -11,17 +11,18 @@ const NOT_PASSED = /^(TIGER_|ELECTRON_|NODE_|npm_|KAFKA_|PG|POSTGRES_|JAVA_TOOL_
  * pipe from the app: a line on it ends the watcher, and when it closes without one the app
  * is gone (also after a crash), so the watcher stops the program.
  */
-const GUARD = 'sig=$1; shift; { if ! read -r _; then kill -s "$sig" $$; n=0; while [ $n -lt 10 ] && kill -0 $$; do sleep 1; n=$((n+1)); done; kill -s KILL $$; fi; } <&3 >/dev/null 2>&1 & exec "$@" 3<&-';
+const GUARD = 'sig=$1; wait=$2; shift 2; { if ! read -r _; then sleep "$wait"; kill -s "$sig" $$; n=0; while [ $n -lt 10 ] && kill -0 $$; do sleep 1; n=$((n+1)); done; kill -s KILL $$; fi; } <&3 >/dev/null 2>&1 & exec "$@" 3<&-';
 
 /**
  * Starts a program that does not outlive the app. On Windows, Node.js puts children in a
  * job that ends with it, so nothing more is needed there.
+ * `linger`: seconds it goes on when the app is gone, for others that still need it.
  */
-export function spawnGuarded(command: ServerCommand, signal: NodeJS.Signals = 'SIGTERM'): ChildProcess {
+export function spawnGuarded(command: ServerCommand, signal: NodeJS.Signals = 'SIGTERM', linger = 0): ChildProcess {
   const inherited = Object.fromEntries(Object.entries(process.env).filter(([name]) => !NOT_PASSED.test(name)));
   const options = { cwd: command.cwd, env: { ...inherited, ...command.env }, windowsHide: true };
   if (process.platform === 'win32') return spawn(command.file, command.args, { ...options, stdio: ['ignore', 'pipe', 'pipe'] });
-  const child = spawn('/bin/sh', ['-c', GUARD, 'sh', signal.replace('SIG', ''), command.file, ...command.args], { ...options, stdio: ['ignore', 'pipe', 'pipe', 'pipe'] });
+  const child = spawn('/bin/sh', ['-c', GUARD, 'sh', signal.replace('SIG', ''), String(linger), command.file, ...command.args], { ...options, stdio: ['ignore', 'pipe', 'pipe', 'pipe'] });
   const guard = child.stdio[3] as Writable;
   // The watcher may be gone already.
   guard.on('error', () => undefined);

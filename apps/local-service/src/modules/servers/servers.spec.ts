@@ -11,13 +11,14 @@ import type { ManagedServer, ServerSettingField } from '@tiger-developer-platfor
 
 import { BackupRegistry } from '../../core/backup/backup.registry';
 import type { CredentialService } from '../../core/credentials/credential.service';
+import { ItemCollectionsService } from '../../core/item-collections/item-collections.service';
 import { StorageService } from '../../core/storage/storage.service';
 import type { HttpProxyService } from '../http/proxy/http-proxy.service';
 import { freePort, isFree, isOpen } from './ports';
 import { kafkaRecipe, readChecksum, toProperties } from './recipes/kafka.recipe';
 import { postgresqlRecipe } from './recipes/postgresql.recipe';
 import { ServerLog } from './server-log';
-import type { ServerRecipe } from './server-recipe';
+import type { ServerContext, ServerRecipe } from './server-recipe';
 import { ServersService } from './servers.service';
 import { checkExtra, parseSettings } from './settings';
 import { ServerSoftwareService } from './software.service';
@@ -104,8 +105,8 @@ describe('Recipes', () => {
   });
 
   it('lists the versions that can be run, from whichever page answers', async () => {
-    const page = '<a href="3.6.2/">3.6.2/</a><a href="3.9.1/">x</a><a href="4.10.0/">x</a><a href="4.2.0/">x</a><a href="KEYS">';
-    expect(await kafkaRecipe.versions((url) => (url.includes('archive') ? Promise.reject(new Error('down')) : Promise.resolve(page)))).toEqual(['4.10.0', '4.2.0', '3.9.1']);
+    const page = '<a href="2.3.1/">2.3.1/</a><a href="2.4.0/">x</a><a href="3.9.1/">x</a><a href="4.10.0/">x</a><a href="4.2.0/">x</a><a href="KEYS">';
+    expect(await kafkaRecipe.versions((url) => (url.includes('archive') ? Promise.reject(new Error('down')) : Promise.resolve(page)))).toEqual(['4.10.0', '4.2.0', '3.9.1', '2.4.0']);
     await expect(kafkaRecipe.versions(() => Promise.reject(new Error('down')))).rejects.toThrow('down');
   });
 
@@ -120,6 +121,49 @@ describe('Recipes', () => {
 
   it('writes properties that Java reads as they were meant', () => {
     expect(toProperties({ 'log.dirs': 'C:\\Users\\Özgür' }, '# ş\na=b')).toContain('log.dirs=C:\\\\Users\\\\\\u00d6zg\\u00fcr\n\n# \\u015f\na=b');
+  });
+
+  it('runs Kafka before 3.3 with ZooKeeper, and later ones without', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'tiger-kafka-'));
+    const ran: string[][] = [];
+    const context = (version: string, more: object = {}): ServerContext => ({
+      version, home: '/kafka', directory, port: 9092, extra: '', signal: new AbortController().signal, freePort: () => Promise.resolve(2181),
+      settings: parseSettings(kafkaRecipe.product.fields, more as never, null), run: (command) => Promise.resolve(void ran.push(command.args)).then(() => ''),
+    });
+    const config = () => fs.readFileSync(path.join(directory, 'server.properties'), 'utf8');
+    try {
+      const helper = (await kafkaRecipe.prepare(context('2.8.2')))!;
+      expect([helper.name, helper.port, helper.settled, ran.length]).toEqual(['ZooKeeper', 2181, undefined, 0]);
+      expect(helper.command.args.slice(-2)).toEqual(['org.apache.zookeeper.server.quorum.QuorumPeerMain', path.join(directory, 'zookeeper.properties')]);
+      expect(fs.readFileSync(path.join(directory, 'zookeeper.properties'), 'utf8')).toMatch(/clientPort=2181\nclientPortAddress=127\.0\.0\.1/);
+      expect(config()).toContain('zookeeper.connect=127.0.0.1:2181');
+      expect(config()).not.toMatch(/process\.roles|CONTROLLER/);
+
+      // After a crash its old session has to end first.
+      const meta = path.join(directory, 'data', 'meta.properties');
+      fs.writeFileSync(meta, '#\nversion=0\nbroker.id=1\n');
+      expect((await kafkaRecipe.prepare(context('2.8.2')))!.settled).toBeDefined();
+      fs.writeFileSync(path.join(directory, 'data', '.kafka_cleanshutdown'), '');
+      expect((await kafkaRecipe.prepare(context('2.8.2')))!.settled).toBeUndefined();
+      await expect(kafkaRecipe.prepare(context('3.9.1'))).rejects.toThrow('runs with ZooKeeper');
+
+      fs.rmSync(path.join(directory, 'data'), { recursive: true });
+      expect(await kafkaRecipe.prepare(context('3.3.0'))).toBeUndefined();
+      expect(config()).toContain('process.roles=broker,controller');
+      expect(config()).not.toContain('zookeeper');
+      expect(ran[0]).toContain('format');
+      fs.writeFileSync(meta, 'version=1\nnode.id=1\n');
+      await expect(kafkaRecipe.prepare(context('2.8.2'))).rejects.toThrow('runs without ZooKeeper');
+
+      await expect(kafkaRecipe.prepare(context('2.3.1'))).rejects.toThrow('does not run with Java 21');
+      expect(() => kafkaRecipe.command(context('3.9.1', { java: directory }))).toThrow('no Java');
+      const java = path.join(directory, 'jdk', 'bin', process.platform === 'win32' ? 'java.exe' : 'java');
+      fs.mkdirSync(path.dirname(java), { recursive: true });
+      fs.writeFileSync(java, '');
+      for (const folder of ['jdk', 'jdk/bin']) expect(kafkaRecipe.command(context('3.9.1', { java: path.join(directory, folder) })).file).toBe(java);
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   it('knows the levels of their log lines', () => {
@@ -153,12 +197,13 @@ describe('Running servers', () => {
   let requests = 0;
   let checksum = '';
   let mode = '';
+  let companion = '';
   let storage: StorageService;
   let service: ServersService;
   let software: ServerSoftwareService;
 
   const recipe: ServerRecipe = {
-    product: { id: 'fake', name: 'Fake', description: '', source: '', archives: 'Choose fake.tgz.', note: null, fields, extra: { label: '', hint: '', placeholder: '' } },
+    product: { id: 'fake', name: 'Fake', description: '', source: '', archives: 'Choose fake.tgz.', installations: 'Choose the one with VERSION.', note: null, fields, extra: { label: '', hint: '', placeholder: '' } },
     defaultPort: 21_000,
     reserved: ['port'],
     stopSignal: 'SIGTERM',
@@ -168,12 +213,15 @@ describe('Running servers', () => {
     prepare: async (context) => {
       fs.writeFileSync(path.join(context.directory, 'made'), JSON.stringify(context.settings));
       await context.run({ file: process.execPath, args: ['-e', 'console.log("I prepared")'] });
+      if (!companion) return;
+      const port = await context.freePort();
+      return { name: 'Helper', port, command: { file: process.execPath, args: [path.join(context.home, 'server.js'), String(port), companion] }, settled: async () => void (await context.run({ file: process.execPath, args: ['-e', 'console.log("I settled")'] })) };
     },
     command: ({ home, port }) => ({ file: process.execPath, args: [path.join(home, 'server.js'), String(port), mode], env: { FAKE: 'yes' } }),
     levelOf: (line) => (line.startsWith('E ') ? 'error' : line.startsWith('I ') ? 'info' : null),
     connection: ({ port }) => [{ label: 'Address', value: `localhost:${port}` }],
   };
-  const make = () => new ServersService(storage, { getSecret: () => Buffer.alloc(32, 7).toString('base64'), saveSecret: () => undefined } as unknown as CredentialService, new BackupRegistry(), software, [recipe]);
+  const make = () => new ServersService(storage, { getSecret: () => Buffer.alloc(32, 7).toString('base64'), saveSecret: () => undefined } as unknown as CredentialService, new BackupRegistry(), software, new ItemCollectionsService(storage), [recipe]);
   const until = async (id: string, check: (server: ManagedServer) => boolean) => {
     for (let i = 0; i < 400; i++) {
       const server = service.get(id);
@@ -221,6 +269,7 @@ describe('Running servers', () => {
     hang = false;
     breaks = 0;
     mode = '';
+    companion = '';
     storage = new StorageService();
     storage.onModuleInit();
     software = new ServerSoftwareService(storage, { dispatcher: () => undefined } as unknown as HttpProxyService);
@@ -316,7 +365,101 @@ describe('Running servers', () => {
     const other = await create({ name: 'Two', version: undefined, archive: wrong });
     expect((await until(other.id, (server) => server.state === 'failed')).problem).toContain('not an archive of Fake');
     await expect(create({ version: undefined, archive: '/nowhere/x.tgz' })).rejects.toThrow('no file');
-    await expect(create({ archive })).rejects.toThrow('version or an archive');
+    await expect(create({ archive })).rejects.toThrow('Choose a version');
+  });
+
+  it('runs an installation of the user, without changing or deleting it', async () => {
+    const files = path.join(root, 'fake-1.0');
+    const mine = path.join(root, 'mine');
+    fs.cpSync(files, mine, { recursive: true });
+    fs.mkdirSync(path.join(mine, 'bin'));
+    const { id, version, home } = await create({ version: undefined, home: path.join(mine, 'bin') });
+    expect([version, home]).toEqual(['1.0', mine]);
+    await until(id, (server) => server.state === 'running');
+    expect([requests, software.installed(recipe).length]).toEqual([0, 0]);
+    await service.stop(id);
+    fs.writeFileSync(path.join(mine, 'VERSION'), '1.2');
+    service.start(id);
+    expect((await until(id, (server) => server.state === 'running')).version).toBe('1.2');
+    await service.stop(id);
+    fs.renameSync(mine, `${mine}2`);
+    service.start(id);
+    expect((await until(id, (server) => server.state === 'failed')).problem).toContain('no folder');
+    fs.renameSync(`${mine}2`, mine);
+    await service.remove(id);
+    expect(fs.readdirSync(mine).sort()).toEqual(['VERSION', 'bin', 'server.js']);
+    // The folder around it, with the archive it came from.
+    const around = fs.mkdtempSync(path.join(root, 'around-'));
+    fs.cpSync(mine, path.join(around, 'fake'), { recursive: true });
+    fs.writeFileSync(path.join(around, 'fake.tgz'), '');
+    expect((await create({ name: 'Around', version: undefined, home: around })).home).toBe(path.join(around, 'fake'));
+    await expect(create({ version: undefined, home: os.homedir() })).rejects.toThrow('Fake was not found');
+    await expect(create({ version: undefined, home: 'mine' })).rejects.toThrow('full path');
+    await expect(create({ home: mine })).rejects.toThrow('Choose a version');
+  });
+
+  it('does not count an installation of the user when it deletes its own files', async () => {
+    const own = await create();
+    const other = await create({ name: 'Two', version: undefined, home: path.join(root, 'fake-1.0') });
+    await Promise.all([own, other].map(({ id }) => until(id, (server) => server.state === 'running')));
+    await service.remove(other.id);
+    expect(software.installed(recipe)).toEqual(['1.0']);
+    await service.remove(own.id);
+    expect(software.installed(recipe)).toEqual([]);
+  });
+
+  it('runs what a server needs next to it: started before, stopped after, and never alone', async () => {
+    companion = 'helper';
+    const { id } = await create();
+    const pidOf = () => (service as unknown as { runtimes: Map<string, { companion: { child: { pid: number } } | null }> }).runtimes.get(id)!.companion?.child.pid;
+    await until(id, (server) => server.state === 'running');
+    expect(texts(id).filter((text) => /Starting Helper|settled|hello|is ready/.test(text))).toEqual(['Starting Helper', 'I hello undefined clean', 'I settled', 'I hello yes clean', 'Fake is ready']);
+    let helper = pidOf()!;
+    await service.stop(id);
+    expect([alive(helper), pidOf()]).toEqual([false, undefined]);
+
+    // The server dies: the helper ends.
+    service.start(id);
+    const { port, pid } = await until(id, (server) => server.state === 'running');
+    helper = pidOf()!;
+    net.connect(port, '127.0.0.1').on('error', () => undefined).end('die');
+    await until(id, (server) => server.state === 'failed');
+    expect([alive(pid!), alive(helper)]).toEqual([false, false]);
+
+    // The helper dies: the server ends.
+    service.start(id);
+    const again = await until(id, (server) => server.state === 'running');
+    process.kill(pidOf()!, 'SIGKILL');
+    expect((await until(id, (server) => server.state === 'failed')).problem).toContain('Helper: It was ended from outside (SIGKILL)');
+    await delay(50);
+    expect(alive(again.pid!)).toBe(false);
+
+    companion = 'crash';
+    service.start(id);
+    expect((await until(id, (server) => server.state === 'failed')).problem).toBe('Helper: It stopped with code 3.\nE no luck');
+    companion = 'slow';
+    service.start(id);
+    await until(id, () => pidOf() !== undefined);
+    helper = pidOf()!;
+    await service.stop(id);
+    expect([alive(helper), service.get(id).state]).toEqual([false, 'stopped']);
+  }, 20_000);
+
+  it('groups servers in collections', async () => {
+    const collections = new ItemCollectionsService(storage);
+    const [one, two] = [collections.create('servers', { name: ' Work ', color: '#60a5fa' }), collections.create('servers', { name: 'Home' })];
+    expect(collections.list('servers')).toEqual([{ id: one.id, name: 'Work', color: '#60a5fa', sortOrder: 0 }, { id: two.id, name: 'Home', color: null, sortOrder: 1 }]);
+    expect(collections.update('servers', two.id, { sortOrder: 0 })).toMatchObject({ name: 'Home', sortOrder: 0 });
+    const foreign = collections.create('messaging', { name: 'Brokers' });
+    expect(collections.list('servers')).toHaveLength(2);
+    expect(() => collections.update('servers', foreign.id, { name: 'x' })).toThrow('deleted');
+    const { id, collectionId } = await create({ collectionId: one.id });
+    expect(collectionId).toBe(one.id);
+    await expect(create({ name: 'Two', collectionId: foreign.id })).rejects.toThrow('deleted');
+    expect(service.move(id, two.id).collectionId).toBe(two.id);
+    expect(service.update(id, { name: 'New', port: await freePort(), settings: {}, extra: '' }).collectionId).toBe(two.id);
+    collections.remove('servers', two.id);
+    expect(service.get(id).collectionId).toBeNull();
   });
 
   it('tells why a server did not start or stopped', async () => {

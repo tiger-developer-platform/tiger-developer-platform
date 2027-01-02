@@ -2,6 +2,7 @@ import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get,
 import type { MessagingConnection, MessagingDestination, MessagingDestinationDetail, MessagingGroup, MessagingMessage, MessagingServerInfo, MessagingTailEvent, SendMessagesResult } from '@tiger-developer-platform/contracts';
 import type { Response } from 'express';
 
+import { MoveToCollectionDto } from '../../core/item-collections/item-collections.dto';
 import { MessagingConnectionsService } from './connections.service';
 import { CreateDestinationDto, DestinationQueryDto, GroupsQueryDto, MessageQueryDto, ReadMessagesDto, SaveMessagingConnectionDto, SendMessagesDto, TailMessagesDto, TestMessagingConnectionDto } from './messaging.dto';
 
@@ -39,6 +40,11 @@ export class MessagingController {
   @Put(':id')
   update(@Param('id', ParseUUIDPipe) id: string, @Body() body: SaveMessagingConnectionDto): MessagingConnection {
     return this.connections.update(id, body);
+  }
+
+  @Put(':id/collection')
+  move(@Param('id', ParseUUIDPipe) id: string, @Body() body: MoveToCollectionDto): MessagingConnection {
+    return this.connections.move(id, body.collectionId);
   }
 
   @Delete(':id')

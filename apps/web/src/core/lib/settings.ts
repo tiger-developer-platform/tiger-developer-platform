@@ -1,4 +1,5 @@
 import { DEFAULT_DATE_DISPLAY, normalizeDateDisplay, type DateDisplaySettings } from './dateFormat.ts';
+import { DEFAULT_NUMBER_PRESET, normalizeNumberPreset, type NumberPreset } from './numberFormat.ts';
 import { normalizeShortcutOverrides, type ShortcutOverrides } from './shortcuts.ts';
 import { DEFAULT_SNIPPETS, normalizeSnippets, type Snippet } from './snippets.ts';
 import type { ThemePreference } from './theme.ts';
@@ -39,6 +40,8 @@ export interface ResultSettings {
   nullText: string;
   /** Display format of dates and times. */
   dates: DateDisplaySettings;
+  /** Display format of numbers. */
+  numbers: NumberPreset;
 }
 
 export type LetterCase = 'upper' | 'lower' | 'preserve';
@@ -124,6 +127,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     padding: { vertical: 6, horizontal: 10 },
     nullText: 'NULL',
     dates: DEFAULT_DATE_DISPLAY,
+    numbers: DEFAULT_NUMBER_PRESET,
   },
   format: {
     keywordCase: 'upper',
@@ -248,6 +252,7 @@ export function normalizeSettings(raw: unknown): AppSettings {
       nullText:
         typeof results.nullText === 'string' ? results.nullText.slice(0, 20) : d.results.nullText,
       dates: normalizeDateDisplay(results.dates),
+      numbers: normalizeNumberPreset(results.numbers),
     },
     format: {
       keywordCase: oneOf(format.keywordCase, CASES, d.format.keywordCase),

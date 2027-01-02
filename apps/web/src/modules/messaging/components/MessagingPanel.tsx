@@ -1,8 +1,11 @@
 import type { MessagingConnection, MessagingDestination } from '@tiger-developer-platform/contracts';
 import { useState, type KeyboardEvent, type MouseEvent } from 'react';
 
+import CollectionSections from '../../../core/components/CollectionSections';
 import ContextMenu from '../../../core/components/ContextMenu';
-import { AlertTriangle, ChevronDown, ChevronRight, Ellipsis, Inbox, Loader2, Lock, MessageSquareText, Network, Plus, Search, Send, Users } from '../../../core/icons';
+import { AlertTriangle, ChevronDown, ChevronRight, Ellipsis, FolderPlus, Inbox, Loader2, Lock, MessageSquareText, Network, Plus, Search, Send, Users } from '../../../core/icons';
+import type { ItemCollections } from '../../../core/hooks/useItemCollections';
+import { ITEM_DRAG_TYPE } from '../../../core/lib/collections';
 import { ENVIRONMENTS } from '../../../core/lib/environments';
 import type { MenuEntry } from '../../../core/lib/menu';
 import { countText, shortCount } from '../lib/format';
@@ -10,9 +13,10 @@ import type { LoadedDestinations, MessagingCatalog } from '../useMessagingCatalo
 
 interface MessagingPanelProps {
   catalog: MessagingCatalog;
+  groups: ItemCollections;
   /** What the active tab shows. */
   active: { connectionId: string | null; destination: string | null; groups: boolean } | null;
-  onNewConnection: () => void;
+  onNewConnection: (collectionId?: string) => void;
   onEditConnection: (connection: MessagingConnection) => void;
   onRemoveConnection: (connection: MessagingConnection) => void;
   onOpenDestination: (connectionId: string, destination: string) => void;
@@ -28,7 +32,7 @@ const MAX_ROWS = 500;
 
 /** The brokers, and the topics and queues in them. */
 export default function MessagingPanel(props: MessagingPanelProps) {
-  const { catalog, active } = props;
+  const { catalog, groups, active } = props;
   const { connections, error, destinations } = catalog;
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [search, setSearch] = useState('');
@@ -57,6 +61,7 @@ export default function MessagingPanel(props: MessagingPanelProps) {
     ...(connection.capabilities.create ? [{ label: 'New Topic…', disabled: connection.readOnly, onSelect: () => props.onNewDestination(connection) }] : []),
     ...(connection.capabilities.groups ? [{ label: 'Consumer Groups', onSelect: () => props.onOpenGroups(connection.id) }] : []),
     { separator: true },
+    groups.moveEntry(connection),
     { label: 'Edit…', onSelect: () => props.onEditConnection(connection) },
     { label: 'Delete', onSelect: () => props.onRemoveConnection(connection) },
   ];
@@ -82,6 +87,53 @@ export default function MessagingPanel(props: MessagingPanelProps) {
     event.preventDefault();
   };
 
+  const section = (connection: MessagingConnection) => {
+    const expanded = open.has(connection.id);
+    const loaded = destinations[connection.id];
+    const info = connection.environment ? ENVIRONMENTS[connection.environment] : null;
+    return (
+      <section key={connection.id} aria-label={connection.name}>
+        <div
+          draggable
+          onDragStart={(event) => {
+            event.dataTransfer.setData(ITEM_DRAG_TYPE, connection.id);
+            event.dataTransfer.effectAllowed = 'move';
+          }}
+          className={lineClass}
+          onContextMenu={(event) => openMenu(event, connectionMenu(connection))}
+        >
+          <button type="button" data-row aria-expanded={expanded} onClick={() => toggle(connection.id)} title={connection.settings.brokers.join('\n')} className={`${rowClass} pl-2 font-medium text-(--c-d5d8df)`}>
+            {expanded ? <ChevronDown size={13} className="shrink-0 text-(--c-626b7a)" /> : <ChevronRight size={13} className="shrink-0 text-(--c-626b7a)" />}
+            <Network size={14} className="shrink-0" style={{ color: info?.color ?? '#a78bfa' }} />
+            <span className="truncate">{connection.name}</span>
+            {connection.readOnly && <Lock size={11} className="shrink-0 text-amber-400" aria-label="Read-only" />}
+            {info && <span className="shrink-0 rounded px-1 text-[9px] font-semibold" style={{ color: info.color, backgroundColor: `${info.color}22` }}>{info.short}</span>}
+            {loaded?.loading && <Loader2 size={11} className="shrink-0 animate-spin text-blue-400" />}
+          </button>
+          {canCreate(connection) && (
+            <button type="button" aria-label={`New topic in ${connection.name}`} title="New topic" onClick={() => props.onNewDestination(connection)} className={hoverButtonClass}>
+              <Plus size={14} />
+            </button>
+          )}
+          <MenuButton label={`Actions for ${connection.name}`} onClick={(event) => openMenu(event, connectionMenu(connection))} />
+        </div>
+        {expanded && (
+          <Destinations
+            connection={connection}
+            loaded={loaded}
+            needle={needle}
+            active={active?.connectionId === connection.id ? active : null}
+            onNew={() => props.onNewDestination(connection)}
+            onRetry={() => void catalog.load(connection.id)}
+            onGroups={() => props.onOpenGroups(connection.id)}
+            onOpen={(name) => props.onOpenDestination(connection.id, name)}
+            onMenu={(event, destination) => openMenu(event, destinationMenu(connection, destination))}
+          />
+        )}
+      </section>
+    );
+  };
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       {menu && <ContextMenu {...menu} onClose={() => setMenu(null)} />}
@@ -99,49 +151,20 @@ export default function MessagingPanel(props: MessagingPanelProps) {
           </div>
         )}
         {connections?.length === 0 && <p className="px-4 py-3 text-[11px] leading-5 text-(--c-626b7a)">Connect to a Kafka cluster to see its topics and consumer groups, look at messages and send new ones.</p>}
-        {connections?.map((connection) => {
-          const expanded = open.has(connection.id);
-          const loaded = destinations[connection.id];
-          const info = connection.environment ? ENVIRONMENTS[connection.environment] : null;
-          return (
-            <section key={connection.id} aria-label={connection.name}>
-              <div className={lineClass} onContextMenu={(event) => openMenu(event, connectionMenu(connection))}>
-                <button type="button" data-row aria-expanded={expanded} onClick={() => toggle(connection.id)} title={connection.settings.brokers.join('\n')} className={`${rowClass} pl-2 font-medium text-(--c-d5d8df)`}>
-                  {expanded ? <ChevronDown size={13} className="shrink-0 text-(--c-626b7a)" /> : <ChevronRight size={13} className="shrink-0 text-(--c-626b7a)" />}
-                  <Network size={14} className="shrink-0" style={{ color: info?.color ?? '#a78bfa' }} />
-                  <span className="truncate">{connection.name}</span>
-                  {connection.readOnly && <Lock size={11} className="shrink-0 text-amber-400" aria-label="Read-only" />}
-                  {info && <span className="shrink-0 rounded px-1 text-[9px] font-semibold" style={{ color: info.color, backgroundColor: `${info.color}22` }}>{info.short}</span>}
-                  {loaded?.loading && <Loader2 size={11} className="shrink-0 animate-spin text-blue-400" />}
-                </button>
-                {canCreate(connection) && (
-                  <button type="button" aria-label={`New topic in ${connection.name}`} title="New topic" onClick={() => props.onNewDestination(connection)} className={hoverButtonClass}>
-                    <Plus size={14} />
-                  </button>
-                )}
-                <MenuButton label={`Actions for ${connection.name}`} onClick={(event) => openMenu(event, connectionMenu(connection))} />
-              </div>
-              {expanded && (
-                <Destinations
-                  connection={connection}
-                  loaded={loaded}
-                  needle={needle}
-                  active={active?.connectionId === connection.id ? active : null}
-                  onNew={() => props.onNewDestination(connection)}
-                  onRetry={() => void catalog.load(connection.id)}
-                  onGroups={() => props.onOpenGroups(connection.id)}
-                  onOpen={(name) => props.onOpenDestination(connection.id, name)}
-                  onMenu={(event, destination) => openMenu(event, destinationMenu(connection, destination))}
-                />
-              )}
-            </section>
-          );
-        })}
+        {connections && (
+          <CollectionSections {...groups} items={connections} collectionOf={(connection) => connection.collectionId} noun="connection" storageKey="tiger.messaging.collapsedCollections" searching={needle.length > 0} onAdd={props.onNewConnection}>
+            {(list) => list.map(section)}
+          </CollectionSections>
+        )}
       </div>
-      <div className="grid shrink-0 grid-cols-2 gap-1 border-t border-(--c-292d36) p-1.5">
-        <button type="button" onClick={props.onNewConnection} className={toolClass}>
+      <div className="grid shrink-0 grid-cols-3 gap-1 border-t border-(--c-292d36) p-1.5">
+        <button type="button" onClick={() => props.onNewConnection()} className={toolClass}>
           <Plus size={15} />
           <span className="text-[10px]">Connection</span>
+        </button>
+        <button type="button" onClick={groups.onNew} className={toolClass}>
+          <FolderPlus size={15} />
+          <span className="text-[10px]">Collection</span>
         </button>
         <button type="button" disabled={!connections?.some((connection) => !connection.readOnly)} onClick={() => props.onCompose(active?.connectionId ?? null, active?.destination ?? undefined)} className={toolClass}>
           <Send size={15} />

@@ -106,6 +106,23 @@ export type UpdateCollectionPayload = Partial<CreateCollectionPayload> & {
   sortOrder?: number;
 };
 
+/** What can be grouped besides database connections, which have collections of their own. */
+export type CollectionScope = 'messaging' | 'servers';
+
+/** A group in the sidebar of a module. */
+export interface ItemCollection {
+  id: string;
+  name: string;
+  /** #rrggbb; null for the default. */
+  color: string | null;
+  sortOrder: number;
+}
+
+/** Moves a server or a messaging connection; null: out of every collection. */
+export interface MoveToCollectionPayload {
+  collectionId: string | null;
+}
+
 export interface CreateConnectionPayload {
   name: string;
   type: DatabaseType;
@@ -2503,10 +2520,14 @@ export interface MessagingConnection {
   /** Names of the saved secrets; their values never leave the service. */
   savedSecrets: string[];
   capabilities: MessagingCapabilities;
+  /** Null: in none. */
+  collectionId: string | null;
 }
 
 export interface SaveMessagingConnectionPayload {
   name: string;
+  /** Left out: a saved connection stays where it is. */
+  collectionId?: string | null;
   system: MessagingSystem;
   environment: ConnectionEnvironment | null;
   readOnly: boolean;
@@ -2721,6 +2742,8 @@ export interface ServerProduct {
   source: string;
   /** Archives that can be used in place of the download. */
   archives: string;
+  /** Which folder to choose for one that is on this computer already. */
+  installations: string;
   /** What to know about it on this system; null: nothing. */
   note: string | null;
   fields: ServerSettingField[];
@@ -2763,6 +2786,10 @@ export interface ManagedServer {
   product: string;
   /** Empty until the archive that was chosen has been read. */
   version: string;
+  /** Folder of an installation the user has; null: the app's own files. */
+  home: string | null;
+  /** Null: in none. */
+  collectionId: string | null;
   port: number;
   settings: ServerSettings;
   /** Names of the secret settings that have a value. */
@@ -2794,9 +2821,11 @@ export interface UpdateServerPayload {
 
 export interface CreateServerPayload extends UpdateServerPayload {
   product: string;
-  /** The version to download, or `archive`: the path of a file on this computer. */
+  /** One of: the version to download, the path of an archive, the folder of an installation. */
   version?: string;
   archive?: string;
+  home?: string;
+  collectionId?: string | null;
 }
 
 export type ServerLogLevel = 'app' | 'debug' | 'info' | 'warning' | 'error';

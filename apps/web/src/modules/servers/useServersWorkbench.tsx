@@ -3,6 +3,7 @@ import { useState } from 'react';
 
 import { errorMessage } from '../../core/api/client';
 import { Server } from '../../core/icons';
+import { useItemCollections } from '../../core/hooks/useItemCollections';
 import { alertDialog, confirmDialog } from '../../core/lib/dialogs';
 import { stableComponent } from '../../core/lib/latestCallbacks';
 import type { MenuEntry } from '../../core/lib/menu';
@@ -24,8 +25,9 @@ export function useServersWorkbench(shell: ShellApi<ServersTab>): ModuleWorkbenc
   const store = shell.tabs;
   const catalog = useServersCatalog();
   const { servers, products, error } = catalog;
-  /** The open dialog, with the server that is chosen at first. */
-  const [dialog, setDialog] = useState<{ product: string | null } | null>(null);
+  const groups = useItemCollections({ scope: 'servers', noun: 'servers', items: servers ?? [], move: serversApi.move, reload: catalog.reload });
+  /** The open dialog, with what is chosen at first. */
+  const [dialog, setDialog] = useState<{ product: string | null; collectionId?: string } | null>(null);
   const activeTab = store.tabs.filter(isServersTab).find((tab) => tab.id === store.activeTabId) ?? null;
 
   const open = (find: (tab: ServersTab) => boolean, create: () => ServersTab) => {
@@ -53,8 +55,8 @@ export function useServersWorkbench(shell: ShellApi<ServersTab>): ModuleWorkbenc
     onRestart: (server) => void run(() => serversApi.restart(server.id), 'The server could not be restarted.'),
   };
   const remove = async (server: ManagedServer) => {
-    const shared = servers?.some((other) => other.id !== server.id && other.product === server.product && other.version === server.version);
-    const files = server.version && !shared ? `\n\nThe program files of version ${server.version} are deleted too, as no other server uses them.` : '';
+    const shared = servers?.some((other) => other.id !== server.id && !other.home && other.product === server.product && other.version === server.version);
+    const files = server.home ? `\n\nThe installation in ${server.home} stays.` : server.version && !shared ? `\n\nThe program files of version ${server.version} are deleted too, as no other server uses them.` : '';
     if (!(await confirmDialog({ title: 'Delete Server', message: `Delete "${server.name}" with all its data?\n\nThis cannot be undone.${files}`, confirmLabel: 'Delete', danger: true }))) return;
     await run(() => serversApi.remove(server.id), 'The server could not be deleted.');
   };
@@ -70,6 +72,7 @@ export function useServersWorkbench(shell: ShellApi<ServersTab>): ModuleWorkbenc
     ...server.connection.map(({ label, value }): MenuEntry => ({ label: `Copy ${label}`, onSelect: () => void navigator.clipboard.writeText(value) })),
     ...(openFolder ? [{ label: 'Open Folder', onSelect: () => openFolder(server) }] : []),
     { separator: true },
+    groups.moveEntry(server),
     { label: 'Delete…', onSelect: () => void remove(server) },
   ];
 
@@ -83,7 +86,7 @@ export function useServersWorkbench(shell: ShellApi<ServersTab>): ModuleWorkbenc
     },
     renderTab: (tab) => {
       const visible = shell.visibleTabIds.has(tab.id);
-      if (tab.kind === 'servers:overview') return <OverviewPane servers={servers} products={products} error={error} visible={visible} watch={catalog.watch} onOpen={(server) => openServer(server.id)} onNew={(product) => setDialog({ product })} {...actions} />;
+      if (tab.kind === 'servers:overview') return <OverviewPane servers={servers} collections={groups.collections} products={products} error={error} visible={visible} watch={catalog.watch} onOpen={(server) => openServer(server.id)} onNew={(product) => setDialog({ product })} {...actions} />;
       const server = servers?.find((item) => item.id === tab.serverId);
       if (!server) return <Notice loading={!servers && !error} error={error !== null}>{servers ? 'The server of this tab was deleted.' : (error ?? 'Loading…')}</Notice>;
       return (
@@ -107,25 +110,28 @@ export function useServersWorkbench(shell: ShellApi<ServersTab>): ModuleWorkbenc
     menus: {
       file: [
         { label: 'New Server…', onSelect: () => setDialog({ product: null }) },
+        { label: 'New Server Collection…', onSelect: groups.onNew },
         { label: 'Servers Overview', onSelect: openOverview },
       ],
     },
     sidebar: {
       label: 'Servers',
       icon: <Server size={19} />,
-      content: <ServersPanel catalog={catalog} activeId={activeTab?.kind === 'servers:server' ? activeTab.serverId : null} menuOf={menuOf} onOpen={(server) => openServer(server.id)} onOverview={openOverview} onNew={() => setDialog({ product: null })} {...actions} />,
+      content: <ServersPanel catalog={catalog} groups={groups} activeId={activeTab?.kind === 'servers:server' ? activeTab.serverId : null} menuOf={menuOf} onOpen={(server) => openServer(server.id)} onOverview={openOverview} onNew={(collectionId) => setDialog({ product: null, collectionId })} {...actions} />,
     },
-    overlays: dialog && (
+    overlays: groups.dialog ?? (dialog && (
       <NewServerDialog
         product={dialog.product}
         servers={servers ?? []}
+        collections={groups.collections}
+        collectionId={dialog.collectionId ?? null}
         onClose={() => setDialog(null)}
         onCreated={(server) => {
           setDialog(null);
           void catalog.reload().then(() => openServer(server.id));
         }}
       />
-    ),
+    )),
     searchPlaceholder: 'Search servers',
   };
 }

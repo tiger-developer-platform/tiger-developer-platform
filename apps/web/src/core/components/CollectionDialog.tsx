@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import { Check, FolderPlus, Pencil } from '../../../core/icons';
+import { Check, FolderPlus, Pencil } from '../icons';
 
 import Modal, {
   inputClass,
   labelClass,
   primaryButtonClass,
   secondaryButtonClass,
-} from '../../../core/components/Modal';
+} from './Modal';
 
 /** Collection color options; null is the default (theme) color. */
 const COLLECTION_COLORS = [
@@ -22,6 +22,8 @@ const COLLECTION_COLORS = [
 
 interface CollectionDialogProps {
   mode: 'create' | 'edit';
+  /** What it groups, such as "connections". */
+  noun: string;
   initialName?: string;
   initialColor?: string | null;
   onClose: () => void;
@@ -30,6 +32,7 @@ interface CollectionDialogProps {
 
 export default function CollectionDialog({
   mode,
+  noun,
   initialName = '',
   initialColor = null,
   onClose,
@@ -80,7 +83,7 @@ export default function CollectionDialog({
   return (
     <Modal
       title={mode === 'create' ? 'New Collection' : 'Edit Collection'}
-      subtitle="Collections group connections in the explorer"
+      subtitle={`Collections group ${noun} in the sidebar`}
       icon={mode === 'create' ? <FolderPlus size={18} /> : <Pencil size={18} />}
       onClose={onClose}
       footer={

@@ -17,6 +17,7 @@ import {
   type DateTimeZone,
 } from '../../../core/lib/dateFormat';
 import { fontStack } from '../../../core/lib/fonts';
+import { NUMBER_PRESETS, numberFormatter, type NumberPreset } from '../../../core/lib/numberFormat';
 import {
   LIMITS,
   ROW_DENSITY_PADDING,
@@ -347,6 +348,7 @@ export function ResultsSection({ draft, update }: SettingsSectionProps) {
         value={draft.results.dates}
         onChange={(patch) => setResults({ dates: { ...draft.results.dates, ...patch } })}
       />
+      <NumberSettings value={draft.results.numbers} onChange={(numbers) => setResults({ numbers })} />
     </>
   );
 }
@@ -455,6 +457,41 @@ export function ExecutionSection({ draft, update }: SettingsSectionProps) {
         </p>
       </div>
     </>
+  );
+}
+
+const NUMBER_SAMPLES = ['63200000', '-1234567.50'];
+
+function NumberSettings({ value, onChange }: { value: NumberPreset; onChange: (value: NumberPreset) => void }) {
+  const format = useMemo(() => numberFormatter(value), [value]);
+  return (
+    <div className="space-y-3 border-t border-(--c-2b303b) pt-4">
+      <h4 className="text-xs font-semibold text-(--c-d1d5db)">Numbers</h4>
+      <div className="grid grid-cols-2 items-end gap-4">
+        <div>
+          <label className={labelClass} htmlFor="setting-number-preset">
+            Display format
+          </label>
+          <select id="setting-number-preset" value={value} onChange={(event) => onChange(event.target.value as NumberPreset)} className={inputClass}>
+            {NUMBER_PRESETS.map((item) => (
+              <option key={item.preset} value={item.preset}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <p className="rounded-md border border-(--c-2b303b) bg-(--c-171b24) px-3 py-2 text-right font-mono text-xs leading-5 text-(--c-d5d8df)">
+          {NUMBER_SAMPLES.map((sample) => (
+            <span key={sample} className="block">
+              {format(sample) ?? sample}
+            </span>
+          ))}
+        </p>
+      </div>
+      <p className={hintClass}>
+        Keys, years and columns named “id” or ending in “_id” have no separators. As with dates, copying, exporting and editing keep the database value, and a number is found in the results with or without separators.
+      </p>
+    </div>
   );
 }
 

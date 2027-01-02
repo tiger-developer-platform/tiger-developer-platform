@@ -39,6 +39,7 @@ export const postgresqlRecipe: ServerRecipe = {
     description: 'Relational database, with psql and the other tools of PostgreSQL.',
     source: `github.com/${PROJECT} (builds of the official source code by that project), checked with the SHA-256 checksum published there`,
     archives: 'Choose a binary archive of PostgreSQL 14 or later for this computer: one of EDB (enterprisedb.com, "binaries") or of github.com/theseus-rs/postgresql-binaries.',
+    installations: 'Choose the folder that has "bin" in it, with postgres and initdb there.',
     note: null,
     fields: [
       { name: 'user', label: 'User name', kind: 'text', default: 'postgres', maxLength: 60, required: true, fixed: true },
@@ -71,7 +72,7 @@ export const postgresqlRecipe: ServerRecipe = {
     if (!fs.existsSync(tool(home, 'postgres')) || !fs.existsSync(tool(home, 'initdb'))) return null;
     const text = await new Promise<string>((resolve, reject) =>
       execFile(tool(home, 'postgres'), ['--version'], { windowsHide: true, timeout: 60_000 }, (error, stdout) =>
-        error ? reject(new Error(`The PostgreSQL of this archive does not run on this computer: ${error.message.split('\n').slice(0, 3).join(' ')}`)) : resolve(stdout),
+        error ? reject(new Error(`This PostgreSQL does not run on this computer: ${error.message.split('\n').slice(0, 3).join(' ')}`)) : resolve(stdout),
       ),
     );
     const version = /\b(\d+\.\d+)/.exec(text)?.[1] ?? null;

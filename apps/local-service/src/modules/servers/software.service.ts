@@ -107,6 +107,22 @@ export class ServerSoftwareService implements OnModuleInit {
     return this.shared(`${recipe.product.id}:${archive}`, onProgress, signal, (report, abort) => this.inWorkFolder((work) => this.unpack(recipe, archive, work, report, abort, null)));
   }
 
+  /**
+   * The program in a folder of the user: the one it was unpacked or installed in, or its
+   * `bin`. Nothing is copied or changed there.
+   */
+  async findInstallation(recipe: ServerRecipe, folder: string): Promise<{ home: string; version: string }> {
+    if (!path.isAbsolute(folder)) throw new Error('Enter the full path of the folder.');
+    const start = path.normalize(folder);
+    if (!fs.statSync(start, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`There is no folder ${start}.`);
+    // Homebrew keeps the files of Kafka in "libexec"; Kafka has "bin/windows".
+    for (const home of new Set([start, path.join(start, 'libexec'), onlyFolder(start), path.dirname(start), path.dirname(path.dirname(start))])) {
+      const version = await recipe.inspect(home);
+      if (version && VERSION.test(version)) return { home, version };
+    }
+    throw new Error(`${recipe.product.name} was not found in ${start}. ${recipe.product.installations}`);
+  }
+
   private async shared(key: string, onProgress: OnProgress, signal: AbortSignal, work: (report: OnProgress, signal: AbortSignal) => Promise<string>): Promise<string> {
     signal.throwIfAborted();
     let install = this.installs.get(key);
@@ -164,7 +180,7 @@ export class ServerSoftwareService implements OnModuleInit {
       return response;
     } catch (error) {
       if (signal.aborted && (signal.reason as Error)?.name !== 'TimeoutError') throw signal.reason;
-      throw new Error(`${new URL(url).host} could not be reached: ${reasonOf(error)}. If this computer needs a proxy, set it in the settings of the HTTP client; or download the archive yourself and choose it.`, { cause: error });
+      throw new Error(`${new URL(url).host} could not be reached: ${reasonOf(error)}. If this computer needs a proxy, set it in the settings of the HTTP client. Or choose an archive you downloaded, or a program that is on this computer already.`, { cause: error });
     }
   }
 
@@ -280,6 +296,12 @@ async function unpackCommand(archive: string, target: string) {
   // Windows: another tar on PATH (Git's) takes "C:" for the name of a computer.
   const own = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe');
   return { file: process.platform === 'win32' && fs.existsSync(own) ? own : 'tar', args: ['-xf', archive, '-C', target] };
+}
+
+/** The only folder in a folder, whatever files are next to it, such as the archive it came from. */
+function onlyFolder(folder: string): string {
+  const inside = fs.readdirSync(folder, { withFileTypes: true }).filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'));
+  return inside.length === 1 ? path.join(folder, inside[0].name) : folder;
 }
 
 /** Archives have one folder with everything in it. */

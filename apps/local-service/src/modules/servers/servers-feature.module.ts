@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 
 import { CredentialModule } from '../../core/credentials/credential.module';
+import { ItemCollectionsModule } from '../../core/item-collections/item-collections.module';
 import { HttpFeatureModule } from '../http/http-feature.module';
 import { kafkaRecipe } from './recipes/kafka.recipe';
 import { postgresqlRecipe } from './recipes/postgresql.recipe';
@@ -14,7 +15,7 @@ import { ServerSoftwareService } from './software.service';
  * added here. Downloads go through the HTTP client's proxy and trusted CAs.
  */
 @Module({
-  imports: [CredentialModule, HttpFeatureModule],
+  imports: [CredentialModule, ItemCollectionsModule, HttpFeatureModule],
   controllers: [ServersController],
   providers: [{ provide: SERVER_RECIPES, useValue: [kafkaRecipe, postgresqlRecipe] }, ServerSoftwareService, ServersService],
 })

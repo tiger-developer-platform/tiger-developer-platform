@@ -40,7 +40,7 @@ Tiger Developer Platform brings the tools developers reach for every day into on
 - **HTTP client**: requests, collections, environments, OAuth 2.0, pre-request scripts, response checks, GraphQL, WebSocket, a collection runner and API test scenarios.
 - **Load testing**: HTTP test scenarios run by many virtual users at once, with live response times, throughput and errors, thresholds, run history and comparison, and JMeter test plan import. Scenarios and load tests also run [from the command line](#command-line).
 - **Messaging**: Apache Kafka topics, messages and consumer groups: look at messages without consuming them, follow new ones live, send, and return failed messages to where they came from.
-- **Servers**: installs Apache Kafka and PostgreSQL in the version you choose, starts and stops them with one click, and shows their logs live. Without Docker.
+- **Servers**: installs Apache Kafka and PostgreSQL in the version you choose, or uses the ones you already have, starts and stops them with one click, and shows their logs live. Without Docker.
 - **Notes**: notebooks with sections of rich-text pages, with task lists, tables, code and images.
 - **AI chat** (optional): ask the model of your choice about your queries, schemas, requests, load tests, notes and files, with your own account or a model on your computer.
 
@@ -90,7 +90,7 @@ MongoDB is supported with mongosh syntax; see [Database notes](#database-notes).
 - **Connections**: a connection test before saving, SSL, SSH tunnels (password or private key), environment labels (Development, Test, Staging, Production) and read-only connections enforced by the service.
 - **SQL editor**: context-aware completion, formatting, snippets, parameterized queries (`:name`, `?`), statement-by-statement script runs, error locations, a default schema per tab, configurable shortcuts, and opening and saving `.sql` files.
 - **Safety**: confirmation of risky statements and a row-count preview before `UPDATE` and `DELETE` (always on production connections), and an optional manual transaction mode with Commit and Rollback.
-- **Results**: range selection with summary statistics, search, a viewer for JSON, XML and binary values, copying in several formats, multiple result sets, configurable date formats, and export to CSV, Excel, JSON, SQL and Markdown.
+- **Results**: range selection with summary statistics, search, a viewer for JSON, XML and binary values, copying in several formats, multiple result sets, configurable formats for dates and numbers, and export to CSV, Excel, JSON, SQL and Markdown.
 - **Editing results**: when a `SELECT` reads one table and includes its primary key, rows can be edited in place (F2) or in a side panel; changes are saved in one transaction. **Delete row** below the result deletes the selected rows after showing them.
 - **Selecting and copying**: a click on a row number selects the whole row; drag or Shift selects several, and Ctrl (⌘ on macOS) adds single ones. Ctrl+C copies them so that they can be pasted into Excel and other programs, Ctrl+Shift+C with the column names.
 - **Running time**: a running statement shows how long it has been running.
@@ -232,7 +232,7 @@ Scenarios and load tests have their own environment choice. JMeter imports start
 
 Topics, messages and consumer groups of Apache Kafka, in a tool of its own in the left bar. **Connection** at its bottom left adds a cluster: one broker address is enough. Other systems, such as RabbitMQ and IBM MQ, are not supported yet.
 
-- **Connections**: with or without TLS (your own CA, client certificates), and sign-in with SASL PLAIN, SCRAM-SHA-256 or SCRAM-SHA-512. Give a connection its environment: every send to production is confirmed first. Messages cannot be sent over a **read-only** connection.
+- **Connections**: with or without TLS (your own CA, client certificates), and sign-in with SASL PLAIN, SCRAM-SHA-256 or SCRAM-SHA-512. Give a connection its environment: every send to production is confirmed first. Messages cannot be sent over a **read-only** connection. **Collections** group them, as in Databases.
 - **Looking at messages** never consumes them: the app joins no consumer group and moves no application's position. Start with the newest or the oldest, at a time or at an offset, in all partitions or one. Messages of all partitions are merged by their time. A text can be searched in values, keys and headers; the search goes through the messages from the chosen start on, and can be continued when a topic is large.
 - **Live** shows new messages as they arrive, and keeps the latest 1,000. When they arrive faster than they can be shown, some are left out and counted.
 - **A message** shows its value (JSON and XML formatted, binary as hex), headers, key, partition, offset and time. **Edit and send** opens it as a new one.
@@ -245,16 +245,18 @@ Topics cannot be changed or deleted. Internal topics are not listed. Avro and Pr
 
 ## Servers
 
-Runs servers for development on your own computer, in a tool of its own in the left bar: **Apache Kafka** (3.7 and later) and **PostgreSQL** (14 and later). Docker is not needed, and neither is Java: Kafka runs with the one that comes with the app.
+Runs servers for development on your own computer, in a tool of its own in the left bar: **Apache Kafka** (2.4 and later, from your own installation 2.0 and later) and **PostgreSQL** (14 and later). Docker is not needed, and neither is Java: Kafka runs with the one that comes with the app.
 
 1. Choose **New server**, the server and its version. A name and a free port are filled in; **More settings** has the rest.
-2. **Install and Start** downloads the files, compares them with the published checksum, sets the server up and starts it. A download that breaks off goes on where it stopped.
+2. **Create and Start** downloads the files, compares them with the published checksum, sets the server up and starts it. A download that breaks off goes on where it stopped.
 3. The page of the server shows its address and sign-in to copy, its memory, and its log.
 
 - **Several at once**: servers of different versions, or more than one of the same, each with its own port and data. Those of one version share the program files.
 - **Log**: live, with a text filter and a choice of warnings or errors only. The latest 5,000 lines are shown; the file of the server keeps more. When a server does not start, the reason is shown above the log.
 - **Settings** can be changed while a server runs, and are used after a restart, which the page offers. What has no field, such as `message.max.bytes` or `log_statement`, goes in **More configuration**. The user and password of PostgreSQL are set when the server is created.
-- **Without access to the internet** choose **Use a file instead…** and give an archive you downloaded yourself. Otherwise the proxy and certificates of the HTTP client are used.
+- **Without access to the download addresses**, as in some company networks, choose **On this computer** and give the folder of a Kafka or PostgreSQL that is already there, or **Archive file** for an archive you downloaded yourself. Of an installation the folder is enough. It is only run: its files are not changed, also not when the server is deleted, and the data is kept in a folder of the app. After an update of the installation the server runs the new version. Downloads use the proxy and certificates of the HTTP client.
+- **Older Kafka**: versions before 3.3 need ZooKeeper. The app starts the one that comes with Kafka together with the server, and stops it too. Kafka before 2.4 does not run with the Java of the app: give the folder of an older one, such as Java 8 or 11, in **More settings**.
+- **Collections** group servers, such as those of one project: **Collection** at the bottom left, then drag servers into it. The rest is under **Ungrouped**.
 - **Only for this computer**: servers listen on `127.0.0.1`. They stop when the app closes, also when it crashes, and their data stays. They do not start by themselves with the app.
 - **Deleting** a server deletes its data too, and the program files when no other server uses them.
 
@@ -328,13 +330,13 @@ Off until you set up a provider in **Settings → AI assistance**: Anthropic (Cl
 - **Commands and files**: the model can only propose them, and only in a chat where you turned this on. Files outside of the chosen folder cannot be reached with the file tools, also not through links. A command is not limited to the folder: it runs with your rights and can change anything you can, so your approval is the protection. Read a command before you allow it, above all when the model has read files or pages written by others, which can try to mislead it. Output and file contents go to the provider of the chat and are stored with it.
 - **Secrets**: database passwords are kept in the OS credential store (Keychain, Windows Credential Manager, Secret Service). Secret HTTP variables, tokens, passwords, API keys and client secrets are stored encrypted with a key held in the credential store. Passwords and private keys of messaging connections and passwords of servers are stored the same way. OAuth access tokens never leave the local service, and history keeps no secrets. Notes are stored as plain text in the app's database, so keep passwords out of them.
 - **Local service**: the UI talks to the service over `127.0.0.1` with a per-session token.
-- **Servers on this computer**: downloads are checked against the checksum their publisher gives; for a file you choose yourself there is no such check. PostgreSQL itself publishes no plain archives, so they come from the [postgresql-binaries](https://github.com/theseus-rs/postgresql-binaries) project, which builds them from the official source. The servers run with your rights and can be reached only from this computer, but by every program on it: Kafka has no sign-in, and PostgreSQL only when you give it a password, which is stored like the other secrets.
+- **Servers on this computer**: downloads are checked against the checksum their publisher gives; for a file or an installation you choose yourself there is no such check. PostgreSQL itself publishes no plain archives, so they come from the [postgresql-binaries](https://github.com/theseus-rs/postgresql-binaries) project, which builds them from the official source. The servers run with your rights and can be reached only from this computer, but by every program on it: Kafka has no sign-in, and PostgreSQL only when you give it a password, which is stored like the other secrets.
 - **Script sandbox**: pre-request scripts run in a QuickJS interpreter compiled to WebAssembly, with memory and time limits and no access to the app, its storage or the network other than `tdp.sendRequest`. Imports that contain scripts are flagged so you can review them first.
 - **Safe database work**: read-only connections are enforced by the service, for databases and messaging, and risky statements are confirmed before they run.
 
 ## Backup and moving to another computer
 
-**Settings → Backup** saves everything in one file: connections, saved queries, HTTP collections, environments and certificates, scenarios, load tests, messaging connections, local servers, notes, AI chats, MCP servers, JDBC drivers, snippets and settings, with or without run results and query history. Open tabs, added font files and the GitHub Copilot sign-in are not included. Of local servers only the settings are: on another computer they are downloaded again and start empty.
+**Settings → Backup** saves everything in one file: connections, saved queries, HTTP collections, environments and certificates, scenarios, load tests, messaging connections, local servers, notes, AI chats, MCP servers, JDBC drivers, snippets and settings, with or without run results and query history. Open tabs, added font files and the GitHub Copilot sign-in are not included. Of local servers only the settings are: on another computer they are downloaded again and start empty. One that runs your own installation needs it in the same folder there.
 
 - **With a password** the whole file is encrypted (AES-256-GCM, with a key derived from the password by scrypt) and also holds database passwords, API keys and secret variables. The password cannot be recovered.
 - **Without a password** secrets are left out, and you enter them again on another computer. The rest, such as notes, queries and chats, can be read by anyone who has the file.

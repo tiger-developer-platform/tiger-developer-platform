@@ -25,6 +25,7 @@ core/
   core.module.ts      CoreModule: StorageModule and BackupModule (global) + CredentialModule
   storage/            App SQLite database (StorageService) and its migrations
   credentials/        OS keychain access for saved secrets, and SecretVault (encrypts larger ones)
+  item-collections/   Collections that group servers and messaging connections (/item-collections)
   backup/             One-file backups and restoring them (/backup)
   auth/               Session token guard (every request from the desktop shell)
   lifecycle.ts        Shutdown handling, process-memory reporting
@@ -78,6 +79,8 @@ Trusted CA certificates (same module): PEM bundles or DER files, stored as PEM i
 
 Proxy (`proxy/`): one setting (migration 14, `http_proxy`; the password encrypted with the vault) with an http:// or https:// proxy address, optional Basic credentials and hosts reached directly (local addresses by default; `*.example.com` covers a domain and its subdomains). `HttpProxyService.dispatcher` is what requests and OAuth token calls use: without a proxy it is the certificate agent (or one that accepts any certificate); with one, a routing dispatcher sends bypassed hosts directly, http targets as plain proxy requests (undici `ProxyAgent` without tunnelling, since many proxies allow CONNECT only to port 443) and https targets through a CONNECT tunnel on which the certificate connector starts TLS, so client certificates and trusted CAs still apply. Proxy refusals (407) and unreachable proxies get readable errors. NTLM and Kerberos proxy sign-in are not supported. The UI has it as the Proxy view of the Certificates dialog.
 
+Collections of servers and messaging connections (`core/item-collections`, migration 29) are in one table with a `scope`; deleting one leaves its items in none. The sidebars show them with `CollectionSections` and change them through `useItemCollections`. The database module has a table and an API of its own (`/collections`) from before, and shares `CollectionSections` and the dialog.
+
 A feature module is a NestJS module that imports what it needs from core, for example `StorageService`. Register it in `FEATURE_MODULES`.
 
 ## Web app (`apps/web/src`)
@@ -89,6 +92,7 @@ core/
     useTabStore.ts    Tabs of every module: groups, persistence, detach/adopt
     types.ts          The module contract (WorkbenchModule, ModuleWorkbench, ShellApi)
   components/         Shared UI: TabsBar, Modal, CodeEditor, menus, Settings and About dialogs
+                      CollectionSections groups the items of a sidebar
   hooks/ lib/ api/ icons/
 modules/
   index.ts            MODULES
@@ -285,11 +289,13 @@ Everything about one kind of server is in its recipe (`ServerRecipe`): which ver
 To add a server: write its recipe and add it to `SERVER_RECIPES` in `servers-feature.module.ts`. In the web app only its icon and color are chosen (`components/ui.tsx`); without them it gets the general ones.
 
 - **Files** are in `servers/` of the data folder. `software/<product>-<version>` holds the program, shared by all servers of that version and never written to; it is unpacked in `work/` and moved there when it is complete and checked. `data/<id>` belongs to one server: its configuration, its log and its data (in `data`).
+- **Installations of the user** (`managed_servers.home`, migration 29): `SoftwareService.findInstallation` accepts the folder, one inside it such as `bin`, or one around it, and the recipe checks it and reads its version. It is looked at again at every start, as it may have been updated, and is never written to or deleted.
+- **Companions**: `prepare` of a recipe may return a second program (`ServerCompanion`) that has to run first, as ZooKeeper does for Kafka before 3.3. It starts before the server and stops after it; after a crash of the app it stays a few seconds longer, so that the server can sign off.
 - **Settings** (`managed_servers`, migration 28) are JSON, checked against the fields of the recipe; secrets are encrypted with a vault of their own (`servers-vault-key`). Configuration files are written anew at every start. Lines of the user come after those of the app and win, except for the names in `reserved`.
 - **No server outlives the app.** When the service closes, it stops them all. For a crash, each program runs next to a small shell that holds a pipe from the service and stops the program when the pipe closes. On Windows, Node.js puts child processes in a job that ends with it.
 - **Starting** answers at once; the state (`installing`, `starting`, `running`, `stopping`, `stopped`, `failed`) tells how it goes. A server is running when its port is open and the recipe's `ready` agrees. The running program is compared with the saved settings to tell that a restart is needed.
 - **Log**: every line has a number, and the UI asks for those after the last one it has.
-- **Kafka** runs as a single KRaft process, started with the bundled Java directly, without its scripts. **PostgreSQL** gets UTF-8 and a locale that does not depend on the system.
+- **Kafka** runs as a single KRaft process, and before 3.3 as a broker with its own ZooKeeper, started with the bundled Java directly, without its scripts. **PostgreSQL** gets UTF-8 and a locale that does not depend on the system.
 
 ## Adding a module
 

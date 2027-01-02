@@ -1,4 +1,4 @@
-import type { KafkaSettings, KafkaSignIn, MessagingConnection, MessagingSecrets, SaveMessagingConnectionPayload } from '@tiger-developer-platform/contracts';
+import type { ItemCollection, KafkaSettings, KafkaSignIn, MessagingConnection, MessagingSecrets, SaveMessagingConnectionPayload } from '@tiger-developer-platform/contracts';
 import { useState, type ReactNode } from 'react';
 
 import { errorMessage } from '../../../core/api/client';
@@ -12,6 +12,9 @@ import { messagingApi } from '../api';
 interface ConnectionDialogProps {
   /** The connection to change; null for a new one. */
   connection: MessagingConnection | null;
+  collections: ItemCollection[];
+  /** Where a new one goes. */
+  collectionId: string | null;
   onSaved: (connection: MessagingConnection) => void;
   onClose: () => void;
 }
@@ -29,8 +32,9 @@ const showResult = (element: HTMLElement | null) => element?.scrollIntoView({ bl
 const NEW_KAFKA: KafkaSettings = { brokers: [], tls: false, verifyCertificate: true, ca: '', certificate: '', signIn: 'none', username: '' };
 
 /** Creates or changes a connection. The fields of a system are a component of their own (`KafkaFields`). */
-export default function ConnectionDialog({ connection, onSaved, onClose }: ConnectionDialogProps) {
+export default function ConnectionDialog({ connection, collections, collectionId, onSaved, onClose }: ConnectionDialogProps) {
   const [name, setName] = useState(connection?.name ?? '');
+  const [collection, setCollection] = useState(connection ? connection.collectionId : collectionId);
   const [environment, setEnvironment] = useState(connection?.environment ?? null);
   const [readOnly, setReadOnly] = useState(connection?.readOnly ?? false);
   const [settings, setSettings] = useState<KafkaSettings>(connection?.settings ?? NEW_KAFKA);
@@ -48,6 +52,7 @@ export default function ConnectionDialog({ connection, onSaved, onClose }: Conne
     return {
       name: name.trim() || brokers.split(/[\s,;]+/).find(Boolean) || 'Kafka',
       system: connection?.system ?? 'kafka',
+      collectionId: collection,
       environment,
       readOnly,
       settings: { ...settings, brokers: brokers.split(/[\s,;]+/).filter(Boolean), ...(settings.tls ? {} : { ca: '', certificate: '' }) },
@@ -107,6 +112,14 @@ export default function ConnectionDialog({ connection, onSaved, onClose }: Conne
             </select>
           </Field>
         </div>
+        {collections.length > 0 && (
+          <Field id="messaging-collection" label="Collection">
+            <select id="messaging-collection" value={collection ?? ''} onChange={(event) => setCollection(event.target.value || null)} className={inputClass}>
+              <option value="">None</option>
+              {collections.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+          </Field>
+        )}
         <KafkaFields settings={settings} brokers={brokers} secrets={secrets} saved={connection?.savedSecrets ?? []} onBrokers={setBrokers} onChange={(patch) => setSettings((before) => ({ ...before, ...patch }))} onSecret={(key, value) => setSecrets((before) => ({ ...before, [key]: value }))} />
         <Toggle label="Read-only" hint="Messages can be looked at, but not sent." checked={readOnly} onChange={setReadOnly} />
         {result && (

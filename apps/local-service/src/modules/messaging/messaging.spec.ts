@@ -7,6 +7,7 @@ import type { MessagingHeader, SaveMessagingConnectionPayload } from '@tiger-dev
 
 import { BackupRegistry } from '../../core/backup/backup.registry';
 import type { CredentialService } from '../../core/credentials/credential.service';
+import { ItemCollectionsService } from '../../core/item-collections/item-collections.service';
 import { StorageService } from '../../core/storage/storage.service';
 import { MessagingConnectionsService } from './connections.service';
 import { failureOf, looksLikeDeadLetter } from './failure';
@@ -98,7 +99,7 @@ describe('Messaging connections', () => {
     storage = new StorageService();
     storage.onModuleInit();
     const credentials = { getSecret: (account: string) => entries.get(account) ?? null, saveSecret: (account: string, secret: string) => void entries.set(account, secret), deleteSecret: (account: string) => void entries.delete(account) };
-    service = new MessagingConnectionsService(storage, credentials as unknown as CredentialService, new BackupRegistry(), [driver]);
+    service = new MessagingConnectionsService(storage, credentials as unknown as CredentialService, new BackupRegistry(), new ItemCollectionsService(storage), [driver]);
   });
   afterEach(() => {
     storage.onModuleDestroy();
@@ -126,11 +127,24 @@ describe('Messaging connections', () => {
   it('can be saved again when its secrets cannot be read any more', () => {
     const { id } = service.create(payload());
     for (const account of entries.keys()) entries.set(account, Buffer.alloc(32, 7).toString('base64'));
-    const again = new MessagingConnectionsService(storage, { getSecret: (account: string) => entries.get(account) ?? null, saveSecret: () => undefined } as unknown as CredentialService, new BackupRegistry(), [driver]);
+    const again = new MessagingConnectionsService(storage, { getSecret: (account: string) => entries.get(account) ?? null, saveSecret: () => undefined } as unknown as CredentialService, new BackupRegistry(), new ItemCollectionsService(storage), [driver]);
     expect(() => again.open(id)).toThrow('cannot be read on this computer');
     expect(again.list()[0].savedSecrets).toEqual([]);
     again.update(id, payload({ secrets: { password: 'pw-2' } }));
     expect(again.open(id).target.secrets).toEqual({ password: 'pw-2' });
+  });
+
+  it('stays in its collection unless another one is given', () => {
+    const collections = new ItemCollectionsService(storage);
+    const [one, two] = ['Work', 'Test'].map((name) => collections.create('messaging', { name }).id);
+    const { id } = service.create(payload({ collectionId: one }));
+    expect(service.update(id, payload()).collectionId).toBe(one);
+    expect(service.update(id, payload({ collectionId: two })).collectionId).toBe(two);
+    expect(service.move(id, null).collectionId).toBeNull();
+    expect(() => service.move(id, collections.create('servers', { name: 'Work' }).id)).toThrow('The collection was deleted');
+    service.move(id, one);
+    collections.remove('messaging', one);
+    expect(service.list()[0].collectionId).toBeNull();
   });
 
   it('refuses unknown systems, secrets and deleted connections', () => {
