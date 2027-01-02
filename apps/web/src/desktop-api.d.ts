@@ -82,7 +82,7 @@ declare global {
       /** Local service address (e.g. http://127.0.0.1:53124); the default is used if absent. */
       serviceUrl: string | null;
       /** Native file picker; null if cancelled. */
-      selectFile?: (kind: 'sqlite' | 'sqlite-new' | 'ssh-key' | 'folder') => Promise<string | null>;
+      selectFile?: (kind: 'sqlite' | 'sqlite-new' | 'ssh-key' | 'folder' | 'server-archive') => Promise<string | null>;
       /** SQL script files on disk; the dialogs open in `directory` (else Documents). */
       files?: {
         open: (options?: { directory?: string | null }) => Promise<DesktopSqlFile | null>;

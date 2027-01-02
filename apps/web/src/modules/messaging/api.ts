@@ -1,4 +1,5 @@
 import type {
+  CreateMessagingDestinationPayload,
   MessagingConnection,
   MessagingDestination,
   MessagingDestinationDetail,
@@ -27,6 +28,7 @@ export const messagingApi = {
   remove: (id: string) => request<void>(`${ROOT}/${id}`, { method: 'DELETE' }),
   test: (payload: TestMessagingConnectionPayload) => request<MessagingServerInfo>(`${ROOT}/test`, { method: 'POST', ...jsonBody(payload) }),
   destinations: (id: string) => request<MessagingDestination[]>(`${ROOT}/${id}/destinations`),
+  createDestination: (id: string, payload: CreateMessagingDestinationPayload) => request<void>(`${ROOT}/${id}/destinations`, { method: 'POST', ...jsonBody(payload) }),
   destination: (id: string, name: string) => request<MessagingDestinationDetail>(`${ROOT}/${id}/destination${query({ name })}`),
   /** With a destination only the groups that read it. */
   groups: (id: string, destination?: string) => request<MessagingGroup[]>(`${ROOT}/${id}/groups${destination === undefined ? '' : query({ destination })}`),

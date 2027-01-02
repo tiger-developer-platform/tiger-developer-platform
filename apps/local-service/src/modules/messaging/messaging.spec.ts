@@ -82,7 +82,7 @@ describe('Messaging connections', () => {
   const send = jest.fn().mockResolvedValue({ sent: 1, positions: [] });
   const driver = {
     system: 'kafka',
-    capabilities: { partitions: true, groups: true, keys: true, starts: ['newest'], readWarning: null },
+    capabilities: { partitions: true, groups: true, keys: true, starts: ['newest'], readWarning: null, create: true },
     secretNames: ['password', 'key'],
     parseSettings: (input: unknown) => input,
     send,
@@ -139,6 +139,13 @@ describe('Messaging connections', () => {
     const { id } = service.create(payload());
     service.remove(id);
     expect(() => service.open(id)).toThrow('was deleted');
+  });
+
+  it('creates nothing over a read-only connection', async () => {
+    const controller = new MessagingController(service);
+    const body = { name: 'orders', partitions: null, replicas: null, properties: [] };
+    await expect(controller.createDestination(service.create(payload({ readOnly: true })).id, body)).rejects.toThrow(ForbiddenException);
+    await expect(controller.createDestination(service.create(payload()).id, body)).rejects.toThrow('Nothing can be created');
   });
 
   it('sends nothing over a read-only connection', async () => {

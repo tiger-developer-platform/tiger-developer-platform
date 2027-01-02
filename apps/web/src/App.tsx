@@ -15,6 +15,8 @@ import { migrationModule } from './modules/migration';
 import type { MigrationModuleTab } from './modules/migration/tabs';
 import { notesModule } from './modules/notes';
 import type { NotePageTab } from './modules/notes/tabs';
+import { serversModule } from './modules/servers';
+import type { ServersTab } from './modules/servers/tabs';
 
 /**
  * Each module's workbench hook, always called in the same order as MODULES.
@@ -27,9 +29,10 @@ function useModules(shell: ShellApi): ModuleWorkbench[] {
   const http = httpModule.useWorkbench(shell as unknown as ShellApi<HttpModuleTab>);
   const load = loadModule.useWorkbench(shell as unknown as ShellApi<LoadPlanTab>);
   const messaging = messagingModule.useWorkbench(shell as unknown as ShellApi<MessagingTab>);
+  const servers = serversModule.useWorkbench(shell as unknown as ShellApi<ServersTab>);
   const notes = notesModule.useWorkbench(shell as unknown as ShellApi<NotePageTab>);
   const chat = chatModule.useWorkbench(shell as unknown as ShellApi<ChatTab>);
-  return [database, migration, http, load, messaging, notes, chat] as unknown as ModuleWorkbench[];
+  return [database, migration, http, load, messaging, servers, notes, chat] as unknown as ModuleWorkbench[];
 }
 
 function App() {

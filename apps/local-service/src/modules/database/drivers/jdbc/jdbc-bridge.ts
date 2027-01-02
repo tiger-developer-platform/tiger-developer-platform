@@ -5,6 +5,8 @@ import { existsSync, readdirSync } from 'node:fs';
 import * as path from 'node:path';
 import { createInterface } from 'node:readline';
 
+import { javaDirectory, locateJava } from '../../../../core/java-runtime';
+
 export interface JdbcQueryResult {
   columns: string[];
   /** Column type names from ResultSetMetaData (null when unknown). */
@@ -86,18 +88,8 @@ const MAIN_CLASS = 'com.tigerdeveloperplatform.bridge.JdbcBridge';
  *   TIGER_JDBC_CLASSPATH adds extra drivers (e.g. sqlite-jdbc in tests).
  */
 export function locateBridge(env: NodeJS.ProcessEnv = process.env): JdbcBridgeLocation {
-  const exe = process.platform === 'win32' ? 'java.exe' : 'java';
-
-  const javaDir = env.TIGER_JAVA_DIR
-    ? path.resolve(env.TIGER_JAVA_DIR)
-    : path.resolve(process.cwd(), 'java');
-
-  const bundledJre = path.join(javaDir, 'jre');
-  const javaHome =
-    env.TIGER_JAVA_HOME ||
-    (existsSync(path.join(bundledJre, 'bin', exe)) ? bundledJre : undefined) ||
-    env.JAVA_HOME;
-  const java = javaHome ? path.join(javaHome, 'bin', exe) : exe;
+  const javaDir = javaDirectory(env);
+  const java = locateJava(env);
 
   const bridgeJar = [path.join(javaDir, 'dist', BRIDGE_JAR), path.join(javaDir, BRIDGE_JAR)].find(
     (candidate) => existsSync(candidate),

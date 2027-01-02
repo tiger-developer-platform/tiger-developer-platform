@@ -13,6 +13,7 @@ import ConnectionDialog from './components/ConnectionDialog';
 import DestinationView from './components/DestinationView';
 import GroupsView from './components/GroupsView';
 import MessagingPanel from './components/MessagingPanel';
+import NewTopicDialog from './components/NewTopicDialog';
 import { Notice } from './components/ui';
 import { draftOf, emptyDraft, inParts, messageToSendBack, toMessage, type MessageDraft } from './lib/draft';
 import { countText } from './lib/format';
@@ -29,6 +30,8 @@ export function useMessagingWorkbench(shell: ShellApi<MessagingTab>): ModuleWork
   const connections = catalog.connections ?? [];
   /** The open connection dialog; `connection` is null for a new one. */
   const [dialog, setDialog] = useState<{ connection: MessagingConnection | null } | null>(null);
+  /** Where the open dialog makes a topic; `openIt`: it is shown afterwards. */
+  const [newTopic, setNewTopic] = useState<{ connection: MessagingConnection; name: string; openIt: boolean } | null>(null);
   const activeTab = store.tabs.filter(isMessagingTab).find((tab) => tab.id === store.activeTabId) ?? null;
   const connectionOf = (id: string | null) => connections.find((connection) => connection.id === id) ?? null;
 
@@ -128,6 +131,7 @@ export function useMessagingWorkbench(shell: ShellApi<MessagingTab>): ModuleWork
             onLoadDestinations={(id) => void catalog.load(id)}
             onSend={send}
             onOpenDestination={openDestination}
+            onNewDestination={(connection, name) => setNewTopic({ connection, name, openIt: false })}
           />
         );
       }
@@ -172,11 +176,25 @@ export function useMessagingWorkbench(shell: ShellApi<MessagingTab>): ModuleWork
           onRemoveConnection={(connection) => void removeConnection(connection)}
           onOpenDestination={openDestination}
           onOpenGroups={openGroups}
+          onNewDestination={(connection) => setNewTopic({ connection, name: '', openIt: true })}
           onCompose={(connectionId, destination) => void compose(connectionId, destination ? emptyDraft(destination) : undefined)}
         />
       ),
     },
-    overlays: dialog && (
+    overlays: newTopic ? (
+      <NewTopicDialog
+        connection={newTopic.connection}
+        name={newTopic.name}
+        onClose={() => setNewTopic(null)}
+        onCreate={async (payload) => {
+          const { connection, openIt } = newTopic;
+          await messagingApi.createDestination(connection.id, payload);
+          setNewTopic(null);
+          void catalog.load(connection.id);
+          if (openIt) openDestination(connection.id, payload.name);
+        }}
+      />
+    ) : dialog && (
       <ConnectionDialog
         connection={dialog.connection}
         onClose={() => setDialog(null)}

@@ -19,12 +19,13 @@ interface ComposeViewProps {
   /** Asks first where that is needed; null: not sent after all. */
   onSend: (connection: MessagingConnection, draft: MessageDraft) => Promise<SendMessagesResult | null>;
   onOpenDestination: (connectionId: string, destination: string) => void;
+  onNewDestination: (connection: MessagingConnection, name: string) => void;
 }
 
 const ENCODINGS: Array<[DraftEncoding, string]> = [['text', 'Text'], ['base64', 'Base64'], ['null', 'None']];
 
 /** Writes a message. It stays after it was sent, to send it again or a changed one. */
-export default function ComposeView({ tab, connections, destinations, onChange, onLoadDestinations, onSend, onOpenDestination }: ComposeViewProps) {
+export default function ComposeView({ tab, connections, destinations, onChange, onLoadDestinations, onSend, onOpenDestination, onNewDestination }: ComposeViewProps) {
   const { draft, connectionId } = tab;
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState<{ text: string; destination: string } | { error: string } | null>(null);
@@ -34,6 +35,8 @@ export default function ComposeView({ tab, connections, destinations, onChange, 
   const problem = !connection ? 'Choose a connection.' : connection.readOnly ? `"${connection.name}" is read-only: messages cannot be sent.` : draftProblem(draft);
   const formatted = draft.valueEncoding === 'text' ? formatJson(draft.value) : null;
   const target = destinations?.find((item) => item.name === draft.destination.trim());
+
+  const missing = connection !== null && connection.capabilities.create && !connection.readOnly && destinations !== null && !target && draft.destination.trim() !== '';
 
   const load = useRef(onLoadDestinations);
   useEffect(() => {
@@ -82,7 +85,12 @@ export default function ComposeView({ tab, connections, destinations, onChange, 
       </div>
       {result && (
         <p role={'error' in result ? 'alert' : 'status'} className={`flex shrink-0 items-center gap-2 border-b border-(--c-252a33) px-3 py-2 ${'error' in result ? 'whitespace-pre-wrap text-red-300' : 'text-emerald-300'}`}>
-          {'error' in result ? result.error : (
+          {'error' in result ? (
+            <>
+              <span className="min-w-0 break-words">{result.error}</span>
+              {missing && <button type="button" onClick={() => onNewDestination(connection!, draft.destination.trim())} className="shrink-0 text-blue-400 hover:underline">Create {draft.destination.trim()}…</button>}
+            </>
+          ) : (
             <>
               <CheckCircle2 size={13} className="shrink-0" />
               {result.text}

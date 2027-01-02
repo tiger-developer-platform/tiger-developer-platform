@@ -42,7 +42,7 @@ describe('Backups', () => {
     const storage = new StorageService();
     storage.onModuleInit();
     const registry = new BackupRegistry();
-    registry.register({ accounts: () => ['http-vault-key', 'connection-a'], directories: ['drivers'] });
+    registry.register({ accounts: () => ['http-vault-key', 'messaging-vault-key', 'connection-a', 'another-program'], directories: ['drivers'] });
     const backups = new BackupService(storage, store as unknown as CredentialService, registry);
     backups.onModuleInit();
     let stopped = false;
@@ -75,6 +75,8 @@ describe('Backups', () => {
     fs.mkdirSync(path.join(from.directory, 'drivers/d1'), { recursive: true });
     fs.writeFileSync(path.join(from.directory, 'drivers/d1/x.jar'), Buffer.alloc(200_000, 7));
     oldStore.saveSecret('http-vault-key', 'old-key');
+    oldStore.saveSecret('messaging-vault-key', 'messages');
+    oldStore.saveSecret('another-program', 'not ours');
     oldStore.saveSecret('connection-a', 'pa$$');
     const created = await from.backups.create(payload('correct horse'));
     const bytes = fs.readFileSync(created.file);
@@ -98,6 +100,8 @@ describe('Backups', () => {
     to = start('new', newStore);
     expect(scenarios(to)).toEqual(['Checkout']);
     expect(newStore.getSecret('http-vault-key')).toBe('old-key');
+    expect(newStore.getSecret('messaging-vault-key')).toBe('messages');
+    expect(newStore.getSecret('another-program')).toBeFalsy();
     expect(newStore.getSecret('connection-a')).toBe('pa$$');
     expect(fs.statSync(path.join(to.directory, 'drivers/d1/x.jar')).size).toBe(200_000);
     const status = to.backups.status();

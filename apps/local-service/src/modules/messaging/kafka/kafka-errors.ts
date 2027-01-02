@@ -1,4 +1,4 @@
-import { BadGatewayException, BadRequestException, ForbiddenException, HttpException, NotFoundException } from '@nestjs/common';
+import { BadGatewayException, BadRequestException, ConflictException, ForbiddenException, HttpException, NotFoundException } from '@nestjs/common';
 
 import type { MessagingTarget } from '../messaging-driver';
 
@@ -7,6 +7,8 @@ interface ClientError extends Error {
   /** Name of the broker's answer, such as TOPIC_AUTHORIZATION_FAILED. */
   apiId?: string;
   errors?: Error[];
+  /** What the broker said about it, when it did. */
+  serverErrorMessage?: string | null;
 }
 
 /** The error with those inside it, the outermost first. */
@@ -32,13 +34,16 @@ const REFUSED: Record<string, string> = {
   POLICY_VIOLATION: "The message breaks a rule of the broker (POLICY_VIOLATION).",
   INVALID_TOPIC_EXCEPTION: 'The topic name is not valid.',
 };
+/** The broker itself tells best what is wrong with these. */
+const EXPLAINED = new Set(['INVALID_CONFIG', 'INVALID_PARTITIONS', 'INVALID_REPLICATION_FACTOR', 'INVALID_TOPIC_EXCEPTION', 'POLICY_VIOLATION']);
 const CERTIFICATE = /certificate|CERT_|self.signed|altnames|UNABLE_TO_/i;
 
 /** An error of the Kafka client as one the user can act on. */
 export function readableError(error: unknown, { name: connection, settings }: MessagingTarget): Error {
   if (error instanceof HttpException || (error instanceof Error && error.name === 'AbortError')) return error;
   const chain = errorChain(error);
-  const answer = chain.find((item) => item.apiId)?.apiId;
+  const answered = chain.find((item) => item.apiId);
+  const answer = answered?.apiId;
   const text = chain.map((item) => `${item.code ?? ''} ${item.message}`).join('\n');
   const deepest = (chain.at(-1)?.message ?? String(error)).replace(/\.$/, '');
 
@@ -48,6 +53,8 @@ export function readableError(error: unknown, { name: connection, settings }: Me
   if (answer === 'UNSUPPORTED_SASL_MECHANISM') return new BadRequestException(`"${connection}" does not offer this sign-in method. Choose another one.`);
   if (answer && Object.hasOwn(DENIED, answer)) return new ForbiddenException(DENIED[answer]);
   if (answer === 'UNKNOWN_TOPIC_OR_PARTITION' || answer === 'UNKNOWN_TOPIC_ID') return new NotFoundException('The topic does not exist, or the user may not see it.');
+  if (answer === 'TOPIC_ALREADY_EXISTS') return new ConflictException('There is a topic with this name already.');
+  if (answer && EXPLAINED.has(answer) && answered!.serverErrorMessage) return new BadRequestException(`The broker refused it: ${answered!.serverErrorMessage}`);
   if (answer && Object.hasOwn(REFUSED, answer)) return new BadRequestException(REFUSED[answer]);
   if (CERTIFICATE.test(text)) {
     const reason = chain.find((item) => CERTIFICATE.test(`${item.code ?? ''} ${item.message}`))!;

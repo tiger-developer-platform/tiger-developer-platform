@@ -5,7 +5,7 @@
 <h1 align="center">Tiger Developer Platform</h1>
 
 <p align="center">
-  A desktop toolkit for developers: a database client, data migration, an HTTP client, load testing, messaging, notes and AI chat in one fast, local-first app.
+  A desktop toolkit for developers: a database client, data migration, an HTTP client, load testing, messaging, local servers, notes and AI chat in one fast, local-first app.
 </p>
 
 <p align="center">
@@ -21,6 +21,7 @@
   <a href="#http-client">HTTP client</a> ·
   <a href="#load-testing">Load testing</a> ·
   <a href="#messaging">Messaging</a> ·
+  <a href="#servers">Servers</a> ·
   <a href="#notes">Notes</a> ·
   <a href="#ai-chat">AI chat</a> ·
   <a href="#security-and-privacy">Security</a> ·
@@ -39,6 +40,7 @@ Tiger Developer Platform brings the tools developers reach for every day into on
 - **HTTP client**: requests, collections, environments, OAuth 2.0, pre-request scripts, response checks, GraphQL, WebSocket, a collection runner and API test scenarios.
 - **Load testing**: HTTP test scenarios run by many virtual users at once, with live response times, throughput and errors, thresholds, run history and comparison, and JMeter test plan import. Scenarios and load tests also run [from the command line](#command-line).
 - **Messaging**: Apache Kafka topics, messages and consumer groups: look at messages without consuming them, follow new ones live, send, and return failed messages to where they came from.
+- **Servers**: installs Apache Kafka and PostgreSQL in the version you choose, starts and stops them with one click, and shows their logs live. Without Docker.
 - **Notes**: notebooks with sections of rich-text pages, with task lists, tables, code and images.
 - **AI chat** (optional): ask the model of your choice about your queries, schemas, requests, load tests, notes and files, with your own account or a model on your computer.
 
@@ -235,10 +237,30 @@ Topics, messages and consumer groups of Apache Kafka, in a tool of its own in th
 - **Live** shows new messages as they arrive, and keeps the latest 1,000. When they arrive faster than they can be shown, some are left out and counted.
 - **A message** shows its value (JSON and XML formatted, binary as hex), headers, key, partition, offset and time. **Edit and send** opens it as a new one.
 - **Sending**: key, headers and value as text, base64 or none at all (a tombstone). The key chooses the same partition as Kafka's Java client, unless you choose one yourself.
+- **New topics**: **New Topic…** in the menu of a connection, or the **+** next to it. Choose the number of partitions and copies and what happens to old messages, or leave them to the broker; any other topic setting can be added as `name=value`. Not over a read-only connection.
 - **Error queues**: topics named like `orders.DLQ` or `orders-dlt` are marked. When the headers tell why a message failed (Spring Kafka, Kafka Connect and common header names), the list shows the error. **Send back** returns one or many messages to the topic they came from, without the headers about the error. They also stay in the error queue: Kafka cannot remove single messages.
 - **Consumer groups**: state, members, and how far each group is behind (lag), by partition. Of share groups only the name and state are shown.
 
-Topics cannot be created, changed or deleted. Internal topics are not listed. Avro and Protobuf values are shown as bytes, as there is no Schema Registry support yet; sign-in with OAuth or Kerberos is not supported either.
+Topics cannot be changed or deleted. Internal topics are not listed. Avro and Protobuf values are shown as bytes, as there is no Schema Registry support yet; sign-in with OAuth or Kerberos is not supported either.
+
+## Servers
+
+Runs servers for development on your own computer, in a tool of its own in the left bar: **Apache Kafka** (3.7 and later) and **PostgreSQL** (14 and later). Docker is not needed, and neither is Java: Kafka runs with the one that comes with the app.
+
+1. Choose **New server**, the server and its version. A name and a free port are filled in; **More settings** has the rest.
+2. **Install and Start** downloads the files, compares them with the published checksum, sets the server up and starts it. A download that breaks off goes on where it stopped.
+3. The page of the server shows its address and sign-in to copy, its memory, and its log.
+
+- **Several at once**: servers of different versions, or more than one of the same, each with its own port and data. Those of one version share the program files.
+- **Log**: live, with a text filter and a choice of warnings or errors only. The latest 5,000 lines are shown; the file of the server keeps more. When a server does not start, the reason is shown above the log.
+- **Settings** can be changed while a server runs, and are used after a restart, which the page offers. What has no field, such as `message.max.bytes` or `log_statement`, goes in **More configuration**. The user and password of PostgreSQL are set when the server is created.
+- **Without access to the internet** choose **Use a file instead…** and give an archive you downloaded yourself. Otherwise the proxy and certificates of the HTTP client are used.
+- **Only for this computer**: servers listen on `127.0.0.1`. They stop when the app closes, also when it crashes, and their data stays. They do not start by themselves with the app.
+- **Deleting** a server deletes its data too, and the program files when no other server uses them.
+
+A server is not added to the connections of Databases or Messaging; add it there with the address on its page. Topics for a new Kafka can be created in Messaging. Kafka is a single broker without TLS or sign-in, and PostgreSQL comes without extra extensions such as PostGIS. The version of a server cannot be changed later: create another one.
+
+The Kafka project does not support running brokers on Windows, where Kafka can stop when it deletes old messages. So there, messages are kept for ever unless you change it, and compacted topics are not cleaned up; deleting a topic can still stop the broker.
 
 ## Command line
 
@@ -300,18 +322,19 @@ Off until you set up a provider in **Settings → AI assistance**: Anthropic (Cl
 
 ## Security and privacy
 
-- **Local first**: no account and no telemetry. Data is stored in a SQLite database in your user data folder ([locations](#data-locations)). The app goes online only for your own connections and requests, update checks on GitHub Releases, driver and component downloads you start, and AI assistance if you turn it on.
+- **Local first**: no account and no telemetry. Data is stored in a SQLite database in your user data folder ([locations](#data-locations)). The app goes online only for your own connections and requests, update checks on GitHub Releases, driver, component and server downloads you start, and AI assistance if you turn it on.
 - **AI assistance**: off until you choose a provider and turn it on. API keys are kept in the OS credential store, and so is the GitHub sign-in for Copilot. An analysis sends that provider, and no one else, the failed request, its response and its checks; a chat sends its messages and attachments. In HTTP requests, tokens, passwords, API keys, cookies and secret variables are replaced with placeholders first; a secret in a field with an ordinary name is not recognized. By default you see the exact text of an analysis before it is sent, and bodies can be left out. What you type in a chat, and the SQL, table structures, notes, files and images you attach, are sent as they are. Chats, with their attachments, are stored as plain text in the app's database.
 - **MCP servers**: none are connected until you add one. A server that is a program runs with your rights on your computer, so only add ones you trust; it does not get the app's own environment variables. The model gets the tools of the servers that are on, and what a tool returns goes to the provider of the chat and is stored with it. Each call waits for your approval unless you allowed that tool always, or for the chat, which lasts until the app closes. Whether a tool only reads is what its server says; the app cannot check it. Changing a server's command or address takes that back. Environment variables and headers are stored encrypted and are not shown again.
 - **Commands and files**: the model can only propose them, and only in a chat where you turned this on. Files outside of the chosen folder cannot be reached with the file tools, also not through links. A command is not limited to the folder: it runs with your rights and can change anything you can, so your approval is the protection. Read a command before you allow it, above all when the model has read files or pages written by others, which can try to mislead it. Output and file contents go to the provider of the chat and are stored with it.
-- **Secrets**: database passwords are kept in the OS credential store (Keychain, Windows Credential Manager, Secret Service). Secret HTTP variables, tokens, passwords, API keys and client secrets are stored encrypted with a key held in the credential store. Passwords and private keys of messaging connections are stored the same way. OAuth access tokens never leave the local service, and history keeps no secrets. Notes are stored as plain text in the app's database, so keep passwords out of them.
+- **Secrets**: database passwords are kept in the OS credential store (Keychain, Windows Credential Manager, Secret Service). Secret HTTP variables, tokens, passwords, API keys and client secrets are stored encrypted with a key held in the credential store. Passwords and private keys of messaging connections and passwords of servers are stored the same way. OAuth access tokens never leave the local service, and history keeps no secrets. Notes are stored as plain text in the app's database, so keep passwords out of them.
 - **Local service**: the UI talks to the service over `127.0.0.1` with a per-session token.
+- **Servers on this computer**: downloads are checked against the checksum their publisher gives; for a file you choose yourself there is no such check. PostgreSQL itself publishes no plain archives, so they come from the [postgresql-binaries](https://github.com/theseus-rs/postgresql-binaries) project, which builds them from the official source. The servers run with your rights and can be reached only from this computer, but by every program on it: Kafka has no sign-in, and PostgreSQL only when you give it a password, which is stored like the other secrets.
 - **Script sandbox**: pre-request scripts run in a QuickJS interpreter compiled to WebAssembly, with memory and time limits and no access to the app, its storage or the network other than `tdp.sendRequest`. Imports that contain scripts are flagged so you can review them first.
 - **Safe database work**: read-only connections are enforced by the service, for databases and messaging, and risky statements are confirmed before they run.
 
 ## Backup and moving to another computer
 
-**Settings → Backup** saves everything in one file: connections, saved queries, HTTP collections, environments and certificates, scenarios, load tests, messaging connections, notes, AI chats, MCP servers, JDBC drivers, snippets and settings, with or without run results and query history. Open tabs, added font files and the GitHub Copilot sign-in are not included.
+**Settings → Backup** saves everything in one file: connections, saved queries, HTTP collections, environments and certificates, scenarios, load tests, messaging connections, local servers, notes, AI chats, MCP servers, JDBC drivers, snippets and settings, with or without run results and query history. Open tabs, added font files and the GitHub Copilot sign-in are not included. Of local servers only the settings are: on another computer they are downloaded again and start empty.
 
 - **With a password** the whole file is encrypted (AES-256-GCM, with a key derived from the password by scrypt) and also holds database passwords, API keys and secret variables. The password cannot be recovered.
 - **Without a password** secrets are left out, and you enter them again on another computer. The rest, such as notes, queries and chats, can be read by anyone who has the file.
@@ -341,7 +364,7 @@ pnpm dev:desktop
 | Path | Contents |
 |---|---|
 | `apps/web` | User interface (React, Vite, Tailwind CSS, CodeMirror) |
-| `apps/local-service` | Local API service (NestJS): connections, queries, HTTP requests, messaging |
+| `apps/local-service` | Local API service (NestJS): connections, queries, HTTP requests, messaging, local servers |
 | `apps/local-service/java` | Java bridge for IBM i and custom JDBC drivers |
 | `apps/desktop` | Electron shell, updater and packaging scripts |
 | `packages/contracts` | Types shared by the UI and the service |
@@ -352,4 +375,4 @@ See [DEVELOPMENT.md](DEVELOPMENT.md) for tests, packaging, releases, environment
 
 ## Acknowledgements
 
-Icons from [Lucide](https://lucide.dev) (ISC license). The bundled Java runtime is [Eclipse Temurin](https://adoptium.net). The notes editor is built on [Tiptap](https://tiptap.dev) (MIT license), and chat answers are read with [Marked](https://marked.js.org) (MIT license). Pre-request scripts run on [QuickJS](https://bellard.org/quickjs/) through [quickjs-emscripten](https://github.com/justjake/quickjs-emscripten). Kafka is reached with [@platformatic/kafka](https://github.com/platformatic/kafka) (Apache License 2.0).
+Icons from [Lucide](https://lucide.dev) (ISC license). The bundled Java runtime is [Eclipse Temurin](https://adoptium.net). The notes editor is built on [Tiptap](https://tiptap.dev) (MIT license), and chat answers are read with [Marked](https://marked.js.org) (MIT license). Pre-request scripts run on [QuickJS](https://bellard.org/quickjs/) through [quickjs-emscripten](https://github.com/justjake/quickjs-emscripten). Kafka is reached with [@platformatic/kafka](https://github.com/platformatic/kafka) (Apache License 2.0). The PostgreSQL builds for local servers are those of [postgresql-binaries](https://github.com/theseus-rs/postgresql-binaries).

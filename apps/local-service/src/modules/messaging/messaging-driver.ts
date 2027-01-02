@@ -1,4 +1,5 @@
 import type {
+  CreateMessagingDestinationPayload,
   KafkaSettings,
   MessagingCapabilities,
   MessagingDestination,
@@ -42,6 +43,8 @@ export interface MessagingDriver {
   test(target: MessagingTarget): Promise<MessagingServerInfo>;
   destinations(target: MessagingTarget): Promise<MessagingDestination[]>;
   destination(target: MessagingTarget, name: string): Promise<MessagingDestinationDetail>;
+  /** Makes a topic or queue, and returns when it can be used. Needed only with the `create` capability. */
+  create?(target: MessagingTarget, payload: CreateMessagingDestinationPayload): Promise<void>;
   /** With `destination`, only the groups that read it. Needed only with the `groups` capability. */
   groups?(target: MessagingTarget, destination?: string): Promise<MessagingGroup[]>;
   read(target: MessagingTarget, query: ReadMessagesPayload, signal: AbortSignal): Promise<ReadMessagesResult>;

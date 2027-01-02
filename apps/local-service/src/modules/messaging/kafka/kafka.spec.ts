@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import type { KafkaSettings } from '@tiger-developer-platform/contracts';
 
 import { readableError } from './kafka-errors';
+import { parseNewTopic } from './new-topic';
 import { clientOptions, parseKafkaSettings } from './kafka-settings';
 import { decodeCursor, encodeCursor, type LogRecord, type PartitionLog, type Position, readLog, type Slice } from './log-reader';
 
@@ -94,6 +95,21 @@ describe('Kafka settings', () => {
   });
 });
 
+describe('New topics', () => {
+  const topic = (more: object = {}) => parseNewTopic({ name: 'orders', partitions: null, replicas: null, properties: [], ...more });
+
+  it('leaves to the broker what was not chosen', () => {
+    expect(topic()).toEqual({ name: 'orders', configs: [] });
+    expect(topic({ partitions: 3, replicas: 1, properties: [{ name: ' retention.ms ', value: ' -1 ' }] })).toEqual({ name: 'orders', partitions: 3, replicas: 1, configs: [{ name: 'retention.ms', value: '-1' }] });
+  });
+
+  it('refuses names that Kafka does not allow, and settings given twice', () => {
+    for (const name of ['', '.', '..', 'a b', 'sipariş', 'a/b', 'a\n', 'x'.repeat(250)]) expect(() => topic({ name })).toThrow('A topic name has');
+    expect(() => topic({ properties: [{ name: 'a=b', value: '' }] })).toThrow('not the name');
+    expect(() => topic({ properties: [{ name: 'a', value: '1' }, { name: 'a ', value: '2' }] })).toThrow('twice');
+  });
+});
+
 describe('Kafka errors', () => {
   const target = { name: 'Orders', settings: { tls: false } as KafkaSettings, secrets: {} };
   const message = (error: unknown) => readableError(error, target).message;
@@ -103,6 +119,7 @@ describe('Kafka errors', () => {
     const refused = coded('connect ECONNREFUSED 127.0.0.1:1', { code: 'ECONNREFUSED' });
     expect(message(coded('Cannot connect.', { code: 'PLT_KFK_NETWORK', cause: new AggregateError([refused], 'all failed') }))).toContain('"Orders" could not be reached: connect ECONNREFUSED 127.0.0.1:1.');
     expect(message(coded('x', { errors: [coded('y', { apiId: 'UNKNOWN_TOPIC_OR_PARTITION' })] }))).toContain('does not exist');
+    expect(message(coded('x', { errors: [coded('y', { apiId: 'INVALID_CONFIG', serverErrorMessage: 'Unknown topic config name: a' })] }))).toBe('The broker refused it: Unknown topic config name: a');
     expect(message(coded('x', { code: 'PLT_KFK_AUTHENTICATION' }))).toContain('whether the broker needs TLS');
     expect(message(coded('x', { cause: coded('self-signed certificate', { code: 'DEPTH_ZERO_SELF_SIGNED_CERT' }) }))).toContain('not trusted');
   });

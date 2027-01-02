@@ -18,6 +18,7 @@ interface MessagingPanelProps {
   onOpenDestination: (connectionId: string, destination: string) => void;
   onOpenGroups: (connectionId: string) => void;
   onCompose: (connectionId: string | null, destination?: string) => void;
+  onNewDestination: (connection: MessagingConnection) => void;
 }
 
 const rowClass = 'flex min-w-0 flex-1 items-center gap-2 py-1 pr-2 text-left text-xs outline-none';
@@ -53,6 +54,7 @@ export default function MessagingPanel(props: MessagingPanelProps) {
   const connectionMenu = (connection: MessagingConnection): MenuEntry[] => [
     { label: 'Refresh', onSelect: () => refresh(connection.id) },
     { label: 'New Message…', disabled: connection.readOnly, onSelect: () => props.onCompose(connection.id) },
+    ...(connection.capabilities.create ? [{ label: 'New Topic…', disabled: connection.readOnly, onSelect: () => props.onNewDestination(connection) }] : []),
     ...(connection.capabilities.groups ? [{ label: 'Consumer Groups', onSelect: () => props.onOpenGroups(connection.id) }] : []),
     { separator: true },
     { label: 'Edit…', onSelect: () => props.onEditConnection(connection) },
@@ -112,6 +114,11 @@ export default function MessagingPanel(props: MessagingPanelProps) {
                   {info && <span className="shrink-0 rounded px-1 text-[9px] font-semibold" style={{ color: info.color, backgroundColor: `${info.color}22` }}>{info.short}</span>}
                   {loaded?.loading && <Loader2 size={11} className="shrink-0 animate-spin text-blue-400" />}
                 </button>
+                {canCreate(connection) && (
+                  <button type="button" aria-label={`New topic in ${connection.name}`} title="New topic" onClick={() => props.onNewDestination(connection)} className={hoverButtonClass}>
+                    <Plus size={14} />
+                  </button>
+                )}
                 <MenuButton label={`Actions for ${connection.name}`} onClick={(event) => openMenu(event, connectionMenu(connection))} />
               </div>
               {expanded && (
@@ -120,6 +127,7 @@ export default function MessagingPanel(props: MessagingPanelProps) {
                   loaded={loaded}
                   needle={needle}
                   active={active?.connectionId === connection.id ? active : null}
+                  onNew={() => props.onNewDestination(connection)}
                   onRetry={() => void catalog.load(connection.id)}
                   onGroups={() => props.onOpenGroups(connection.id)}
                   onOpen={(name) => props.onOpenDestination(connection.id, name)}
@@ -146,8 +154,11 @@ export default function MessagingPanel(props: MessagingPanelProps) {
 
 const toolClass = 'flex flex-col items-center gap-0.5 rounded-md py-1.5 text-gray-500 hover:bg-(--c-252a34) hover:text-gray-200 disabled:opacity-40';
 
+const hoverButtonClass = 'shrink-0 rounded p-0.5 text-(--c-626b7a) opacity-0 hover:bg-(--c-2b303b) hover:text-white focus:opacity-100 group-hover:opacity-100';
+const canCreate = ({ capabilities, readOnly }: MessagingConnection) => capabilities.create && !readOnly;
+
 const MenuButton = ({ label, onClick }: { label: string; onClick: (event: MouseEvent) => void }) => (
-  <button type="button" aria-label={label} onClick={onClick} className="shrink-0 rounded p-0.5 text-(--c-626b7a) opacity-0 hover:bg-(--c-2b303b) hover:text-white focus:opacity-100 group-hover:opacity-100">
+  <button type="button" aria-label={label} onClick={onClick} className={hoverButtonClass}>
     <Ellipsis size={14} />
   </button>
 );
@@ -157,13 +168,14 @@ interface DestinationsProps {
   loaded: LoadedDestinations | undefined;
   needle: string;
   active: MessagingPanelProps['active'];
+  onNew: () => void;
   onRetry: () => void;
   onGroups: () => void;
   onOpen: (name: string) => void;
   onMenu: (event: MouseEvent, destination: MessagingDestination) => void;
 }
 
-function Destinations({ connection, loaded, needle, active, onRetry, onGroups, onOpen, onMenu }: DestinationsProps) {
+function Destinations({ connection, loaded, needle, active, onNew, onRetry, onGroups, onOpen, onMenu }: DestinationsProps) {
   const found = (loaded?.items ?? []).filter((item) => !needle || item.name.toLowerCase().includes(needle));
   return (
     <div className="pb-1">
@@ -181,7 +193,12 @@ function Destinations({ connection, loaded, needle, active, onRetry, onGroups, o
           <button type="button" onClick={onRetry} className="mt-1 block text-(--c-9ca3af) underline hover:text-white">Try again</button>
         </div>
       )}
-      {loaded?.items && found.length === 0 && <p className="py-1 pl-7 text-[11px] text-(--c-626b7a)">{needle ? 'Nothing matches.' : 'There are no topics, or the user may not see them.'}</p>}
+      {loaded?.items && found.length === 0 && (
+        <div className="py-1 pl-7 pr-3 text-[11px] text-(--c-626b7a)">
+          {needle ? 'Nothing matches.' : 'There are no topics, or the user may not see them.'}
+          {!needle && canCreate(connection) && <button type="button" onClick={onNew} className="mt-1 block text-blue-400 hover:underline">New topic…</button>}
+        </div>
+      )}
       {found.slice(0, MAX_ROWS).map((item) => (
         <div key={item.name} className={lineClass} onContextMenu={(event) => onMenu(event, item)}>
           <button

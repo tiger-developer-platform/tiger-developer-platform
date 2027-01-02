@@ -2469,6 +2469,8 @@ export interface MessagingCapabilities {
   starts: MessagingStart['from'][];
   /** What looking at messages changes in the broker; null when it changes nothing. */
   readWarning: string | null;
+  /** Topics or queues can be created. */
+  create: boolean;
 }
 
 export type KafkaSignIn = 'none' | 'plain' | 'scram-sha-256' | 'scram-sha-512';
@@ -2549,6 +2551,16 @@ export interface MessagingPartition {
 export interface MessagingDestinationDetail extends MessagingDestination {
   partitionList: MessagingPartition[];
   /** Settings such as the retention, as the broker names them. */
+  properties: Array<{ name: string; value: string }>;
+}
+
+/** A new topic or queue. What is null is as the broker is set up. */
+export interface CreateMessagingDestinationPayload {
+  name: string;
+  partitions: number | null;
+  /** Copies of each partition, each on a broker of its own. */
+  replicas: number | null;
+  /** Settings by the names of the broker, such as "retention.ms". */
   properties: Array<{ name: string; value: string }>;
 }
 
@@ -2677,4 +2689,127 @@ export interface SendMessagesResult {
   sent: number;
   /** Where the messages went, when the broker tells. */
   positions: Array<{ partition: number; offset: string }>;
+}
+
+// Servers: programs such as Kafka that the app installs and runs on this computer.
+// A new one is a recipe in the service; the screens are built from what it tells here.
+
+/** One setting of a server; the form is made from these. */
+export type ServerSettingField = {
+  name: string;
+  label: string;
+  hint?: string;
+  /** Used only when the server is set up; it cannot be changed later. */
+  fixed?: boolean;
+} & (
+  | { kind: 'number'; default: number; min: number; max: number; unit?: string }
+  | { kind: 'toggle'; default: boolean }
+  | { kind: 'text'; default: string; maxLength: number; required?: boolean }
+  /** Stored encrypted, and empty by default. */
+  | { kind: 'secret'; maxLength: number }
+);
+
+export type ServerSettings = Record<string, string | number | boolean>;
+
+/** A kind of server that can be installed. */
+export interface ServerProduct {
+  id: string;
+  name: string;
+  /** What it is, in a few words. */
+  description: string;
+  /** Where its files come from. */
+  source: string;
+  /** Archives that can be used in place of the download. */
+  archives: string;
+  /** What to know about it on this system; null: nothing. */
+  note: string | null;
+  fields: ServerSettingField[];
+  extra: { label: string; hint: string; placeholder: string };
+  /** A port that is free now, at or after the usual one. */
+  suggestedPort: number;
+}
+
+export interface ServerVersion {
+  version: string;
+  /** Its files are on this computer. */
+  installed: boolean;
+}
+
+export interface ServerVersions {
+  /** The newest first. */
+  versions: ServerVersion[];
+  /** Why the list could not be read; `versions` then has only the installed ones. */
+  error: string | null;
+}
+
+export type ServerState = 'installing' | 'starting' | 'running' | 'stopping' | 'stopped' | 'failed';
+
+export interface ServerProgress {
+  step: 'download' | 'unpack' | 'prepare';
+  /** Bytes of the download. */
+  done: number;
+  total: number | null;
+}
+
+/** How a program connects to the server. */
+export interface ServerConnectionDetail {
+  label: string;
+  value: string;
+}
+
+export interface ManagedServer {
+  id: string;
+  name: string;
+  product: string;
+  /** Empty until the archive that was chosen has been read. */
+  version: string;
+  port: number;
+  settings: ServerSettings;
+  /** Names of the secret settings that have a value. */
+  savedSecrets: string[];
+  /** Lines added to the server's own configuration. */
+  extra: string;
+  state: ServerState;
+  /** Why it failed. */
+  problem: string | null;
+  progress: ServerProgress | null;
+  /** The settings were changed after the server was started. */
+  restartNeeded: boolean;
+  startedAt: string | null;
+  pid: number | null;
+  /** Bytes; null when it is not known. */
+  memory: number | null;
+  connection: ServerConnectionDetail[];
+  /** Folder of its data, configuration and log. */
+  directory: string;
+}
+
+export interface UpdateServerPayload {
+  name: string;
+  port: number;
+  /** A secret that is not given keeps its value. */
+  settings: ServerSettings;
+  extra: string;
+}
+
+export interface CreateServerPayload extends UpdateServerPayload {
+  product: string;
+  /** The version to download, or `archive`: the path of a file on this computer. */
+  version?: string;
+  archive?: string;
+}
+
+export type ServerLogLevel = 'app' | 'debug' | 'info' | 'warning' | 'error';
+
+export interface ServerLogLine {
+  /** Counts up, without gaps, while the service runs. */
+  seq: number;
+  level: ServerLogLevel;
+  text: string;
+}
+
+export interface ServerLogPage {
+  lines: ServerLogLine[];
+  /** To ask for what comes after these. */
+  next: number;
 }

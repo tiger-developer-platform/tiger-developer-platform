@@ -668,4 +668,21 @@ export const migrations: Migration[] = [
       );
     `,
   },
+  {
+    version: 28,
+    description: 'Servers that run on this computer',
+    up: `
+      CREATE TABLE IF NOT EXISTS managed_servers (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        product TEXT NOT NULL,
+        version TEXT NOT NULL,
+        port INTEGER NOT NULL,
+        settings_json TEXT NOT NULL,
+        secrets_encrypted TEXT NOT NULL DEFAULT '',
+        extra TEXT NOT NULL DEFAULT '',
+        archive TEXT
+      );
+    `,
+  },
 ];

@@ -1,6 +1,6 @@
 # Architecture
 
-Tiger Developer Platform is built as a **core** (the shell every tool shares) plus **modules** (one per tool). There are seven modules: `database`, `migration` (copies tables between databases), `http` (an API client), `load` (load tests of HTTP scenarios), `messaging` (message brokers, now Kafka), `notes` and `chat` (AI chat). New tools are added as new modules next to them, without changing the core.
+Tiger Developer Platform is built as a **core** (the shell every tool shares) plus **modules** (one per tool). There are eight modules: `database`, `migration` (copies tables between databases), `http` (an API client), `load` (load tests of HTTP scenarios), `messaging` (message brokers, now Kafka), `servers` (installs and runs Kafka and PostgreSQL on this computer), `notes` and `chat` (AI chat). New tools are added as new modules next to them, without changing the core.
 
 ## The rule
 
@@ -16,7 +16,7 @@ Only the composition roots know which modules exist:
 | web | `src/App.tsx` | `src/modules/index.ts` (`MODULES`) |
 | service | `src/app.module.ts` | `src/modules/index.ts` (`FEATURE_MODULES`) |
 
-Modules may import from core. They should not import from each other. Anything two modules need belongs in core. The exceptions are two modules of the service that build on others. `migration` imports `DatabaseFeatureModule` and uses its drivers and their bulk access. `load` imports `HttpFeatureModule` (exports `HttpClientService`) and `DatabaseFeatureModule` (exports the connections and drivers modules) to send requests and run queries the way they do.
+Modules may import from core. They should not import from each other. Anything two modules need belongs in core. The exceptions are modules of the service that build on others. `migration` imports `DatabaseFeatureModule` and uses its drivers and their bulk access. `load` imports `HttpFeatureModule` (exports `HttpClientService`) and `DatabaseFeatureModule` (exports the connections and drivers modules) to send requests and run queries the way they do. `servers` imports `HttpFeatureModule` to download through its proxy and trusted CAs.
 
 ## Local service (`apps/local-service/src`)
 
@@ -28,6 +28,7 @@ core/
   backup/             One-file backups and restoring them (/backup)
   auth/               Session token guard (every request from the desktop shell)
   lifecycle.ts        Shutdown handling, process-memory reporting
+  java-runtime.ts     Finds the bundled Java (JDBC bridge, Kafka servers)
 cli/                  Command line tool: runs exported scenarios and load tests
 modules/
   index.ts            FEATURE_MODULES
@@ -42,6 +43,14 @@ modules/
     messaging-feature.module.ts  Brokers and their messages (/messaging/connections), list of drivers
     messaging-driver.ts      What a messaging system must be able to do (MessagingDriver)
     kafka/                   The Kafka driver
+  servers/
+    servers-feature.module.ts  Servers on this computer (/servers), list of recipes
+    server-recipe.ts         What the app must know of a kind of server (ServerRecipe)
+    recipes/                 Kafka and PostgreSQL
+    servers.service.ts       Settings of the servers, and starting and stopping them
+    software.service.ts      Downloads, checks and unpacks the program files
+    process.ts               Programs that end with the app
+    server-log.ts            The log of a server: latest lines in memory, and its file
   ai/                 AI assistance: settings, API keys and calls to the providers
     chat/                    AI chats and their streamed answers (/ai/chats)
     computer/                Commands and files on this computer for the chat
@@ -120,6 +129,12 @@ modules/
     tabs.ts           The "messaging:destination", "messaging:groups" and "messaging:compose" tab kinds
     lib/              Formatting of values, drafts of messages
     components/       Tree, connection dialog, messages, one message, consumer groups, composer
+  servers/
+    index.ts          serversModule
+    useServersWorkbench.tsx  Tabs, and creating, starting, stopping and deleting servers
+    useServersCatalog.ts The servers and their states (polled while they are looked at)
+    tabs.ts           The "servers:server" and "servers:overview" tab kinds
+    components/       Side panel, overview, new server dialog, fields of a recipe, server and its log
   notes/
     index.ts          notesModule
     useNotesWorkbench.tsx  The notes tree, and what can be done with its items
@@ -252,9 +267,9 @@ The settings page is in `core/ai`, since the `http` and `chat` modules share the
 
 ## Messaging
 
-The API, the contracts and the screens speak of *destinations* (a topic or a queue), messages and groups, not of Kafka. Everything about one system is in its driver (`MessagingDriver`), and `capabilities` tells the screens what it has: partitions, groups, keys, places to start from, and a warning when looking at messages changes something in the broker (`readWarning`; the messages are then not read before the user asks for it).
+The API, the contracts and the screens speak of *destinations* (a topic or a queue), messages and groups, not of Kafka. Everything about one system is in its driver (`MessagingDriver`), and `capabilities` tells the screens what it has: partitions, groups, keys, places to start from, whether topics or queues can be created (the driver's `create`), and a warning when looking at messages changes something in the broker (`readWarning`; the messages are then not read before the user asks for it).
 
-To add a system: write its driver, add it to `MESSAGING_DRIVERS`, extend `MessagingSystem` and the settings type in the contracts, and give the connection dialog the fields of its settings (like `KafkaFields`).
+To add a system: write its driver, add it to `MESSAGING_DRIVERS`, extend `MessagingSystem` and the settings type in the contracts, and give the connection dialog the fields of its settings (like `KafkaFields`). `NewTopicDialog` has the fields of Kafka; a system that creates something else needs its own.
 
 - **Connections** (`messaging_connections`, migration 27): settings as JSON, checked by the driver; secrets encrypted with a vault of their own (`messaging-vault-key`). The API only returns their names. When saving, a secret that is not sent stays, and an empty one is removed. Read-only connections are refused in the controller, before any driver.
 - **Looking without consuming** (`kafka/`): records are fetched by partition and offset, without a group and without commits. Each request opens its own client and closes it again. `log-reader.ts` merges the partitions by time; as Kafka only reads forward, the newest messages are read in windows that go back from the end. What was read but not shown is read again for the next page, whose cursor holds the open offset ranges. A search stops after 8 seconds and can go on from there.
@@ -262,6 +277,19 @@ To add a system: write its driver, add it to `MESSAGING_DRIVERS`, extend `Messag
 - **Values** (`message-data.ts`): text when the bytes are readable UTF-8, otherwise base64, so sending a message again gives the same bytes. Lists carry the first 64 KB of a value; `GET …/message` gives all of it, which is used before a long message is edited or sent back.
 - **Failures** (`failure.ts`): reads why a message failed from the headers of Spring Kafka, Kafka Connect and common names, and which headers to leave out when it is sent back.
 - **The client**: `@platformatic/kafka`, loaded with the first use. `pnpm-workspace.yaml` leaves out its optional native and Protobuf packages, and the packaging script bundles its WebAssembly (`@platformatic/wasm-utils/bundled`). Messages are sent with its `compatibilityPartitioner`, as its default one does not choose the partitions Java clients do.
+
+## Servers
+
+Everything about one kind of server is in its recipe (`ServerRecipe`): which versions there are, where their files and checksums are, what is prepared before a start, the command, when it is ready, how to stop it, the level of a log line, and the values to connect with. The recipe also declares its settings (`product.fields`). The API, the process handling and the screens, forms included, are built from that and name no server.
+
+To add a server: write its recipe and add it to `SERVER_RECIPES` in `servers-feature.module.ts`. In the web app only its icon and color are chosen (`components/ui.tsx`); without them it gets the general ones.
+
+- **Files** are in `servers/` of the data folder. `software/<product>-<version>` holds the program, shared by all servers of that version and never written to; it is unpacked in `work/` and moved there when it is complete and checked. `data/<id>` belongs to one server: its configuration, its log and its data (in `data`).
+- **Settings** (`managed_servers`, migration 28) are JSON, checked against the fields of the recipe; secrets are encrypted with a vault of their own (`servers-vault-key`). Configuration files are written anew at every start. Lines of the user come after those of the app and win, except for the names in `reserved`.
+- **No server outlives the app.** When the service closes, it stops them all. For a crash, each program runs next to a small shell that holds a pipe from the service and stops the program when the pipe closes. On Windows, Node.js puts child processes in a job that ends with it.
+- **Starting** answers at once; the state (`installing`, `starting`, `running`, `stopping`, `stopped`, `failed`) tells how it goes. A server is running when its port is open and the recipe's `ready` agrees. The running program is compared with the saved settings to tell that a restart is needed.
+- **Log**: every line has a number, and the UI asks for those after the last one it has.
+- **Kafka** runs as a single KRaft process, started with the bundled Java directly, without its scripts. **PostgreSQL** gets UTF-8 and a locale that does not depend on the system.
 
 ## Adding a module
 

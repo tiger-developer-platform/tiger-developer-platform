@@ -1,9 +1,9 @@
-import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Res } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Res } from '@nestjs/common';
 import type { MessagingConnection, MessagingDestination, MessagingDestinationDetail, MessagingGroup, MessagingMessage, MessagingServerInfo, MessagingTailEvent, SendMessagesResult } from '@tiger-developer-platform/contracts';
 import type { Response } from 'express';
 
 import { MessagingConnectionsService } from './connections.service';
-import { DestinationQueryDto, GroupsQueryDto, MessageQueryDto, ReadMessagesDto, SaveMessagingConnectionDto, SendMessagesDto, TailMessagesDto, TestMessagingConnectionDto } from './messaging.dto';
+import { CreateDestinationDto, DestinationQueryDto, GroupsQueryDto, MessageQueryDto, ReadMessagesDto, SaveMessagingConnectionDto, SendMessagesDto, TailMessagesDto, TestMessagingConnectionDto } from './messaging.dto';
 
 /** Aborted when the app stops waiting for the answer. */
 function whenClosed(res: Response): AbortSignal {
@@ -51,6 +51,15 @@ export class MessagingController {
   destinations(@Param('id', ParseUUIDPipe) id: string): Promise<MessagingDestination[]> {
     const { driver, target } = this.connections.open(id);
     return driver.destinations(target);
+  }
+
+  @Post(':id/destinations')
+  @HttpCode(204)
+  async createDestination(@Param('id', ParseUUIDPipe) id: string, @Body() body: CreateDestinationDto): Promise<void> {
+    const { driver, target, readOnly } = this.connections.open(id);
+    if (readOnly) throw new ForbiddenException(`"${target.name}" is read-only: nothing can be created.`);
+    if (!driver.create) throw new BadRequestException('Nothing can be created in this system.');
+    await driver.create(target, body);
   }
 
   @Get(':id/destination')

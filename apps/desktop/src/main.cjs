@@ -461,6 +461,18 @@ const FILE_DIALOGS = {
     kind: 'open',
     options: { title: 'Choose a folder', properties: ['openDirectory', 'createDirectory'] },
   },
+  'server-archive': {
+    kind: 'open',
+    options: {
+      title: 'Choose the archive of a server',
+      defaultPath: app.getPath('downloads'),
+      properties: ['openFile'],
+      filters: [
+        { name: 'Archives', extensions: ['tgz', 'gz', 'zip'] },
+        { name: 'All files', extensions: ['*'] },
+      ],
+    },
+  },
   'ssh-key': {
     kind: 'open',
     options: {

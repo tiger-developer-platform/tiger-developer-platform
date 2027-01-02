@@ -1,5 +1,6 @@
 import type {
   ConnectionEnvironment,
+  CreateMessagingDestinationPayload,
   KafkaSettings,
   MessageToSend,
   MessagingData,
@@ -167,6 +168,42 @@ export class SendMessagesDto implements SendMessagesPayload {
   @ValidateNested({ each: true })
   @Type(() => MessageDto)
   messages!: MessageDto[];
+}
+
+class PropertyDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200)
+  name!: string;
+
+  @IsString()
+  @MaxLength(10_000)
+  value!: string;
+}
+
+export class CreateDestinationDto implements CreateMessagingDestinationPayload {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(MAX_NAME)
+  name!: string;
+
+  @ValidateIf((_, value) => value !== null)
+  @IsInt()
+  @Min(1)
+  @Max(MAX_PARTITION)
+  partitions!: number | null;
+
+  @ValidateIf((_, value) => value !== null)
+  @IsInt()
+  @Min(1)
+  @Max(1000)
+  replicas!: number | null;
+
+  @IsArray()
+  @ArrayMaxSize(200)
+  @ValidateNested({ each: true })
+  @Type(() => PropertyDto)
+  properties!: PropertyDto[];
 }
 
 export class DestinationQueryDto {

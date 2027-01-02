@@ -27,6 +27,7 @@ const COUNTED: Array<[table: string, one: string, many: string]> = [
   ['saved_queries', 'saved query', 'saved queries'],
   ['migration_mappings', 'data migration mapping', 'data migration mappings'],
   ['messaging_connections', 'messaging connection', 'messaging connections'],
+  ['managed_servers', 'local server', 'local servers'],
   ['http_collections', 'HTTP collection', 'HTTP collections'],
   ['http_environments', 'environment', 'environments'],
   ['http_scenarios', 'test scenario', 'test scenarios'],
@@ -209,7 +210,7 @@ export class BackupService implements OnModuleInit, OnModuleDestroy {
     const database = path.join(opened.directory, DATABASE_FILE);
     fs.renameSync(path.join(files, DATABASE_FILE), database);
     // Entries of other programs or accounts the app does not know are never written.
-    const secrets = Object.fromEntries(Object.entries(info.secrets ?? {}).filter(([account]) => /^(connection|http|ai)-[\w-]+$/.test(account)));
+    const secrets = Object.fromEntries(Object.entries(info.secrets ?? {}).filter(([account]) => /^((connection|http|ai)-[\w-]+|[a-z]+-vault-key)$/.test(account)));
     try {
       stageRestore(this.directory, this.credentials, { database, files, secrets, settings: info.settings, previousSettings });
     } catch (error) {

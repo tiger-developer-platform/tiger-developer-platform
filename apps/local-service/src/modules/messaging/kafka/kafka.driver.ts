@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Admin, ClusterTopicMetadata } from '@platformatic/kafka';
 import type {
+  CreateMessagingDestinationPayload,
   MessagingCapabilities,
   MessagingDestination,
   MessagingDestinationDetail,
@@ -14,6 +15,7 @@ import type {
   SendMessagesResult,
   TailMessagesPayload,
 } from '@tiger-developer-platform/contracts';
+import { setTimeout as delay } from 'node:timers/promises';
 
 import { failureOf, looksLikeDeadLetter } from '../failure';
 import { matcher, toBytes, toCutData, toData, toHeaders, VALUE_LIMIT } from '../message-data';
@@ -22,6 +24,7 @@ import { endOffsets, firstOffsets, listOffsets, loadKafka, TopicLog, withAdmin }
 import { readableError } from './kafka-errors';
 import { readGroups } from './kafka-groups';
 import { clientOptions, parseKafkaSettings } from './kafka-settings';
+import { parseNewTopic } from './new-topic';
 import { decodeCursor, encodeCursor, type LogRecord, type Position, type Range, readLog } from './log-reader';
 
 /** Topic settings worth showing, in this order. */
@@ -29,6 +32,8 @@ const PROPERTIES = ['cleanup.policy', 'retention.ms', 'retention.bytes', 'max.me
 const TOPIC_RESOURCE = 2;
 /** More messages than this in a second cannot be followed by eye, and would only slow the window down. */
 const TAIL_PER_SECOND = 300;
+/** How long a new topic may take to be known to all brokers. */
+const CREATE_WAIT_MS = 5000;
 
 const leaderless = (topic: ClusterTopicMetadata) => topic.partitions.flatMap((partition, index) => (partition.leader < 0 ? [index] : []));
 const readable = (topic: ClusterTopicMetadata) => topic.partitions.flatMap((partition, index) => (partition.leader < 0 ? [] : [index]));
@@ -53,7 +58,7 @@ export function toMessage(record: LogRecord, limit = VALUE_LIMIT): MessagingMess
 @Injectable()
 export class KafkaDriver implements MessagingDriver {
   readonly system = 'kafka' as const;
-  readonly capabilities: MessagingCapabilities = { partitions: true, groups: true, keys: true, starts: ['newest', 'oldest', 'time', 'offset'], readWarning: null };
+  readonly capabilities: MessagingCapabilities = { partitions: true, groups: true, keys: true, starts: ['newest', 'oldest', 'time', 'offset'], readWarning: null, create: true };
   readonly secretNames = ['password', 'key', 'keyPassphrase'];
 
   parseSettings = parseKafkaSettings;
@@ -140,6 +145,21 @@ export class KafkaDriver implements MessagingDriver {
           return value === null || value === undefined ? [] : [{ name: property, value }];
         }),
       };
+    });
+  }
+
+  async create(target: MessagingTarget, payload: CreateMessagingDestinationPayload): Promise<void> {
+    const { name, partitions, replicas, configs } = parseNewTopic(payload);
+    await this.admin(target, async (admin) => {
+      await admin.createTopics({ topics: [{ topic: name, partitions, replicas }], configs });
+      // The broker answers before the others know the topic, or its partitions have a leader.
+      for (const end = Date.now() + CREATE_WAIT_MS; Date.now() < end; await delay(200)) {
+        const topic = await admin.metadata({ topics: [name], forceUpdate: true }).then(
+          ({ topics }) => topics.get(name),
+          () => undefined,
+        );
+        if (topic?.partitions.length && !leaderless(topic).length) return;
+      }
     });
   }
 

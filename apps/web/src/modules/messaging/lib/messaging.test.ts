@@ -5,6 +5,7 @@ import type { MessagingMessage } from '@tiger-developer-platform/contracts';
 
 import { draftOf, draftProblem, emptyDraft, inParts, messageToSendBack, newHeader, toMessage } from './draft.ts';
 import { formatJson, formatXml, hexDump, previewOf, propertyHint, readableValue, shortCount, sizeText, timeText } from './format.ts';
+import { emptyTopic, topicPayload } from './topic.ts';
 
 const text = (data: string) => ({ encoding: 'text' as const, data });
 const message = (more: Partial<MessagingMessage> = {}): MessagingMessage => ({ id: '0:1', partition: 0, offset: '1', timestamp: 1, key: text('k'), value: text('v'), size: 2, cut: false, headers: [], failure: null, ...more });
@@ -77,5 +78,20 @@ describe('sending messages', () => {
     assert.deepEqual(inParts(many, 2).map((part) => part.length), [2, 2, 1]);
     assert.deepEqual(inParts(many, 100, 25).map((part) => part.length), [2, 2, 1]);
     assert.deepEqual(inParts(many, 100, 5).flat(), many);
+  });
+});
+
+describe('new topics', () => {
+  it('leaves to the broker what was not filled in', () => {
+    assert.deepEqual(topicPayload(emptyTopic(' orders ')), { name: 'orders', partitions: null, replicas: null, properties: [] });
+  });
+
+  it('turns choices and lines into settings, and lets lines win', () => {
+    const properties = (more: object) => Object.fromEntries(topicPayload({ ...emptyTopic('a'), ...more }).properties.map(({ name, value }) => [name, value]));
+    assert.deepEqual(properties({ old: 'delete', after: '2', unit: 'hours' }), { 'cleanup.policy': 'delete', 'retention.ms': '7200000' });
+    assert.deepEqual(properties({ old: 'delete', after: '7' }), { 'cleanup.policy': 'delete', 'retention.ms': '604800000' });
+    assert.deepEqual(properties({ old: 'keep', extra: '# note\n\n retention.ms = 5 \na=b=c' }), { 'cleanup.policy': 'delete', 'retention.ms': '5', a: 'b=c' });
+    assert.deepEqual(properties({ old: 'compact' }), { 'cleanup.policy': 'compact' });
+    assert.throws(() => properties({ extra: 'retention.ms' }), /name=value/);
   });
 });

@@ -112,3 +112,4 @@ export const RemoveFormatting = createIcon(data.RemoveFormatting, 'RemoveFormatt
 export const Sparkles = createIcon(data.Sparkles, 'Sparkles');
 export const Inbox = createIcon(data.Inbox, 'Inbox');
 export const Users = createIcon(data.Users, 'Users');
+export const Server = createIcon(data.Server, 'Server');
