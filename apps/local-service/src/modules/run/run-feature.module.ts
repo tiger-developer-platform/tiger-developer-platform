@@ -30,6 +30,7 @@ const TOOLCHAIN_STORE = Symbol('TOOLCHAIN_STORE');
     { provide: RUN_RECIPES, inject: [JavaToolchains], useFactory: (java: JavaToolchains) => [javaRecipe(java)] },
     RunService,
   ],
+  exports: [JavaToolchains],
 })
 export class RunFeatureModule implements OnModuleInit, OnModuleDestroy {
   constructor(

@@ -11,7 +11,7 @@
  *   ... --skip-build                 # skip the web/service build
  *   ... --clean                      # empty release/ first (removes old versions)
  *   ... --no-jre                     # do not bundle a Java runtime (IBM i/JDBC then need the user's Java)
- *   ... --offline                    # fail instead of downloading a JRE missing from vendor/jre
+ *   ... --offline                    # fail instead of downloading what is missing from vendor/jre and vendor/language
  *   ... --publish                    # upload to GitHub Releases (needs GH_TOKEN)
  *
  * Steps:
@@ -43,6 +43,7 @@ import { fileURLToPath } from 'node:url';
 
 import { buildMemoryProbe } from './build-memory-probe.mjs';
 import { ensureArchive, extractJre, pruneJreTools, readLock } from './jre.mjs';
+import { prepareLanguageServers } from './language.mjs';
 import {
   keyringBinaryTarball,
   serviceTarball,
@@ -261,6 +262,7 @@ function pruneNodePty() {
 
 const javaBuildDir = path.join(desktopDir, 'build/java');
 const jreBuildDir = path.join(desktopDir, 'build/jre');
+const languageBuildDir = path.join(desktopDir, 'build/language');
 
 /**
  * Java bridge and jt400 driver for IBM i (AS400). Building the bridge requires
@@ -363,6 +365,9 @@ async function main() {
     rmSync(jreBuildDir, { recursive: true, force: true });
   }
 
+  step('Preparing language servers');
+  await prepareLanguageServers(languageBuildDir, targetPlatform, targetArch, { allowDownload: !args.has('--offline') });
+
   // Windows: helper for the RAM indicator (private working set per process).
   // It is compiled with the .NET Framework compiler that ships with Windows,
   // so it is only built on a Windows machine.
@@ -389,8 +394,10 @@ async function main() {
 
   config.electronVersion = require('electron/package.json').version;
   config.extraMetadata = { main: 'main.cjs' };
-  // Java files must stay outside the asar archive (the JVM cannot read from it).
+  // Java files must stay outside the asar archive (the JVM cannot read from it), and so
+  // must the language servers, which are programs of their own.
   config.extraResources = [
+    { from: 'build/language', to: 'language' },
     ...(javaReady ? [{ from: 'build/java', to: 'java' }] : []),
     ...(bundleJre ? [{ from: 'build/jre', to: 'jre' }] : []),
     ...(memoryProbe ? [{ from: memoryProbe, to: 'memory-probe.exe' }] : []),

@@ -1,0 +1,10 @@
+{
+  "$comment": "Eclipse JDT LS, the language server for Java. The archive is downloaded into this folder when it is needed. Newer versions than 1.61 need Java 25, and the app comes with Java 21: after an update, see that it starts.",
+  "jdtls": {
+    "version": "1.61.0",
+    "file": "jdt-language-server-1.61.0-202609031315.tar.gz",
+    "url": "https://download.eclipse.org/jdtls/milestones/1.61.0/jdt-language-server-1.61.0-202609031315.tar.gz",
+    "sha256": "338e7e73d61836651ba2453919a0d34fa763eb4e7c03342092309bffb8934c64",
+    "size": 51037522
+  }
+}

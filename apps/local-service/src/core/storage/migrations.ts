@@ -727,4 +727,9 @@ export const migrations: Migration[] = [
       );
     `,
   },
+  {
+    version: 32,
+    description: 'Projects whose build may be read',
+    up: `ALTER TABLE projects ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0;`,
+  },
 ];

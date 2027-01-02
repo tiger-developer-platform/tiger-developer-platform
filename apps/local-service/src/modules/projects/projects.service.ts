@@ -15,6 +15,7 @@ interface ProjectRow {
   name: string;
   path: string;
   collection_id: string | null;
+  trusted: number;
 }
 
 const isFolder = (folder: string) => fs.stat(folder).then((info) => info.isDirectory(), () => false);
@@ -58,6 +59,20 @@ export class ProjectsService {
     this.row(id);
     this.db.prepare('UPDATE projects SET collection_id = ? WHERE id = ?').run(this.collections.check('projects', collectionId), id);
     return toProject(this.row(id));
+  }
+
+  trust(id: string, trusted: boolean): Promise<Project> {
+    this.row(id);
+    this.db.prepare('UPDATE projects SET trusted = ? WHERE id = ?').run(Number(trusted), id);
+    return toProject(this.row(id));
+  }
+
+  isTrusted(id: string): boolean {
+    return Boolean(this.row(id).trusted);
+  }
+
+  ids(): string[] {
+    return (this.db.prepare('SELECT id FROM projects').all() as Array<{ id: string }>).map(({ id }) => id);
   }
 
   remove(id: string): void {
@@ -116,7 +131,7 @@ export class ProjectsService {
   }
 }
 
-async function toProject({ id, name, path: root, collection_id: collectionId }: ProjectRow): Promise<Project> {
+async function toProject({ id, name, path: root, collection_id: collectionId, trusted }: ProjectRow): Promise<Project> {
   const missing = !(await isFolder(root));
-  return { id, name, path: root, collectionId, kind: missing ? null : await projectKind(root), missing };
+  return { id, name, path: root, collectionId, kind: missing ? null : await projectKind(root), trusted: Boolean(trusted), missing };
 }

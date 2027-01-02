@@ -20,6 +20,7 @@
     "test:debug": "node --inspect-brk --experimental-vm-modules -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
     "test:e2e": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config ./test/jest-e2e.json",
     "build:java": "node scripts/build-java.mjs",
+    "build:language": "node ../desktop/scripts/language.mjs",
     "build:java:test": "node scripts/build-java.mjs --test"
   },
   "dependencies": {
@@ -72,6 +73,7 @@
     "ts-loader": "^9.5.2",
     "ts-node": "^10.9.2",
     "tsconfig-paths": "^4.2.0",
-    "typescript": "^6.0.2"
+    "typescript": "^6.0.2",
+    "typescript-language-server": "6.1.0"
   }
 }

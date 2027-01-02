@@ -68,6 +68,9 @@ const lightHighlightStyle = HighlightStyle.define([
   { tag: [tags.null, tags.self], color: '#708' },
 ]);
 
+/** In oneDark the chosen suggestion is darker than the others and hard to see. */
+const chosenSuggestion = EditorView.theme({ '.cm-tooltip-autocomplete': { '& > ul > li[aria-selected]': { backgroundColor: 'var(--c-264f78)', color: '#fff' } } }, { dark: true });
+
 /** Dimmed theme: muted syntax colors for long sessions on a mid-gray background. */
 const dimmedHighlightStyle = HighlightStyle.define([
   { tag: [tags.keyword, tags.operatorKeyword, tags.modifier, tags.controlKeyword], color: '#c09ad8' },
@@ -110,5 +113,5 @@ export function codeThemeExtension(theme: ResolvedTheme, extra?: (dark: boolean)
   // editor takes the theme's own background, gutter and active line.
   if (theme === 'dimmed') return [base, oneDarkTheme, syntaxHighlighting(dimmedHighlightStyle)];
   if (theme === 'tiger') return [base, oneDarkTheme, syntaxHighlighting(tigerHighlightStyle)];
-  return dark ? [oneDark, base] : [base, syntaxHighlighting(lightHighlightStyle)];
+  return dark ? [chosenSuggestion, oneDark, base] : [base, syntaxHighlighting(lightHighlightStyle)];
 }

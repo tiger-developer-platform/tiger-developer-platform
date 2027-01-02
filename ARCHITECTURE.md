@@ -16,7 +16,7 @@ Only the composition roots know which modules exist:
 | web | `src/App.tsx` | `src/modules/index.ts` (`MODULES`) |
 | service | `src/app.module.ts` | `src/modules/index.ts` (`FEATURE_MODULES`) |
 
-Modules may import from core. They should not import from each other. Anything two modules need belongs in core. The exceptions are modules of the service that build on others. `migration` imports `DatabaseFeatureModule` and uses its drivers and their bulk access. `load` imports `HttpFeatureModule` (exports `HttpClientService`) and `DatabaseFeatureModule` (exports the connections and drivers modules) to send requests and run queries the way they do. `servers` imports `HttpFeatureModule` to download through its proxy and trusted CAs. `run` imports it for the same reason, and `ProjectsFeatureModule` and `TerminalFeatureModule` to run the programs of a project in a terminal.
+Modules may import from core. They should not import from each other. Anything two modules need belongs in core. The exceptions are modules of the service that build on others. `migration` imports `DatabaseFeatureModule` and uses its drivers and their bulk access. `load` imports `HttpFeatureModule` (exports `HttpClientService`) and `DatabaseFeatureModule` (exports the connections and drivers modules) to send requests and run queries the way they do. `servers` imports `HttpFeatureModule` to download through its proxy and trusted CAs. `run` imports it for the same reason, and `ProjectsFeatureModule` and `TerminalFeatureModule` to run the programs of a project in a terminal. `language` imports `ProjectsFeatureModule` for the folders, and `RunFeatureModule` for the JDKs of the computer.
 
 ## Local service (`apps/local-service/src`)
 
@@ -56,6 +56,12 @@ modules/
     run-recipe.ts            What the app must know of a kind of program (RunRecipe)
     run.service.ts           Run configurations, and starting and stopping them
     java/                    Main classes, JDKs, and builds with Maven, Gradle or javac
+  language/
+    language-feature.module.ts  Language servers of the projects (/language), list of recipes
+    language-recipe.ts       What the app must know of a language server (LanguageRecipe)
+    language-session.ts      One server of one project, shared by all windows
+    language.service.ts      Starts and ends the sessions
+    typescript.recipe.ts, java.recipe.ts
   terminal/
     terminal-feature.module.ts  Shells of the panel at the bottom (/terminals)
     terminals.service.ts     Opens, feeds, resizes and ends them, and streams their output
@@ -156,6 +162,9 @@ modules/
     lib/documents.ts  The open files: CodeMirror views, drafts, saving, changes on disk
     lib/format.ts     Prettier, and the options of the project for it
     useRuns.ts        The run configurations, and which of them run
+    lib/languageServers.ts  The connection to the language servers
+    lib/languageFeatures.ts Completion, errors and hints in the editor
+    useLanguage.tsx   Definition, references and rename
     components/RunDialog.tsx  The run configurations, drawn from the fields of their type
     tabs.ts           The "projects:file" tab kind
   terminal/
@@ -345,6 +354,17 @@ To add a server: write its recipe and add it to `SERVER_RECIPES` in `servers-fea
 - **A run is a task of the terminal** (`TerminalsService.startTask`): a terminal without a shell, in which the steps of the recipe run one after the other. Run again puts a new terminal in the place of the old one. The page shows it with `ShellApi.showTerminal`; extra windows have no panel, so nothing can be run there.
 - **Java**: the build gives a class path, and `java` is then started directly, so arguments, signals and input reach the program itself. Maven and Gradle are asked for the class path of the module; `javac` is used where there is neither.
 - **JDKs** are downloaded to `toolchains/` of the data folder by `SoftwareStore` (`core/software`), which the servers use too.
+
+## Language servers
+
+Completion and errors come from programs that speak the Language Server Protocol. The service starts them and passes their messages on; the editor speaks the protocol itself, with `@codemirror/lsp-client`.
+
+- **To add a language**: write a `LanguageRecipe` (its file endings, how the server is started, its settings) and add it to `LANGUAGE_RECIPES`.
+- **A session** is one server for one project and language. Every open document of every window is a client of its own; the server sees one. Where two clients have different texts of one file, the one that asked last is the owner of the text, and errors go only to those whose text is the one that was checked.
+- **Trust**: a recipe with `type.trust` starts only for projects with `projects.trusted` (migration 32); the service checks it, not only the page.
+- **Ending**: five minutes after the last document, with the service, or after three crashes in five minutes (state `failed`, which can be tried again).
+- **Files**: changes on disk are watched by the service and told to the server. Sources of libraries are read only from places the server itself has named.
+- **Where they come from**: `TIGER_LANGUAGE_DIR`, set by `main.cjs`; `scripts/language.mjs` puts TypeScript and the Java server there. The Java server runs on the bundled Java 21. Its version is fixed in `vendor/language/language.lock.json`: **1.61.0 is the last one that runs on Java 21**, later ones need 25. Its data is in `language/java` of the data folder; nothing is written into projects, except the `.gradle` folder of Gradle itself.
 
 ## Terminal
 

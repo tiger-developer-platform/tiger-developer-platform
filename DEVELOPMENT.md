@@ -9,6 +9,7 @@ Requirements: Node.js, pnpm, and JDK 11 or later (needed only to build the Java 
 ```bash
 pnpm install
 pnpm --filter local-service build:java   # build the Java bridge and unpack the bundled JRE (offline)
+pnpm --filter local-service build:language   # optional: unpack the Java language server (downloaded once, 50 MB)
 pnpm dev:desktop
 ```
 
@@ -24,7 +25,7 @@ The service listens on `http://127.0.0.1:4317` and the UI on `http://127.0.0.1:5
 | `apps/desktop` | Electron shell, updater and packaging scripts |
 | `packages/contracts` | Types shared by the UI and the service |
 | `packages/http-engine` | Requests, checks, scripts and test scenarios as plain TypeScript, used by the UI and the service |
-| `vendor/` | Bundled Java 21 runtime (`vendor/jre`), jt400 (`vendor/java`) and native npm packages (`vendor/npm`) |
+| `vendor/` | Bundled Java 21 runtime (`vendor/jre`), version and checksum of the Java language server (`vendor/language`), jt400 (`vendor/java`) and native npm packages (`vendor/npm`) |
 
 The apps are split into a shared core and one module per tool.
 
@@ -56,6 +57,7 @@ When the app starts under its current name for the first time, data of the forme
 | `TIGER_ALLOWED_ORIGINS` | Extra CORS origins, comma-separated |
 | `LOCAL_SERVICE_PORT` | Service port (`0` picks a free port) |
 | `TIGER_JAVA_HOME` | Java used by the JDBC bridge. Falls back to `<TIGER_JAVA_DIR>/jre`, then `JAVA_HOME` and `PATH` |
+| `TIGER_LANGUAGE_DIR` | Folder with the language servers (default: the packages of the service, and `apps/local-service/language` for Java) |
 | `TIGER_JAVA_DIR` | Folder containing the bridge and driver jars (default: `apps/local-service/java`) |
 
 ## Packaging
@@ -90,6 +92,10 @@ The macOS build is signed ad hoc, so Gatekeeper warns on first launch. Distribut
 JRE archives for Windows x64 and macOS arm64 are stored in `vendor/jre/` and pinned with SHA-256 checksums in `vendor/jre/jre.lock.json`. Use `pnpm vendor:jre -- --platform <platform>` to add another platform and `pnpm vendor:jre -- --update` to move to a newer Java 21 release.
 
 When packaging, the JDK tools in `bin/` (keytool, jwebserver, etc.) are removed; only the `java` launcher used by the JDBC bridge is kept.
+
+### Java language server
+
+Eclipse JDT LS is pinned in `vendor/language/language.lock.json`. The archive is not in Git: packaging downloads it beside that file and checks it. With `--offline` it has to be there already. Stay with 1.61.0 as long as the bundled Java is 21, as later versions need Java 25.
 
 ## Vendored npm packages
 

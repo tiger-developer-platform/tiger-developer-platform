@@ -19,16 +19,18 @@ import ProjectsPanel, { type NameEdit } from './components/ProjectsPanel';
 import { FileIcon } from './components/ui';
 import RunBar from './components/RunBar';
 import RunDialog from './components/RunDialog';
-import { documents } from './lib/documents';
+import { documents, type TextPlace } from './lib/documents';
 import { textMenu } from './lib/editorMenu';
 import { fromBase64, readFile } from './lib/encoding';
 import { canFormat, canFormatRange, findConfig, formatText } from './lib/format';
+import { languageServers } from './lib/languageServers';
 import { folderOf, fullPath, isWithin, join, movedPath, nameOf } from './lib/paths';
 import { startsPrograms } from './lib/runLines';
 import { freeName, newConfiguration, shortTarget, targetField } from './lib/runs';
 import { runsApi } from './runsApi';
 import { createFileTab, isFileTab, type ProjectFileTab } from './tabs';
 import { keyOf, useProjects, type TreeItem } from './useProjects';
+import { useLanguage } from './useLanguage';
 import { useRuns } from './useRuns';
 
 const FilePane = stableComponent(FileView);
@@ -107,7 +109,7 @@ export function useProjectsWorkbench(shell: ShellApi<ProjectFileTab>): ModuleWor
   const canRun = shell.showTerminal !== undefined;
   const runs = useRuns(canRun, projects);
 
-  const openFile = (item: TreeItem, { keep = true, focus = true, line = null }: { keep?: boolean; focus?: boolean; line?: number | null } = {}) => {
+  const openFile = (item: TreeItem, { keep = true, focus = true, place = null }: { keep?: boolean; focus?: boolean; place?: TextPlace | null } = {}) => {
     const key = keyOf(item);
     setRecent((previous) => {
       const next = [key, ...previous.filter((other) => other !== key)].slice(0, 50);
@@ -129,7 +131,7 @@ export function useProjectsWorkbench(shell: ShellApi<ProjectFileTab>): ModuleWor
       tab = createFileTab(item.projectId, item.path, !keep);
       store.addTab(tab);
     }
-    if (focus || line !== null) documents.reveal(tab.id, line);
+    if (focus || place) documents.reveal(tab.id, place);
   };
 
   const save = async (tab: ProjectFileTab, overwrite = false): Promise<boolean> => {
@@ -250,6 +252,15 @@ export function useProjectsWorkbench(shell: ShellApi<ProjectFileTab>): ModuleWor
     if (folder) await add(folder, collectionId);
   };
 
+  const trust = async (project: Project, trusted: boolean) => {
+    try {
+      await projectsApi.trust(project.id, trusted);
+      await reload();
+    } catch (error) {
+      fail(error, 'It could not be changed.');
+    }
+  };
+
   const startNew = (projectId: string, folder: string, mode: 'file' | 'folder') => {
     shell.revealSidebar('projects');
     catalog.reveal({ projectId, path: folder });
@@ -277,6 +288,18 @@ export function useProjectsWorkbench(shell: ShellApi<ProjectFileTab>): ModuleWor
     }
     await catalog.refresh(projectId);
   };
+
+  const languages = useLanguage({
+    projects,
+    tabOf: (id) => tabsRef.current.filter(isFileTab).find((tab) => tab.id === id),
+    openFile: (item, place) => openFile(item, { place }),
+    saveFile: async (id) => {
+      const tab = tabsRef.current.filter(isFileTab).find((item) => item.id === id);
+      return tab ? save(tab) : false;
+    },
+    moveEntry,
+  });
+  const languagesOn = useSyncExternalStore(languageServers.subscribe, languageServers.isEnabled);
 
   const finishEdit = async (name: string | null) => {
     const change = edit;
@@ -374,6 +397,7 @@ export function useProjectsWorkbench(shell: ShellApi<ProjectFileTab>): ModuleWor
       ...create,
       ...(missing ? [] : [...placeEntries(project, '', true), { separator: true } as const]),
       ...(canRun && !missing ? [{ label: 'Run Configurations…', onSelect: () => setEditingRuns({ id: runs.configurations.find((item) => item.projectId === project.id)?.id ?? null }) }] : []),
+      ...(project.trusted ? [{ label: 'Trusted', checked: true, onSelect: () => void trust(project, false) }] : []),
       { label: 'Collapse Folders', onSelect: () => catalog.collapseAll(project.id) },
       { separator: true },
       { label: 'Rename…', shortcut: 'F2', onSelect: () => setEdit({ ...item, mode: 'rename' }) },
@@ -389,6 +413,7 @@ export function useProjectsWorkbench(shell: ShellApi<ProjectFileTab>): ModuleWor
     const dirty = isDirty(tab);
     return [
       ...(runnable(tab.path) ? [{ label: `Run "${nameOf(tab.path)}"`, onSelect: () => void runFile(tab, null) }, { separator: true } as const] : []),
+      ...languages.menuOf(tab, view),
       ...textMenu(view, { document: () => void format(tab), selection: () => void format(tab, true), shortcut: shell.key('formatSql') }),
       { separator: true },
       {
@@ -435,7 +460,7 @@ export function useProjectsWorkbench(shell: ShellApi<ProjectFileTab>): ModuleWor
         markers: isDirty(tab) ? <span title="Not saved" className="size-1.5 shrink-0 rounded-full bg-amber-400" /> : undefined,
       };
     },
-    renderTab: (tab) => <FilePane tab={tab} projectName={projectOf(tab.projectId)?.name ?? 'Project'} visible={shell.visibleTabIds.has(tab.id)} onSave={(overwrite) => void save(tab, overwrite)} onLocate={() => locate(tab)} menuOf={(view, compare) => editorMenu(tab, view, compare)} />,
+    renderTab: (tab) => <FilePane tab={tab} projectName={projectOf(tab.projectId)?.name ?? 'Project'} visible={shell.visibleTabIds.has(tab.id)} onSave={(overwrite) => void save(tab, overwrite)} onLocate={() => locate(tab)} onTrust={() => void (projectOf(tab.projectId) && trust(projectOf(tab.projectId)!, true))} menuOf={(view, compare) => editorMenu(tab, view, compare)} />,
     tabMenu: (tab) => {
       const project = projectOf(tab.projectId);
       return [
@@ -486,7 +511,7 @@ export function useProjectsWorkbench(shell: ShellApi<ProjectFileTab>): ModuleWor
             ]
           : []),
       ],
-      viewTools: [{ label: 'Word Wrap in Files', checked: wrap, onSelect: () => setWrap((on) => !on) }],
+      viewTools: [{ label: 'Word Wrap in Files', checked: wrap, onSelect: () => setWrap((on) => !on) }, { label: 'Completion and Errors in Files', checked: languagesOn, onSelect: () => languageServers.setEnabled(!languagesOn) }],
     },
     sidebar: {
       label: 'Projects',
@@ -517,6 +542,7 @@ export function useProjectsWorkbench(shell: ShellApi<ProjectFileTab>): ModuleWor
     overlays: (
       <>
         {groups.dialog}
+        {languages.overlay}
         {editingRuns && projects && (
           <RunDialog
             runs={runs}
@@ -537,7 +563,7 @@ export function useProjectsWorkbench(shell: ShellApi<ProjectFileTab>): ModuleWor
         recent={recent}
         onOpen={(file, line) => {
           close();
-          openFile(file, { line });
+          openFile(file, { place: line === null ? null : { line } });
         }}
         onCommands={(query) => shell.setQuickOpen({ query })}
         onClose={close}

@@ -118,11 +118,12 @@ protocol.registerSchemesAsPrivileged([
 // ---------------------------------------------------------------------------
 
 /**
- * Java bridge and bundled JRE shipped for IBM i (AS400) support.
+ * Java bridge and bundled JRE shipped for IBM i (AS400) support, and the
+ * language servers of the editor.
  * Without a bundled JRE the service uses Java from JAVA_HOME / PATH.
  */
-function javaEnvironment() {
-  const env = {};
+function resourcesEnvironment() {
+  const env = { TIGER_LANGUAGE_DIR: path.join(process.resourcesPath, 'language') };
   const javaDir = path.join(process.resourcesPath, 'java');
   const jreDir = path.join(process.resourcesPath, 'jre');
 
@@ -147,7 +148,7 @@ function startBundledService() {
         LOCAL_SERVICE_PORT: '0',
         ...serviceIdentityEnv,
         TIGER_ALLOWED_ORIGINS: APP_ORIGIN,
-        ...javaEnvironment(),
+        ...resourcesEnvironment(),
       },
     });
 

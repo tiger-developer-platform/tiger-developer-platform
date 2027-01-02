@@ -13,6 +13,7 @@ import type { ResolvedTheme } from '../../../core/lib/theme';
 import { projectsApi } from '../api';
 import { findIndent, fromBase64, readFile, toBase64, writeFile, type Encoding, type LineEnding } from './encoding';
 import { imageType, languageOf } from './languages';
+import { languageServers } from './languageServers';
 import { runGutter } from './runGutter';
 
 /**
@@ -49,6 +50,12 @@ export interface DocumentStatus {
   selected: number;
 }
 
+/** From 1; the column as an offset in the line, so from 0. */
+export interface TextPlace {
+  line: number;
+  column?: number;
+}
+
 interface OpenDocument {
   id: string;
   projectId: string;
@@ -59,8 +66,8 @@ interface OpenDocument {
   saved: { text: Text; encoding: Encoding; lineEnding: LineEnding };
   version: string | null;
   stamp: string | null;
-  /** Line to go to once it is loaded. */
-  goTo: number | null;
+  /** Where to go once it is loaded. */
+  goTo: TextPlace | null;
   focus: boolean;
 }
 
@@ -68,7 +75,7 @@ const NEW_STATUS: DocumentStatus = { state: 'loading', dirty: false, saving: fal
 
 const open = new Map<string, OpenDocument>();
 /** Where to go in documents that are not open yet. */
-const waiting = new Map<string, number | null>();
+const waiting = new Map<string, TextPlace | null>();
 const listeners = new Set<() => void>();
 /** What the tabs show; a new object only when it has changed, as the whole window is drawn for it. */
 let summary: Record<string, Pick<DocumentStatus, 'dirty' | 'disk'>> = {};
@@ -84,6 +91,7 @@ const wrapSlot = new Compartment();
 const languageSlot = new Compartment();
 const indentSlot = new Compartment();
 const runSlot = new Compartment();
+const serverSlot = new Compartment();
 const runButtons = (doc: OpenDocument) => (onRun ? runGutter(doc.path, (line) => onRun?.(doc.id, line)) : []);
 const wrapping = () => (wrap ? EditorView.lineWrapping : []);
 
@@ -132,6 +140,7 @@ function createView(doc: OpenDocument, text: Text): EditorView {
         themeSlot.of(codeThemeExtension(theme)),
         wrapSlot.of(wrapping()),
         languageSlot.of([]),
+        serverSlot.of([]),
         indentSlot.of([indentUnit.of(doc.status.indent), EditorState.tabSize.of(4)]),
       ],
     }),
@@ -142,6 +151,12 @@ async function loadLanguage(doc: OpenDocument) {
   const { path } = doc;
   const extension = (await languageOf(path).load?.().catch(() => null)) ?? [];
   if (doc.path === path && open.get(doc.id) === doc) doc.view?.dispatch({ effects: languageSlot.reconfigure(extension) });
+}
+
+/** Completion, errors and definitions, when there is a language server for it. */
+function connect(doc: OpenDocument) {
+  const { id, projectId, path, view } = doc;
+  if (view) languageServers.open({ id, projectId, path, view, apply: (extension) => view.dispatch({ effects: serverSlot.reconfigure(extension) }) });
 }
 
 /** Puts in another text, changing only what differs: the cursor and the history stay. */
@@ -160,8 +175,9 @@ function jump(doc: OpenDocument) {
   const { view, goTo } = doc;
   if (!view) return;
   if (goTo !== null) {
-    const { from } = view.state.doc.line(Math.max(1, Math.min(goTo, view.state.doc.lines)));
-    view.dispatch({ selection: { anchor: from }, effects: EditorView.scrollIntoView(from, { y: 'center' }) });
+    const { from, to } = view.state.doc.line(Math.max(1, Math.min(goTo.line, view.state.doc.lines)));
+    const at = Math.min(from + (goTo.column ?? 0), to);
+    view.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: 'center' }) });
     doc.goTo = null;
   }
   if (doc.focus && view.dom.isConnected) {
@@ -199,6 +215,7 @@ async function load(doc: OpenDocument, draft: Draft | undefined) {
     doc.view = createView(doc, draft ? toText(draft.text) : doc.saved.text);
     update(doc, { state: 'text', dirty: isDirty(doc), disk: !file ? 'deleted' : doc.version === file.version ? 'same' : 'changed' });
     void loadLanguage(doc);
+    connect(doc);
   } catch (error) {
     update(doc, { state: 'error', error: errorMessage(error, 'The file could not be opened.') });
   }
@@ -239,6 +256,8 @@ export const documents = {
   },
   getSummary: () => summary,
   statusOf: (id: string) => open.get(id)?.status ?? NEW_STATUS,
+  /** The open texts of a file, which can be in several tabs. */
+  ofFile: (projectId: string, path: string) => [...open.values()].filter((doc) => doc.projectId === projectId && doc.path === path && doc.view).map(({ id, view, status }) => ({ id, view: view!, dirty: status.dirty })),
   viewOf: (id: string) => open.get(id)?.view ?? null,
   setEditListener(listener: typeof onEdit) {
     onEdit = listener;
@@ -269,6 +288,7 @@ export const documents = {
     const doc = open.get(id);
     if (!doc) return;
     open.delete(id);
+    languageServers.close(id);
     doc.view?.destroy();
     if (doc.status.image) URL.revokeObjectURL(doc.status.image);
     summary = Object.fromEntries(Object.entries(summary).filter(([key]) => key !== id));
@@ -287,16 +307,17 @@ export const documents = {
     update(doc, {});
     doc.view?.dispatch({ effects: runSlot.reconfigure(runButtons(doc)) });
     void loadLanguage(doc);
+    connect(doc);
   },
 
-  /** Shows a line, and takes the focus; also before the file is loaded. */
-  reveal(id: string, line: number | null) {
+  /** Shows a place, and takes the focus; also before the file is loaded. */
+  reveal(id: string, place: TextPlace | null) {
     const doc = open.get(id);
     if (!doc) {
-      waiting.set(id, line);
+      waiting.set(id, place);
       return;
     }
-    doc.goTo = line;
+    doc.goTo = place;
     doc.focus = true;
     jump(doc);
   },

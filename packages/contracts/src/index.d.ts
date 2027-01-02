@@ -2919,6 +2919,8 @@ export interface Project {
   collectionId: string | null;
   /** Found by its files; null when it is not known. */
   kind: ProjectKind | null;
+  /** The user lets language servers read its build, which can run programs of it. */
+  trusted: boolean;
   /** The folder is not there now. */
   missing: boolean;
 }
@@ -3082,4 +3084,46 @@ export interface ToolchainReleases {
   releases: Array<{ release: string; longTerm: boolean }>;
   /** Where they come from. */
   source: string;
+}
+
+/** A language server: a program that knows a language, for completion, errors and definitions. */
+export interface LanguageServerType {
+  id: string;
+  name: string;
+  /** Its files, by the end of their name, with what the server calls their language. */
+  extensions: Record<string, string>;
+  /** Why the user is asked before it reads a project; null when there is nothing to ask. */
+  trust: string | null;
+}
+
+export interface LanguageServerRef {
+  projectId: string;
+  /** Id of the LanguageServerType. */
+  type: string;
+}
+
+export interface LanguageServerState extends LanguageServerRef {
+  /** stopped: no file of it was open for a while. */
+  state: 'starting' | 'ready' | 'failed' | 'stopped';
+  /** What it is busy with. */
+  activity: string | null;
+  error: string | null;
+}
+
+/** A message of the Language Server Protocol, from or for one document of a window. */
+export interface LanguageMessage {
+  document: string;
+  message: unknown;
+}
+
+/** What one window gets from the language servers it uses; the first is always "connected". */
+export type LanguageEvent =
+  | { type: 'connected' }
+  | ({ type: 'state' } & { server: LanguageServerState })
+  | ({ type: 'message'; server: LanguageServerRef } & LanguageMessage);
+
+/** Code outside of the project, such as a class of a library. */
+export interface LanguageSource {
+  name: string;
+  text: string;
 }

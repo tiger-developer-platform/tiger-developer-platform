@@ -35,6 +35,9 @@ Thumbs.db
 apps/local-service/java/lib/
 # Development JRE unpacked by build:java from the vendor/jre archive
 apps/local-service/java/jre/
+# Language server for Java, downloaded and unpacked by apps/desktop/scripts/language.mjs
+vendor/language/*.tar.gz
+apps/local-service/language/
 
 # Claude Code local settings (per user; not committed)
 .claude/

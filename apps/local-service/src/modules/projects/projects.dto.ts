@@ -28,6 +28,11 @@ export class RenameProjectDto {
   name!: string;
 }
 
+export class TrustDto {
+  @IsBoolean()
+  trusted!: boolean;
+}
+
 export class PathDto {
   @IsString()
   @MaxLength(MAX_PATH)

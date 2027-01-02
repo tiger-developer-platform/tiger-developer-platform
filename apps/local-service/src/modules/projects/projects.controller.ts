@@ -3,7 +3,7 @@ import type { Project, ProjectFile, ProjectFileList, ProjectFileStamp, ProjectFo
 
 import { TokenRequired } from '../../core/auth/token-required.guard';
 import { MoveToCollectionDto } from '../../core/item-collections/item-collections.dto';
-import { AddProjectDto, CreateEntryDto, FoldersDto, MoveEntryDto, PathDto, RenameProjectDto, SaveFileDto, StampsDto } from './projects.dto';
+import { AddProjectDto, CreateEntryDto, FoldersDto, MoveEntryDto, PathDto, RenameProjectDto, SaveFileDto, StampsDto, TrustDto } from './projects.dto';
 import { ProjectsService } from './projects.service';
 
 @Controller('projects')
@@ -36,6 +36,11 @@ export class ProjectsController {
   @Put(':id/collection')
   move(@Param('id', ParseUUIDPipe) id: string, @Body() body: MoveToCollectionDto): Promise<Project> {
     return this.projects.move(id, body.collectionId);
+  }
+
+  @Put(':id/trust')
+  trust(@Param('id', ParseUUIDPipe) id: string, @Body() body: TrustDto): Promise<Project> {
+    return this.projects.trust(id, body.trusted);
   }
 
   /** Takes it from the list; the folder stays. */

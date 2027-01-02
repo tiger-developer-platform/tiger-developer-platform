@@ -9,6 +9,7 @@ export const projectsApi = {
   add: (payload: AddProjectPayload) => request<Project>(ROOT, { method: 'POST', ...jsonBody(payload) }),
   rename: (id: string, name: string) => request<Project>(`${ROOT}/${id}/name`, { method: 'PUT', ...jsonBody({ name }) }),
   move: (id: string, collectionId: string | null) => request<Project>(`${ROOT}/${id}/collection`, { method: 'PUT', ...jsonBody({ collectionId }) }),
+  trust: (id: string, trusted: boolean) => request<Project>(`${ROOT}/${id}/trust`, { method: 'PUT', ...jsonBody({ trusted }) }),
   /** Takes it from the list; the folder stays. */
   remove: (id: string) => request<void>(`${ROOT}/${id}`, { method: 'DELETE' }),
   files: (id: string) => request<ProjectFileList>(`${ROOT}/${id}/files`),
