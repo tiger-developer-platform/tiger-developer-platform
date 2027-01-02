@@ -144,7 +144,8 @@ async function bundleService() {
     external,
     // The Copilot SDK imports koffi only to host its runtime in-process, which the
     // app does not do. As an external it would be required at startup and fail.
-    resolve: { alias: { koffi: false } },
+    // The Kafka client's WebAssembly is a file next to its code; the bundled build has it inside.
+    resolve: { alias: { koffi: false, '@platformatic/wasm-utils': '@platformatic/wasm-utils/bundled' } },
     logLevel: 'warn',
     output: {
       file: path.join(stagingDir, 'service/main.cjs'),

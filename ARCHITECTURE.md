@@ -1,6 +1,6 @@
 # Architecture
 
-Tiger Developer Platform is built as a **core** (the shell every tool shares) plus **modules** (one per tool). There are six modules: `database`, `migration` (copies tables between databases), `http` (an API client), `load` (load tests of HTTP scenarios), `notes` and `chat` (AI chat). New tools are added as new modules next to them, without changing the core.
+Tiger Developer Platform is built as a **core** (the shell every tool shares) plus **modules** (one per tool). There are seven modules: `database`, `migration` (copies tables between databases), `http` (an API client), `load` (load tests of HTTP scenarios), `messaging` (message brokers, now Kafka), `notes` and `chat` (AI chat). New tools are added as new modules next to them, without changing the core.
 
 ## The rule
 
@@ -24,7 +24,7 @@ Modules may import from core. They should not import from each other. Anything t
 core/
   core.module.ts      CoreModule: StorageModule and BackupModule (global) + CredentialModule
   storage/            App SQLite database (StorageService) and its migrations
-  credentials/        OS keychain access for saved secrets
+  credentials/        OS keychain access for saved secrets, and SecretVault (encrypts larger ones)
   backup/             One-file backups and restoring them (/backup)
   auth/               Session token guard (every request from the desktop shell)
   lifecycle.ts        Shutdown handling, process-memory reporting
@@ -38,6 +38,10 @@ modules/
     migration-feature.module.ts   Data migrations, their history and files (/migrations)
   load/
     load-feature.module.ts   Load tests (/load/plans, /load/runs)
+  messaging/
+    messaging-feature.module.ts  Brokers and their messages (/messaging/connections), list of drivers
+    messaging-driver.ts      What a messaging system must be able to do (MessagingDriver)
+    kafka/                   The Kafka driver
   ai/                 AI assistance: settings, API keys and calls to the providers
     chat/                    AI chats and their streamed answers (/ai/chats)
     computer/                Commands and files on this computer for the chat
@@ -55,7 +59,7 @@ modules/
 
 Collections and environments are stored in the service database (migrations 9 and 10). A saved request is stored as opaque JSON: the web app owns its shape. Secret variables of environments and collections are stored encrypted (`variables/secret-variables.ts`). Collections also hold auth, and folders can override it; a request whose auth is "inherit" uses the nearest one. The web app resolves this when it sends a request.
 
-HTTP client secrets are encrypted with AES-256-GCM by `variables/secret-vault.ts`; only its key is in the OS credential store (entry `http-vault-key`). The credential store limits an entry to 2560 bytes (1280 characters on Windows), which JWTs often exceed, so values are not stored there directly. Auth secrets (Bearer token, Basic and OAuth password, API key value, OAuth client secret) of saved requests, folders and collections are kept in an encrypted `secrets` field of the stored auth (`variables/auth-secrets.ts`); a value that is only a `{{variable}}` reference stays as typed. Because the secrets live in the row, duplicating and deleting rows need nothing more. Secrets that earlier versions saved in plain text, or as separate credential store entries, are read and re-encrypted (auth on the first load of the tree, variables when they are next saved).
+HTTP client secrets are encrypted with AES-256-GCM by `SecretVault` (`core/credentials/secret-vault.ts`, set up in `variables/secret-vault.ts`); only its key is in the OS credential store (entry `http-vault-key`). The credential store limits an entry to 2560 bytes (1280 characters on Windows), which JWTs often exceed, so values are not stored there directly. Auth secrets (Bearer token, Basic and OAuth password, API key value, OAuth client secret) of saved requests, folders and collections are kept in an encrypted `secrets` field of the stored auth (`variables/auth-secrets.ts`); a value that is only a `{{variable}}` reference stays as typed. Because the secrets live in the row, duplicating and deleting rows need nothing more. Secrets that earlier versions saved in plain text, or as separate credential store entries, are read and re-encrypted (auth on the first load of the tree, variables when they are next saved).
 
 OAuth 2.0 (`oauth/`): the web app sends the settings (variables filled in) and an owner: `node-<id>`, `col-<id>` or `tab-<id>` for an unsaved tab. The service gets tokens (client credentials, password, or authorization code with PKCE: it listens on the loopback redirect address, default `http://localhost:47689/callback`, for up to 5 minutes while the user signs in in the browser; or device code: it asks the device authorization endpoint for a user code, which the UI shows, and polls the token endpoint at the given interval until the user approves, declines or the code expires), keeps them encrypted in `http_oauth_tokens` (migration 11; unsaved tabs in memory only), and adds `Authorization: Bearer` when a request with `oauth` is sent, refreshing or fetching the token when it is expiring. A token is used only with the settings it was issued for (fingerprint of grant, URLs, client id, scope and username). The UI only sees a token's status and first characters; copied cURL commands get a placeholder. Request history in the web app keeps no auth secrets. Unsaved drafts in open tabs are still persisted with the rest of the workspace in local storage.
 
@@ -108,6 +112,14 @@ modules/
     useLoadCatalog.ts The HTTP client's scenarios, collections and environments (read through the API)
     tabs.ts           The "load:plan" tab kind
     components/       Plan view, profile and threshold editors, live dashboard and charts, saved runs
+  messaging/
+    index.ts          messagingModule
+    useMessagingWorkbench.tsx  Tabs, sending and sending back with their confirmations
+    useMessagingCatalog.ts Connections, and topics and queues once they were asked for
+    useMessages.ts    The messages of a tab: pages of them, or the live stream
+    tabs.ts           The "messaging:destination", "messaging:groups" and "messaging:compose" tab kinds
+    lib/              Formatting of values, drafts of messages
+    components/       Tree, connection dialog, messages, one message, consumer groups, composer
   notes/
     index.ts          notesModule
     useNotesWorkbench.tsx  The notes tree, and what can be done with its items
@@ -237,6 +249,19 @@ The settings page is in `core/ai`, since the `http` and `chat` modules share the
 - **Prompts**: `core/ai/prompts.ts` holds the built-in prompts and the user's list in local storage, each with a topic that decides where it is offered.
 - **Files** (`chat/lib/attachFile.ts`) are read in the browser: text through `core/lib/textFile.ts`, shortened in the middle, and images scaled to 2000 pixels. An image that is not sent yet is not stored with its tab.
 - **Notes**: `notes/lib/fromMarkdown.ts` turns an answer into a page's document, the reverse of `lib/markdown.ts`.
+
+## Messaging
+
+The API, the contracts and the screens speak of *destinations* (a topic or a queue), messages and groups, not of Kafka. Everything about one system is in its driver (`MessagingDriver`), and `capabilities` tells the screens what it has: partitions, groups, keys, places to start from, and a warning when looking at messages changes something in the broker (`readWarning`; the messages are then not read before the user asks for it).
+
+To add a system: write its driver, add it to `MESSAGING_DRIVERS`, extend `MessagingSystem` and the settings type in the contracts, and give the connection dialog the fields of its settings (like `KafkaFields`).
+
+- **Connections** (`messaging_connections`, migration 27): settings as JSON, checked by the driver; secrets encrypted with a vault of their own (`messaging-vault-key`). The API only returns their names. When saving, a secret that is not sent stays, and an empty one is removed. Read-only connections are refused in the controller, before any driver.
+- **Looking without consuming** (`kafka/`): records are fetched by partition and offset, without a group and without commits. Each request opens its own client and closes it again. `log-reader.ts` merges the partitions by time; as Kafka only reads forward, the newest messages are read in windows that go back from the end. What was read but not shown is read again for the next page, whose cursor holds the open offset ranges. A search stops after 8 seconds and can go on from there.
+- **Live view**: `POST …/tail` answers with NDJSON until the UI closes the connection.
+- **Values** (`message-data.ts`): text when the bytes are readable UTF-8, otherwise base64, so sending a message again gives the same bytes. Lists carry the first 64 KB of a value; `GET …/message` gives all of it, which is used before a long message is edited or sent back.
+- **Failures** (`failure.ts`): reads why a message failed from the headers of Spring Kafka, Kafka Connect and common names, and which headers to leave out when it is sent back.
+- **The client**: `@platformatic/kafka`, loaded with the first use. `pnpm-workspace.yaml` leaves out its optional native and Protobuf packages, and the packaging script bundles its WebAssembly (`@platformatic/wasm-utils/bundled`). Messages are sent with its `compatibilityPartitioner`, as its default one does not choose the partitions Java clients do.
 
 ## Adding a module
 

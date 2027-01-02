@@ -2451,3 +2451,230 @@ export interface MigrationImportResult {
   /** Connections that were not found here. */
   missing: string[];
 }
+
+// Messaging: brokers such as Kafka. A new system adds its name and settings here,
+// its driver in the service, and its form in the web app.
+
+export type MessagingSystem = 'kafka';
+
+/** What a system can do; the screens show only that. */
+export interface MessagingCapabilities {
+  /** Messages are in numbered partitions, and have an offset. */
+  partitions: boolean;
+  /** Applications read as groups, whose position and lag can be shown. */
+  groups: boolean;
+  /** Messages have a key. */
+  keys: boolean;
+  /** Where reading can start. */
+  starts: MessagingStart['from'][];
+  /** What looking at messages changes in the broker; null when it changes nothing. */
+  readWarning: string | null;
+}
+
+export type KafkaSignIn = 'none' | 'plain' | 'scram-sha-256' | 'scram-sha-512';
+
+export interface KafkaSettings {
+  /** host:port of one or more brokers. */
+  brokers: string[];
+  tls: boolean;
+  /** Off accepts any certificate. */
+  verifyCertificate: boolean;
+  /** PEM of the CA that signed the brokers' certificates; empty: the ones this computer trusts. */
+  ca: string;
+  /** PEM of the client certificate, whose key is the secret "key"; empty: none. */
+  certificate: string;
+  signIn: KafkaSignIn;
+  username: string;
+}
+
+/** Secrets of a connection by name. Kafka: password, key, keyPassphrase. */
+export type MessagingSecrets = Record<string, string>;
+
+export interface MessagingConnection {
+  id: string;
+  name: string;
+  system: MessagingSystem;
+  environment: ConnectionEnvironment | null;
+  /** Messages cannot be sent. */
+  readOnly: boolean;
+  settings: KafkaSettings;
+  /** Names of the saved secrets; their values never leave the service. */
+  savedSecrets: string[];
+  capabilities: MessagingCapabilities;
+}
+
+export interface SaveMessagingConnectionPayload {
+  name: string;
+  system: MessagingSystem;
+  environment: ConnectionEnvironment | null;
+  readOnly: boolean;
+  settings: KafkaSettings;
+  /** Only what changes: a name left out keeps its saved value, an empty one removes it. */
+  secrets: MessagingSecrets;
+}
+
+export interface TestMessagingConnectionPayload extends SaveMessagingConnectionPayload {
+  /** The saved connection whose secrets fill in those left out. */
+  id?: string;
+}
+
+export interface MessagingServerInfo {
+  /** Such as "3 brokers, cluster abc". */
+  summary: string;
+  destinations: number;
+}
+
+/** A topic or a queue. */
+export interface MessagingDestination {
+  name: string;
+  kind: 'topic' | 'queue';
+  /** Messages kept, or waiting in a queue; null when it could not be read. */
+  messages: number | null;
+  partitions: number | null;
+  /** Holds messages that could not be processed (told by its name or its settings). */
+  deadLetter: boolean;
+}
+
+export interface MessagingPartition {
+  partition: number;
+  /** Null while it has no leader. */
+  leader: number | null;
+  replicas: number;
+  inSync: number;
+  first: string | null;
+  /** The offset the next message gets. */
+  end: string | null;
+}
+
+export interface MessagingDestinationDetail extends MessagingDestination {
+  partitionList: MessagingPartition[];
+  /** Settings such as the retention, as the broker names them. */
+  properties: Array<{ name: string; value: string }>;
+}
+
+export interface MessagingGroupPosition {
+  destination: string;
+  partition: number;
+  /** Where the group goes on reading. */
+  offset: string;
+  end: string | null;
+  lag: number | null;
+  /** The member that reads the partition now. */
+  member: string | null;
+}
+
+export interface MessagingGroup {
+  id: string;
+  state: string;
+  /** Null when the broker did not tell. */
+  members: number | null;
+  /** Messages not read yet, summed over the positions; null when it could not be read. */
+  lag: number | null;
+  positions: MessagingGroupPosition[];
+}
+
+/** Bytes as text when they are readable text, otherwise as base64. */
+export interface MessagingData {
+  encoding: 'text' | 'base64';
+  data: string;
+}
+
+export interface MessagingHeader {
+  name: string;
+  value: MessagingData | null;
+}
+
+/** Why a message is in an error queue, from the headers that the failing application added. */
+export interface MessagingFailure {
+  /** Where the message came from. */
+  destination: string | null;
+  partition: number | null;
+  offset: string | null;
+  /** Class or type of the error. */
+  type: string | null;
+  message: string | null;
+  stack: string | null;
+  /** Names of the headers that tell it; they are left out when the message is sent back. */
+  headers: string[];
+}
+
+export interface MessagingMessage {
+  /** Identifies the message in its destination; its form is the driver's. */
+  id: string;
+  partition: number | null;
+  offset: string | null;
+  /** Milliseconds since 1970. */
+  timestamp: number | null;
+  key: MessagingData | null;
+  /** Null: a message without content (a tombstone in Kafka). */
+  value: MessagingData | null;
+  /** Bytes of the whole value. */
+  size: number;
+  /** The value is only its beginning; ask for the message to get all of it. */
+  cut: boolean;
+  headers: MessagingHeader[];
+  failure: MessagingFailure | null;
+}
+
+export type MessagingStart =
+  | { from: 'newest' }
+  | { from: 'oldest' }
+  /** ISO date and time. */
+  | { from: 'time'; time: string }
+  | { from: 'offset'; offset: string };
+
+export interface MessagingFilter {
+  text: string;
+  /** Where the text has to be. */
+  in: 'any' | 'key' | 'value' | 'headers';
+}
+
+export interface ReadMessagesPayload {
+  destination: string;
+  /** Null: all. */
+  partition: number | null;
+  start: MessagingStart;
+  limit: number;
+  filter: MessagingFilter | null;
+  /** Goes on after an earlier answer to the same question. */
+  cursor?: string;
+}
+
+export interface ReadMessagesResult {
+  messages: MessagingMessage[];
+  /** Messages looked at, with those that did not match. */
+  scanned: number;
+  /** For the next page; null when there are no more messages. */
+  cursor: string | null;
+  /** The search stopped before it found enough, because it took long. */
+  unfinished: boolean;
+  warnings: string[];
+}
+
+export type TailMessagesPayload = Pick<ReadMessagesPayload, 'destination' | 'partition' | 'filter'>;
+
+/** Events of the live view (NDJSON). */
+export type MessagingTailEvent =
+  | { type: 'started' }
+  /** `skipped`: messages left out because more arrived than can be shown. */
+  | { type: 'messages'; messages: MessagingMessage[]; skipped: number }
+  | { type: 'error'; message: string };
+
+export interface MessageToSend {
+  key: MessagingData | null;
+  value: MessagingData | null;
+  headers: MessagingHeader[];
+  /** Null: the broker's usual choice. */
+  partition: number | null;
+}
+
+export interface SendMessagesPayload {
+  destination: string;
+  messages: MessageToSend[];
+}
+
+export interface SendMessagesResult {
+  sent: number;
+  /** Where the messages went, when the broker tells. */
+  positions: Array<{ partition: number; offset: string }>;
+}

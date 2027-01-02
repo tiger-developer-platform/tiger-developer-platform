@@ -653,4 +653,19 @@ export const migrations: Migration[] = [
         problem = (SELECT json_extract(value, '$.progress.error') FROM json_each(state_json, '$.tables') WHERE json_extract(value, '$.progress.error') IS NOT NULL LIMIT 1);
     `,
   },
+  {
+    version: 27,
+    description: 'Connections to message brokers',
+    up: `
+      CREATE TABLE IF NOT EXISTS messaging_connections (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        system TEXT NOT NULL,
+        environment TEXT,
+        read_only INTEGER NOT NULL DEFAULT 0,
+        settings_json TEXT NOT NULL,
+        secrets_encrypted TEXT NOT NULL DEFAULT ''
+      );
+    `,
+  },
 ];

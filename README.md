@@ -5,7 +5,7 @@
 <h1 align="center">Tiger Developer Platform</h1>
 
 <p align="center">
-  A desktop toolkit for developers: a database client, data migration, an HTTP client, load testing, notes and AI chat in one fast, local-first app.
+  A desktop toolkit for developers: a database client, data migration, an HTTP client, load testing, messaging, notes and AI chat in one fast, local-first app.
 </p>
 
 <p align="center">
@@ -20,6 +20,7 @@
   <a href="#data-migration">Data migration</a> ·
   <a href="#http-client">HTTP client</a> ·
   <a href="#load-testing">Load testing</a> ·
+  <a href="#messaging">Messaging</a> ·
   <a href="#notes">Notes</a> ·
   <a href="#ai-chat">AI chat</a> ·
   <a href="#security-and-privacy">Security</a> ·
@@ -37,6 +38,7 @@ Tiger Developer Platform brings the tools developers reach for every day into on
 - **Data migration**: copies tables between any two SQL databases, with preview, stop and go on, and history.
 - **HTTP client**: requests, collections, environments, OAuth 2.0, pre-request scripts, response checks, GraphQL, WebSocket, a collection runner and API test scenarios.
 - **Load testing**: HTTP test scenarios run by many virtual users at once, with live response times, throughput and errors, thresholds, run history and comparison, and JMeter test plan import. Scenarios and load tests also run [from the command line](#command-line).
+- **Messaging**: Apache Kafka topics, messages and consumer groups: look at messages without consuming them, follow new ones live, send, and return failed messages to where they came from.
 - **Notes**: notebooks with sections of rich-text pages, with task lists, tables, code and images.
 - **AI chat** (optional): ask the model of your choice about your queries, schemas, requests, load tests, notes and files, with your own account or a model on your computer.
 
@@ -224,6 +226,20 @@ Scenarios and load tests have their own environment choice. JMeter imports start
 - **Runs**: the latest 30 runs of each load test are kept; two of them can be compared side by side. Each run lists its requests one by one with the headers and body sent, the response and the checks, by step or only the failed ones. A run keeps its first 4,000 requests (fewer when they are large), then up to 1,000 more failed ones; the start of each body is kept, and secrets are masked. A run can be saved as a JUnit XML report (one test case per threshold) or a self-contained HTML report with its charts.
 - **JMeter import**: choose the thread groups of a JMeter test plan (`.jmx`) to import; each becomes a collection with its HTTP requests (with defaults, headers and bodies) and the user defined variables, a scenario that sends them (response assertions and duration assertions become checks, JSON, regular expression and boundary extractors value saves, timers pauses; those of a thread group or controller apply to every request in it) and a load test (users, ramp-up, duration and think time). `${__UUID()}`, `${__time(/1000)}` and `${__Random(0,1000)}` become built-in variables. JSR223 and BeanShell pre-processors become pre-request scripts: the Groovy and Java that such scripts commonly use (`vars`, `log`, the request body and headers, UUIDs, random values, dates, JSON, functions and loops) is rewritten as JavaScript, on the collection, on a folder for a controller, or on the request. A script that uses anything else is kept there as comments with the reason. CSV data sets become the scenario's data file: the plan only names the files, so choose them in the import window, or drop them there together with the plan. They are read with the column names, delimiter and quotes set in JMeter; up to 1,000 rows are used, and several data sets are joined row by row. Elements that cannot be converted, such as XPath extractors, extractors that save every match, or post-processor scripts, are listed before anything is created.
 
+## Messaging
+
+Topics, messages and consumer groups of Apache Kafka, in a tool of its own in the left bar. **Connection** at its bottom left adds a cluster: one broker address is enough. Other systems, such as RabbitMQ and IBM MQ, are not supported yet.
+
+- **Connections**: with or without TLS (your own CA, client certificates), and sign-in with SASL PLAIN, SCRAM-SHA-256 or SCRAM-SHA-512. Give a connection its environment: every send to production is confirmed first. Messages cannot be sent over a **read-only** connection.
+- **Looking at messages** never consumes them: the app joins no consumer group and moves no application's position. Start with the newest or the oldest, at a time or at an offset, in all partitions or one. Messages of all partitions are merged by their time. A text can be searched in values, keys and headers; the search goes through the messages from the chosen start on, and can be continued when a topic is large.
+- **Live** shows new messages as they arrive, and keeps the latest 1,000. When they arrive faster than they can be shown, some are left out and counted.
+- **A message** shows its value (JSON and XML formatted, binary as hex), headers, key, partition, offset and time. **Edit and send** opens it as a new one.
+- **Sending**: key, headers and value as text, base64 or none at all (a tombstone). The key chooses the same partition as Kafka's Java client, unless you choose one yourself.
+- **Error queues**: topics named like `orders.DLQ` or `orders-dlt` are marked. When the headers tell why a message failed (Spring Kafka, Kafka Connect and common header names), the list shows the error. **Send back** returns one or many messages to the topic they came from, without the headers about the error. They also stay in the error queue: Kafka cannot remove single messages.
+- **Consumer groups**: state, members, and how far each group is behind (lag), by partition. Of share groups only the name and state are shown.
+
+Topics cannot be created, changed or deleted. Internal topics are not listed. Avro and Protobuf values are shown as bytes, as there is no Schema Registry support yet; sign-in with OAuth or Kerberos is not supported either.
+
 ## Command line
 
 Scenarios and load tests can run without the app, for example in a CI pipeline.
@@ -288,14 +304,14 @@ Off until you set up a provider in **Settings → AI assistance**: Anthropic (Cl
 - **AI assistance**: off until you choose a provider and turn it on. API keys are kept in the OS credential store, and so is the GitHub sign-in for Copilot. An analysis sends that provider, and no one else, the failed request, its response and its checks; a chat sends its messages and attachments. In HTTP requests, tokens, passwords, API keys, cookies and secret variables are replaced with placeholders first; a secret in a field with an ordinary name is not recognized. By default you see the exact text of an analysis before it is sent, and bodies can be left out. What you type in a chat, and the SQL, table structures, notes, files and images you attach, are sent as they are. Chats, with their attachments, are stored as plain text in the app's database.
 - **MCP servers**: none are connected until you add one. A server that is a program runs with your rights on your computer, so only add ones you trust; it does not get the app's own environment variables. The model gets the tools of the servers that are on, and what a tool returns goes to the provider of the chat and is stored with it. Each call waits for your approval unless you allowed that tool always, or for the chat, which lasts until the app closes. Whether a tool only reads is what its server says; the app cannot check it. Changing a server's command or address takes that back. Environment variables and headers are stored encrypted and are not shown again.
 - **Commands and files**: the model can only propose them, and only in a chat where you turned this on. Files outside of the chosen folder cannot be reached with the file tools, also not through links. A command is not limited to the folder: it runs with your rights and can change anything you can, so your approval is the protection. Read a command before you allow it, above all when the model has read files or pages written by others, which can try to mislead it. Output and file contents go to the provider of the chat and are stored with it.
-- **Secrets**: database passwords are kept in the OS credential store (Keychain, Windows Credential Manager, Secret Service). Secret HTTP variables, tokens, passwords, API keys and client secrets are stored encrypted with a key held in the credential store. OAuth access tokens never leave the local service, and history keeps no secrets. Notes are stored as plain text in the app's database, so keep passwords out of them.
+- **Secrets**: database passwords are kept in the OS credential store (Keychain, Windows Credential Manager, Secret Service). Secret HTTP variables, tokens, passwords, API keys and client secrets are stored encrypted with a key held in the credential store. Passwords and private keys of messaging connections are stored the same way. OAuth access tokens never leave the local service, and history keeps no secrets. Notes are stored as plain text in the app's database, so keep passwords out of them.
 - **Local service**: the UI talks to the service over `127.0.0.1` with a per-session token.
 - **Script sandbox**: pre-request scripts run in a QuickJS interpreter compiled to WebAssembly, with memory and time limits and no access to the app, its storage or the network other than `tdp.sendRequest`. Imports that contain scripts are flagged so you can review them first.
-- **Safe database work**: read-only connections are enforced by the service, and risky statements are confirmed before they run.
+- **Safe database work**: read-only connections are enforced by the service, for databases and messaging, and risky statements are confirmed before they run.
 
 ## Backup and moving to another computer
 
-**Settings → Backup** saves everything in one file: connections, saved queries, HTTP collections, environments and certificates, scenarios, load tests, notes, AI chats, MCP servers, JDBC drivers, snippets and settings, with or without run results and query history. Open tabs, added font files and the GitHub Copilot sign-in are not included.
+**Settings → Backup** saves everything in one file: connections, saved queries, HTTP collections, environments and certificates, scenarios, load tests, messaging connections, notes, AI chats, MCP servers, JDBC drivers, snippets and settings, with or without run results and query history. Open tabs, added font files and the GitHub Copilot sign-in are not included.
 
 - **With a password** the whole file is encrypted (AES-256-GCM, with a key derived from the password by scrypt) and also holds database passwords, API keys and secret variables. The password cannot be recovered.
 - **Without a password** secrets are left out, and you enter them again on another computer. The rest, such as notes, queries and chats, can be read by anyone who has the file.
@@ -325,7 +341,7 @@ pnpm dev:desktop
 | Path | Contents |
 |---|---|
 | `apps/web` | User interface (React, Vite, Tailwind CSS, CodeMirror) |
-| `apps/local-service` | Local API service (NestJS): connections, queries, HTTP requests |
+| `apps/local-service` | Local API service (NestJS): connections, queries, HTTP requests, messaging |
 | `apps/local-service/java` | Java bridge for IBM i and custom JDBC drivers |
 | `apps/desktop` | Electron shell, updater and packaging scripts |
 | `packages/contracts` | Types shared by the UI and the service |
@@ -336,4 +352,4 @@ See [DEVELOPMENT.md](DEVELOPMENT.md) for tests, packaging, releases, environment
 
 ## Acknowledgements
 
-Icons from [Lucide](https://lucide.dev) (ISC license). The bundled Java runtime is [Eclipse Temurin](https://adoptium.net). The notes editor is built on [Tiptap](https://tiptap.dev) (MIT license), and chat answers are read with [Marked](https://marked.js.org) (MIT license). Pre-request scripts run on [QuickJS](https://bellard.org/quickjs/) through [quickjs-emscripten](https://github.com/justjake/quickjs-emscripten).
+Icons from [Lucide](https://lucide.dev) (ISC license). The bundled Java runtime is [Eclipse Temurin](https://adoptium.net). The notes editor is built on [Tiptap](https://tiptap.dev) (MIT license), and chat answers are read with [Marked](https://marked.js.org) (MIT license). Pre-request scripts run on [QuickJS](https://bellard.org/quickjs/) through [quickjs-emscripten](https://github.com/justjake/quickjs-emscripten). Kafka is reached with [@platformatic/kafka](https://github.com/platformatic/kafka) (Apache License 2.0).

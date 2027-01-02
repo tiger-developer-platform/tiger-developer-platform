@@ -110,3 +110,5 @@ export const Redo2 = createIcon(data.Redo2, 'Redo2');
 export const Star = createIcon(data.Star, 'Star');
 export const RemoveFormatting = createIcon(data.RemoveFormatting, 'RemoveFormatting');
 export const Sparkles = createIcon(data.Sparkles, 'Sparkles');
+export const Inbox = createIcon(data.Inbox, 'Inbox');
+export const Users = createIcon(data.Users, 'Users');

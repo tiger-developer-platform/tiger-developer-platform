@@ -38,3 +38,6 @@ overrides:
   '@microsoft/copilot-sdk-win32-arm64': '-'
   '@microsoft/copilot-sdk-win32-x64': '-'
   '@microsoft/copilot-sdk>koffi': '-'
+  # Used by the Kafka client only when installed: a native CRC (it has its own), and Protobuf schemas.
+  '@platformatic/kafka>@node-rs/crc32': '-'
+  '@platformatic/kafka>protobufjs': '-'
