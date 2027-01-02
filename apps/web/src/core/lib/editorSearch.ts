@@ -415,7 +415,7 @@ const panelTheme = EditorView.theme({
 });
 
 /** Opens the widget with the replace row expanded. */
-function openReplace(view: EditorView): boolean {
+export function openReplace(view: EditorView): boolean {
   if (view.state.readOnly) return false;
   openSearchPanel(view);
   const panel = view.dom.querySelector('.tg-find');

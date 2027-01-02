@@ -13,6 +13,7 @@ import type { ResolvedTheme } from '../../../core/lib/theme';
 import { projectsApi } from '../api';
 import { findIndent, fromBase64, readFile, toBase64, writeFile, type Encoding, type LineEnding } from './encoding';
 import { imageType, languageOf } from './languages';
+import { runGutter } from './runGutter';
 
 /**
  * The open files of this window, by tab. They live outside of React, so that the
@@ -75,11 +76,15 @@ let theme: ResolvedTheme = 'dark';
 let wrap = false;
 /** Called when the text or what it is saved as has changed. */
 let onEdit: (id: string) => void = () => undefined;
+/** Called for the button beside a line that starts a program; null where nothing can be run. */
+let onRun: ((id: string, line: number) => void) | null = null;
 
 const themeSlot = new Compartment();
 const wrapSlot = new Compartment();
 const languageSlot = new Compartment();
 const indentSlot = new Compartment();
+const runSlot = new Compartment();
+const runButtons = (doc: OpenDocument) => (onRun ? runGutter(doc.path, (line) => onRun?.(doc.id, line)) : []);
 const wrapping = () => (wrap ? EditorView.lineWrapping : []);
 
 function update(doc: OpenDocument, patch: Partial<DocumentStatus>) {
@@ -105,6 +110,8 @@ function createView(doc: OpenDocument, text: Text): EditorView {
     state: EditorState.create({
       doc: text,
       extensions: [
+        // Left of the line numbers.
+        runSlot.of(runButtons(doc)),
         basicSetup,
         findWidget(),
         // On Windows and Linux, Ctrl+G would otherwise find the next match.
@@ -236,6 +243,14 @@ export const documents = {
   setEditListener(listener: typeof onEdit) {
     onEdit = listener;
   },
+  setRunListener(listener: typeof onRun) {
+    onRun = listener;
+  },
+  /** Changes only what differs: the cursor and the history stay. */
+  setText(id: string, text: string) {
+    const view = open.get(id)?.view;
+    if (view) replaceText(view, text);
+  },
 
   /** Opens the file of a tab, unless it is open. */
   open({ id, projectId, path, draft }: { id: string; projectId: string; path: string; draft?: Draft }) {
@@ -270,6 +285,7 @@ export const documents = {
     if (!doc) return;
     doc.path = path;
     update(doc, {});
+    doc.view?.dispatch({ effects: runSlot.reconfigure(runButtons(doc)) });
     void loadLanguage(doc);
   },
 

@@ -16,7 +16,7 @@ Only the composition roots know which modules exist:
 | web | `src/App.tsx` | `src/modules/index.ts` (`MODULES`) |
 | service | `src/app.module.ts` | `src/modules/index.ts` (`FEATURE_MODULES`) |
 
-Modules may import from core. They should not import from each other. Anything two modules need belongs in core. The exceptions are modules of the service that build on others. `migration` imports `DatabaseFeatureModule` and uses its drivers and their bulk access. `load` imports `HttpFeatureModule` (exports `HttpClientService`) and `DatabaseFeatureModule` (exports the connections and drivers modules) to send requests and run queries the way they do. `servers` imports `HttpFeatureModule` to download through its proxy and trusted CAs.
+Modules may import from core. They should not import from each other. Anything two modules need belongs in core. The exceptions are modules of the service that build on others. `migration` imports `DatabaseFeatureModule` and uses its drivers and their bulk access. `load` imports `HttpFeatureModule` (exports `HttpClientService`) and `DatabaseFeatureModule` (exports the connections and drivers modules) to send requests and run queries the way they do. `servers` imports `HttpFeatureModule` to download through its proxy and trusted CAs. `run` imports it for the same reason, and `ProjectsFeatureModule` and `TerminalFeatureModule` to run the programs of a project in a terminal.
 
 ## Local service (`apps/local-service/src`)
 
@@ -29,6 +29,7 @@ core/
   backup/             One-file backups and restoring them (/backup)
   auth/               Session token guard (every request from the desktop shell)
   lifecycle.ts        Shutdown handling, process-memory reporting
+  software/           Downloads, checks and unpacks programs (SoftwareStore), and ends them with the app
   java-runtime.ts     Finds the bundled Java (JDBC bridge, Kafka servers)
 cli/                  Command line tool: runs exported scenarios and load tests
 modules/
@@ -50,6 +51,11 @@ modules/
     project-files.ts         Reading, saving, moving and deleting files in one project
     file-list.ts             Files for Quick Open, from Git where there is a repository
     project-kind.ts          What a project is made with
+  run/
+    run-feature.module.ts    Programs of the projects (/runs), list of recipes
+    run-recipe.ts            What the app must know of a kind of program (RunRecipe)
+    run.service.ts           Run configurations, and starting and stopping them
+    java/                    Main classes, JDKs, and builds with Maven, Gradle or javac
   terminal/
     terminal-feature.module.ts  Shells of the panel at the bottom (/terminals)
     terminals.service.ts     Opens, feeds, resizes and ends them, and streams their output
@@ -60,8 +66,7 @@ modules/
     server-recipe.ts         What the app must know of a kind of server (ServerRecipe)
     recipes/                 Kafka and PostgreSQL
     servers.service.ts       Settings of the servers, and starting and stopping them
-    software.service.ts      Downloads, checks and unpacks the program files
-    process.ts               Programs that end with the app
+    software.service.ts      The program files of the servers (core/software)
     server-log.ts            The log of a server: latest lines in memory, and its file
   ai/                 AI assistance: settings, API keys and calls to the providers
     chat/                    AI chats and their streamed answers (/ai/chats)
@@ -149,6 +154,9 @@ modules/
     useProjectsWorkbench.tsx  Tabs, and everything done with files and projects
     useProjects.ts    The projects and the open folders of the tree (polled while it is shown)
     lib/documents.ts  The open files: CodeMirror views, drafts, saving, changes on disk
+    lib/format.ts     Prettier, and the options of the project for it
+    useRuns.ts        The run configurations, and which of them run
+    components/RunDialog.tsx  The run configurations, drawn from the fields of their type
     tabs.ts           The "projects:file" tab kind
   terminal/
     index.ts          terminalPanel (a WorkbenchPanel, not a module with tabs)
@@ -327,6 +335,16 @@ To add a server: write its recipe and add it to `SERVER_RECIPES` in `servers-fea
 - **Quick Open**: a module can have its own palette (`renderQuickOpen`); the one of the selected sidebar panel is shown. Commands (">") are always in that of the module with the default tab (`database`).
 - **Trash**: moving to it needs Electron (`tiger:trash` in `main.cjs`). Where it fails, the user is asked before the service deletes for good.
 - **Open in Terminal** goes through the shell (`ShellApi.openTerminal`), as modules do not know the panel.
+- **Formatting** runs in the page, with Prettier loaded when it is first used. Its Java parser is WebAssembly in files of its own, which is why the content security policy has `connect-src 'self'`.
+
+## Running programs
+
+`run_configurations` (migration 31) holds the project, the type and the settings of a run; arguments, variables and options are encrypted (`run-vault-key`). A `RunRecipe` is one kind of program: the fields of its settings (`RunType.fields`), what can be run (`targets`), `run`, and optionally the `toolchains` it runs with.
+
+- **To add a language**, such as Python or Node.js: write a recipe and add it to `RUN_RECIPES` in `run-feature.module.ts`. Configurations, arguments, environment, the dialog and the API are the same for all. For the button beside a line, add a pattern to `lib/runLines.ts` of the web module; the service decides what really can be run.
+- **A run is a task of the terminal** (`TerminalsService.startTask`): a terminal without a shell, in which the steps of the recipe run one after the other. Run again puts a new terminal in the place of the old one. The page shows it with `ShellApi.showTerminal`; extra windows have no panel, so nothing can be run there.
+- **Java**: the build gives a class path, and `java` is then started directly, so arguments, signals and input reach the program itself. Maven and Gradle are asked for the class path of the module; `javac` is used where there is neither.
+- **JDKs** are downloaded to `toolchains/` of the data folder by `SoftwareStore` (`core/software`), which the servers use too.
 
 ## Terminal
 

@@ -10,14 +10,15 @@ import { BackupRegistry } from '../../core/backup/backup.registry';
 import { CredentialService } from '../../core/credentials/credential.service';
 import { SecretVault } from '../../core/credentials/secret-vault';
 import { ItemCollectionsService } from '../../core/item-collections/item-collections.service';
+import { memoryOf, runTool, spawnGuarded } from '../../core/software/process';
+import { removeFolder } from '../../core/software/software-store';
+import { newestFirst } from '../../core/software/versions';
 import { StorageService } from '../../core/storage/storage.service';
 import { freePort, freePortFrom, isFree, isOpen } from './ports';
-import { memoryOf, runTool, spawnGuarded } from './process';
 import { ServerLog } from './server-log';
 import { SERVER_RECIPES, type ServerCommand, type ServerCompanion, type ServerContext, type ServerRecipe } from './server-recipe';
 import { checkExtra, parseSettings } from './settings';
-import { removeFolder, ServerSoftwareService } from './software.service';
-import { newestFirst } from './versions';
+import { ServerSoftwareService } from './software.service';
 
 const VAULT_KEY_ACCOUNT = 'servers-vault-key';
 /** A server that has not stopped by then is ended. */

@@ -1,7 +1,13 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import type { Writable } from 'node:stream';
 
-import type { ServerCommand } from './server-recipe';
+/** A program to run, without a shell. */
+export interface Command {
+  file: string;
+  args: string[];
+  env?: Record<string, string>;
+  cwd?: string;
+}
 
 /** What belongs to the app or would change how a server starts; it gets none of it. */
 const NOT_PASSED = /^(TIGER_|ELECTRON_|NODE_|npm_|KAFKA_|PG|POSTGRES_|JAVA_TOOL_OPTIONS$|_JAVA_OPTIONS$|JDK_JAVA_OPTIONS$|CLASSPATH$|LC_|LANG$|LANGUAGE$|.*(TOKEN|SECRET|PASSWORD|API_KEY)$)/i;
@@ -18,7 +24,7 @@ const GUARD = 'sig=$1; wait=$2; shift 2; { if ! read -r _; then sleep "$wait"; k
  * job that ends with it, so nothing more is needed there.
  * `linger`: seconds it goes on when the app is gone, for others that still need it.
  */
-export function spawnGuarded(command: ServerCommand, signal: NodeJS.Signals = 'SIGTERM', linger = 0): ChildProcess {
+export function spawnGuarded(command: Command, signal: NodeJS.Signals = 'SIGTERM', linger = 0): ChildProcess {
   const inherited = Object.fromEntries(Object.entries(process.env).filter(([name]) => !NOT_PASSED.test(name)));
   const options = { cwd: command.cwd, env: { ...inherited, ...command.env }, windowsHide: true };
   if (process.platform === 'win32') return spawn(command.file, command.args, { ...options, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -31,7 +37,7 @@ export function spawnGuarded(command: ServerCommand, signal: NodeJS.Signals = 'S
 }
 
 /** Runs a program to its end. Aborting stops it. */
-export function runTool(command: ServerCommand, signal: AbortSignal, onOutput?: (chunk: Buffer) => void): Promise<{ code: number | null; output: string }> {
+export function runTool(command: Command, signal: AbortSignal, onOutput?: (chunk: Buffer) => void): Promise<{ code: number | null; output: string }> {
   return new Promise((resolve, reject) => {
     signal.throwIfAborted();
     const child = spawnGuarded(command);

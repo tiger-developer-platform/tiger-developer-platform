@@ -79,6 +79,8 @@ export interface ShellApi<T extends BaseTab = BaseTab> {
   setQuickOpen(state: QuickOpenState | null): void;
   /** Opens the panel at the bottom with a new terminal in a folder; undefined where there is no panel (extra windows). */
   openTerminal?(folder: string): void;
+  /** Opens the panel on a terminal that is there; undefined where there is no panel. */
+  showTerminal?(id: string): void;
 }
 
 export interface QuickOpenState {
@@ -162,13 +164,15 @@ export interface SettingsSection {
   Component: ComponentType<SettingsSectionProps>;
 }
 
+export type PanelRequest = { id: number } & ({ folder: string } | { terminalId: string });
+
 export interface PanelProps {
   settings: AppSettings;
   visible: boolean;
   /** Changes when the panel should take the focus. */
   focusRequest: number;
-  /** A folder to open a new terminal in, once for each `id`. */
-  folderRequest: { id: number; folder: string } | null;
+  /** A folder to open a new terminal in, or a terminal to show; once for each `id`. */
+  request: PanelRequest | null;
   maximized: boolean;
   onToggleMaximized(): void;
   /** Hides the panel; what is in it goes on. */

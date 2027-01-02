@@ -103,8 +103,9 @@ function createView(info: TerminalInfo): TerminalView {
     if (!replaying.has(id)) type(data);
   };
   term.onData((data) => {
-    if (viewOf(id)?.info.exit) {
-      if (data === '\r') void terminalApi.close(id).catch(() => undefined);
+    const info = viewOf(id)?.info;
+    if (info?.exit) {
+      if (data === '\r' && !info.task) void terminalApi.close(id).catch(() => undefined);
     } else send(data);
   });
   term.onSelectionChange(() => {
@@ -160,7 +161,8 @@ function removeView(id: string) {
 
 /** A shell that ended closes its tab, unless it ended so soon that the user has to see why. */
 function onEnded(info: TerminalInfo) {
-  if (!info.exit) return;
+  // The output of a program is there to be read.
+  if (!info.exit || info.task) return;
   if (info.exit.early && info.exit.code !== 0) viewOf(info.id)?.term.write(`\r\n\x1b[2m[The shell ended with code ${info.exit.code}. Press Enter to close.]\x1b[0m\r\n`);
   else void terminalApi.close(info.id).catch(() => undefined);
 }

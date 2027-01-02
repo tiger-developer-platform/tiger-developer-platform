@@ -9,5 +9,6 @@ import { ProjectsService } from './projects.service';
   imports: [ItemCollectionsModule],
   controllers: [ProjectsController],
   providers: [ProjectsService],
+  exports: [ProjectsService],
 })
 export class ProjectsFeatureModule {}

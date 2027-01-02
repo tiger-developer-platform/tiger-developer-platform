@@ -56,6 +56,17 @@ export class TerminalController {
     return this.terminals.rename(id, body.name.trim());
   }
 
+  @Post(':id/stop')
+  @HttpCode(204)
+  stop(@Param('id', ParseUUIDPipe) id: string): void {
+    this.terminals.stopTask(id);
+  }
+
+  @Post(':id/restart')
+  async restart(@Param('id', ParseUUIDPipe) id: string): Promise<{ id: string }> {
+    return { id: await this.terminals.restartTask(id) };
+  }
+
   @Delete(':id')
   @HttpCode(204)
   close(@Param('id', ParseUUIDPipe) id: string): void {

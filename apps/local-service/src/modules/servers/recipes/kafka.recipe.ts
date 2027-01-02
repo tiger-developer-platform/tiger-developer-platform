@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 
 import { locateJava } from '../../../core/java-runtime';
 import type { ReadText, ServerArtifact, ServerCommand, ServerCompanion, ServerContext, ServerRecipe } from '../server-recipe';
-import { compareVersions, newestFirst } from '../versions';
+import { compareVersions, newestFirst } from '../../../core/software/versions';
 
 const CURRENT = 'https://downloads.apache.org/kafka/';
 /** Has every version, but is slower. */

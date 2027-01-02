@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { readStorage, writeStorage } from '../lib/storage';
+import type { PanelRequest } from './types';
 
 const PANEL_KEY = 'tiger.panelOpen';
 
@@ -12,7 +13,7 @@ export function usePanel() {
   const [mounted, setMounted] = useState(open);
   const [maximized, setMaximized] = useState(false);
   const [focusRequest, setFocusRequest] = useState(0);
-  const [folderRequest, setFolderRequest] = useState<{ id: number; folder: string } | null>(null);
+  const [request, setRequest] = useState<PanelRequest | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   /** What had the focus before the panel took it. */
   const before = useRef<HTMLElement | null>(null);
@@ -31,8 +32,8 @@ export function usePanel() {
     setOpen(true);
     setFocusRequest((count) => count + 1);
   };
-  const openFolder = (folder: string) => {
-    setFolderRequest((previous) => ({ id: (previous?.id ?? 0) + 1, folder }));
+  const ask = (what: { folder: string } | { terminalId: string }) => {
+    setRequest((previous) => ({ id: (previous?.id ?? 0) + 1, ...what }));
     show();
   };
   /** The shortcut: hides the panel only when the focus is already in it. */
@@ -41,5 +42,5 @@ export function usePanel() {
     else show();
   };
 
-  return { open, mounted, maximized, setMaximized, focusRequest, folderRequest, ref, hide, show, toggle, openFolder };
+  return { open, mounted, maximized, setMaximized, focusRequest, request, ref, hide, show, toggle, ask };
 }

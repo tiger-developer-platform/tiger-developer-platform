@@ -1,5 +1,5 @@
 import type { Project, ProjectEntry } from '@tiger-developer-platform/contracts';
-import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 
 import CollectionSections from '../../../core/components/CollectionSections';
 import ContextMenu from '../../../core/components/ContextMenu';
@@ -19,6 +19,8 @@ export interface NameEdit extends TreeItem {
 }
 
 interface ProjectsPanelProps {
+  /** The run bar; null where nothing can be run. */
+  runBar: ReactNode;
   catalog: Projects;
   groups: ItemCollections;
   /** The file of the active tab. */
@@ -266,6 +268,7 @@ export default function ProjectsPanel(props: ProjectsPanelProps) {
       }}
     >
       {menu && <ContextMenu {...menu} onClose={() => setMenu(null)} />}
+      {props.runBar}
       <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto py-2" onKeyDown={onKeyDown}>
         {error && (
           <div className="px-4 py-3 text-center text-xs text-red-300">

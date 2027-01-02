@@ -37,7 +37,7 @@
 
 Tiger Developer Platform brings the tools developers reach for every day into one desktop app:
 
-- **Projects**: the folders of your source code in collections, with a file tree and an editor.
+- **Projects**: the folders of your source code in collections, with a file tree, an editor and a formatter, and your Java programs run with one click.
 - **Databases**: a SQL and MongoDB client for PostgreSQL, MySQL, MariaDB, SQLite, SQL Server, Oracle, IBM i (AS400), Db2 for LUW, ClickHouse and MongoDB, with an editor, a data viewer, schema tools and safe editing.
 - **Data migration**: copies tables between any two SQL databases, with preview, stop and go on, and history.
 - **HTTP client**: requests, collections, environments, OAuth 2.0, pre-request scripts, response checks, GraphQL, WebSocket, a collection runner and API test scenarios.
@@ -275,11 +275,24 @@ The folders you program in, in a tool of their own in the left bar: their files 
 - **Add project** chooses a folder, or drop one on the panel. Add as many as you like, and group them in collections such as Node.js or NestJS: **Collection** at the bottom, then drag projects into it. Removing a project from the list leaves its folder as it is.
 - **The tree** follows what other programs do in the open folders. Right-click for a new file or folder (`routes/users.ts` creates the folder too), rename, delete (to the trash), copy the path, show it in the file manager or **Open in Terminal**. Drag to move. Arrow keys, F2 and Delete work too.
 - **Files** open with one click in a preview tab, which the next file replaces; a double-click or a change keeps the tab. About 40 languages are colored. Ctrl+F finds and replaces, Ctrl+G goes to a line, and **View → Word Wrap in Files** breaks long lines. Images are shown; files over 10 MB are not opened.
+- **Right-click in the text** for what other editors have: cut, copy and paste, comments, moving, duplicating and sorting lines, upper and lower case or `camelCase` and `snake_case`, folding, find and replace, and the path of the file.
+- **Format Document** (Shift+Alt+F) for Java, JavaScript, TypeScript, JSON, CSS, HTML, Vue, Markdown, YAML, GraphQL and SQL. It keeps the indentation the file has, or follows the `.prettierrc` of the project (JSON or YAML; configurations that are programs are not run). In other files it corrects the indentation.
 - **Go to file**: Ctrl+P (⌘P) while the Projects panel is selected finds a file in all projects by a part of its name; `main.ts:20` also goes to the line. Files that Git ignores are left out.
 - **Saving** with Ctrl+S (⌘S) keeps the encoding (UTF-8, UTF-16 and Windows-1254) and line endings of the file; both can be changed at the bottom right. Changes that are not saved are still there after a restart, except very large ones, about which you are asked.
 - **Changed elsewhere**, such as by `git pull`: the file is loaded again. If you have changes of your own, nothing is overwritten: compare the two, then choose one.
 
 It does not check code: there are no type errors, completion knows only the words of the file and of the language, and there is no debugger and no Git view.
+
+### Running programs
+
+The green button beside a `main` method, or **Run** in the menu of a file, runs a Java class. Its output is in a tab of the [terminal](#terminal), where you can also answer the program. The bar above the tree runs, stops and chooses what was run before (Shift+F10 and Ctrl+F2).
+
+- **Run configurations**: the main class, chosen from those of the project, program arguments, VM options, environment variables (several can be pasted at once), a file with variables such as `.env`, and the working directory. Make as many as you need for one class.
+- **Java**: one that is installed on your computer, one in a folder you choose, or a version the app downloads from [Eclipse Adoptium](https://adoptium.net). Each configuration can have another.
+- **Building**: a project with Maven or Gradle is built with its wrapper, or with the Maven or Gradle of your computer; only the modules the class needs are. Without them, the sources are compiled as they are, with the jars in `lib`. Files that are not saved are saved first.
+- **Stop** asks the program to end, so that it can clean up; a second time ends it at once. Programs end with the app.
+
+Only Java can be run now.
 
 ## Terminal
 
@@ -358,14 +371,15 @@ Off until you set up a provider in **Settings → AI assistance**: Anthropic (Cl
 - **Secrets**: database passwords are kept in the OS credential store (Keychain, Windows Credential Manager, Secret Service). Secret HTTP variables, tokens, passwords, API keys and client secrets are stored encrypted with a key held in the credential store. Passwords and private keys of messaging connections and passwords of servers are stored the same way. OAuth access tokens never leave the local service, and history keeps no secrets. Notes are stored as plain text in the app's database, so keep passwords out of them.
 - **Local service**: the UI talks to the service over `127.0.0.1` with a per-session token.
 - **Servers on this computer**: downloads are checked against the checksum their publisher gives; for a file or an installation you choose yourself there is no such check. PostgreSQL itself publishes no plain archives, so they come from the [postgresql-binaries](https://github.com/theseus-rs/postgresql-binaries) project, which builds them from the official source. The servers run with your rights and can be reached only from this computer, but by every program on it: Kafka has no sign-in, and PostgreSQL only when you give it a password, which is stored like the other secrets.
-- **Projects**: files are read and written only in the folders you added, and where links in them lead, and only for the app's own window. AI chat does not get them. A backup has the list of projects, not their files.
+- **Projects**: files are read and written only in the folders you added, and where links in them lead, and only for the app's own window. AI chat does not get them. A backup has the list of projects and their run configurations, not their files.
+- **Running programs**: a program, and the build of its project, run with your rights, so only run projects you trust. Arguments, options and environment variables are stored encrypted. A downloaded Java is checked against the checksum its publisher gives.
 - **Terminal**: shells run with your rights and get your environment, but not the app's own variables. The service opens one only for the app's own window, which has the session token. AI chat cannot see the terminals or write to them.
 - **Script sandbox**: pre-request scripts run in a QuickJS interpreter compiled to WebAssembly, with memory and time limits and no access to the app, its storage or the network other than `tdp.sendRequest`. Imports that contain scripts are flagged so you can review them first.
 - **Safe database work**: read-only connections are enforced by the service, for databases and messaging, and risky statements are confirmed before they run.
 
 ## Backup and moving to another computer
 
-**Settings → Backup** saves everything in one file: connections, saved queries, HTTP collections, environments and certificates, scenarios, load tests, messaging connections, local servers, the list of projects, notes, AI chats, MCP servers, JDBC drivers, snippets and settings, with or without run results and query history. Open tabs, added font files and the GitHub Copilot sign-in are not included. Of local servers only the settings are: on another computer they are downloaded again and start empty. One that runs your own installation needs it in the same folder there.
+**Settings → Backup** saves everything in one file: connections, saved queries, HTTP collections, environments and certificates, scenarios, load tests, messaging connections, local servers, the list of projects with their run configurations, notes, AI chats, MCP servers, JDBC drivers, snippets and settings, with or without run results and query history. Open tabs, added font files and the GitHub Copilot sign-in are not included. Of local servers only the settings are: on another computer they are downloaded again and start empty. One that runs your own installation needs it in the same folder there.
 
 - **With a password** the whole file is encrypted (AES-256-GCM, with a key derived from the password by scrypt) and also holds database passwords, API keys and secret variables. The password cannot be recovered.
 - **Without a password** secrets are left out, and you enter them again on another computer. The rest, such as notes, queries and chats, can be read by anyone who has the file.

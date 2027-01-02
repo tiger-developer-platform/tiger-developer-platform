@@ -17,6 +17,8 @@ export default defineConfig({
     // Workspace packages are used from their TypeScript sources.
     conditions: ['source', ...defaultClientConditions],
   },
+  // They load their WebAssembly from beside them, which a bundled copy of the dev server cannot.
+  optimizeDeps: { exclude: ['prettier-plugin-java', 'web-tree-sitter'] },
   plugins: [
     react(),
     tailwindcss(),

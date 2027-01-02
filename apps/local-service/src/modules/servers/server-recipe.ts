@@ -1,24 +1,11 @@
 import type { ServerConnectionDetail, ServerLogLevel, ServerProduct, ServerSettings } from '@tiger-developer-platform/contracts';
 
-/** A file to download, with the checksum its publisher gives. */
-export interface ServerArtifact {
-  url: string;
-  /** Tried when the file is not at `url` (any more). */
-  fallbackUrl?: string;
-  file: string;
-  checksum: { algorithm: 'sha256' | 'sha512'; value: string };
-}
+import type { Command } from '../../core/software/process';
+import type { ReadText, SoftwareArtifact } from '../../core/software/software-store';
 
-/** Reads a small text from the internet, through the app's proxy. */
-export type ReadText = (url: string, signal?: AbortSignal) => Promise<string>;
-
-/** A program to run, without a shell. */
-export interface ServerCommand {
-  file: string;
-  args: string[];
-  env?: Record<string, string>;
-  cwd?: string;
-}
+export type ServerArtifact = SoftwareArtifact;
+export type ServerCommand = Command;
+export type { ReadText };
 
 /** A program that a server needs next to it. It is started before the server, and stopped after it. */
 export interface ServerCompanion {

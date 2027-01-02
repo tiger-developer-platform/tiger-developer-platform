@@ -29,6 +29,7 @@ const COUNTED: Array<[table: string, one: string, many: string]> = [
   ['messaging_connections', 'messaging connection', 'messaging connections'],
   ['managed_servers', 'local server', 'local servers'],
   ['projects', 'project', 'projects'],
+  ['run_configurations', 'run configuration', 'run configurations'],
   ['http_collections', 'HTTP collection', 'HTTP collections'],
   ['http_environments', 'environment', 'environments'],
   ['http_scenarios', 'test scenario', 'test scenarios'],

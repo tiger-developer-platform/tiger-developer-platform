@@ -24,6 +24,8 @@ export type CommandId =
   | 'commandPalette'
   | 'splitEditor'
   | 'toggleTerminal'
+  | 'runProgram'
+  | 'stopProgram'
   | 'findInResults';
 
 export interface CommandDefinition {
@@ -37,7 +39,7 @@ export const COMMANDS: CommandDefinition[] = [
   { id: 'runQuery', label: 'Run statement at cursor / selection', group: 'Editor', shortcut: 'Ctrl+Enter' },
   { id: 'runScript', label: 'Run script (whole editor)', group: 'Editor', shortcut: 'Alt+X' },
   { id: 'explainQuery', label: 'Explain query plan', group: 'Editor', shortcut: 'Ctrl+Shift+Enter' },
-  { id: 'formatSql', label: 'Format SQL', group: 'Editor', shortcut: 'Shift+Alt+F' },
+  { id: 'formatSql', label: 'Format SQL or file', group: 'Editor', shortcut: 'Shift+Alt+F' },
   { id: 'indentMore', label: 'Indent line / selection', group: 'Editor', shortcut: 'Tab' },
   { id: 'indentLess', label: 'Outdent line / selection', group: 'Editor', shortcut: 'Shift+Tab' },
   { id: 'saveQuery', label: 'Save', group: 'Editor', shortcut: 'Ctrl+S' },
@@ -54,6 +56,8 @@ export const COMMANDS: CommandDefinition[] = [
   { id: 'commandPalette', label: 'Command palette', group: 'Application', shortcut: 'Ctrl+Shift+P' },
   { id: 'splitEditor', label: 'Split editor (open the tab to the side)', group: 'Application', shortcut: 'Ctrl+\\' },
   { id: 'toggleTerminal', label: 'Terminal (open, go to or hide)', group: 'Application', shortcut: 'Ctrl+`' },
+  { id: 'runProgram', label: 'Run the chosen program', group: 'Application', shortcut: 'Shift+F10' },
+  { id: 'stopProgram', label: 'Stop the program', group: 'Application', shortcut: 'Ctrl+F2' },
   { id: 'findInResults', label: 'Search in results', group: 'Results', shortcut: 'Ctrl+F' },
 ];
 

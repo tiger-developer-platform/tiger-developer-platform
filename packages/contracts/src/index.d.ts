@@ -2872,6 +2872,8 @@ export interface TerminalInfo {
   rows: number;
   /** Set when the shell has ended. */
   exit: { code: number; /** Soon after its start, so probably because of an error. */ early: boolean } | null;
+  /** A program that was started for the user, in place of a shell. It stays when it has ended, until it is closed or run again. */
+  task: boolean;
 }
 
 export interface OpenTerminalPayload {
@@ -2976,4 +2978,108 @@ export interface ProjectFileList {
   files: string[];
   /** There are more files than are listed. */
   truncated: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Run configurations: how to run the program of a project. Each language is a type, whose fields the service describes.
+// ---------------------------------------------------------------------------
+
+export interface RunField {
+  name: string;
+  label: string;
+  hint?: string;
+  placeholder?: string;
+  required?: boolean;
+  /**
+   * `target`: what to run, chosen from what was found in the project.
+   * `toolchain`: the folder of the program that runs it, such as a JDK; '' chooses one.
+   */
+  kind: 'target' | 'toolchain' | 'text' | 'lines' | 'folder';
+}
+
+/** A kind of program that can be run, such as Java. */
+export interface RunType {
+  id: string;
+  name: string;
+  /** Files that can be run, by the end of their name; for the menus. */
+  extensions: string[];
+  fields: RunField[];
+}
+
+/** By the names of the type's fields. */
+export type RunSettings = Record<string, string>;
+
+export interface RunVariable {
+  name: string;
+  value: string;
+}
+
+export interface RunConfigurationPayload {
+  projectId: string;
+  type: string;
+  name: string;
+  settings: RunSettings;
+  /** Given to the program, as in a shell: separated by spaces, with quotes around those that have some. */
+  args: string;
+  /** In the project, or a full path; '' is the project's folder. */
+  workingDirectory: string;
+  env: RunVariable[];
+  /** A file with lines NAME=value, in the project or a full path; the variables in `env` win. '' for none. */
+  envFile: string;
+}
+
+export interface RunConfiguration extends RunConfigurationPayload {
+  id: string;
+}
+
+/** Something in a project that can be run. */
+export interface RunTarget {
+  /** For the field of the kind `target`. */
+  value: string;
+  path: string;
+  line: number;
+}
+
+/** A configuration that is running, or was and still shows its output. */
+export interface ActiveRun {
+  configurationId: string;
+  /** The terminal with its output. */
+  terminalId: string;
+  state: 'building' | 'running' | 'stopping' | 'ended';
+  /** Once it has ended. */
+  exitCode: number | null;
+}
+
+/** What runs the programs of a type, such as a JDK. */
+export interface Toolchain {
+  /** Its folder. */
+  home: string;
+  version: string;
+  name: string;
+  /** It can also build programs (a JDK, not a JRE). */
+  complete: boolean;
+  /** Downloaded by the app. */
+  managed: boolean;
+}
+
+export interface ToolchainDownload {
+  release: string;
+  progress: ServerProgress | null;
+  /** Why it failed. */
+  error: string | null;
+  /** Set when it is there. */
+  home: string | null;
+}
+
+export interface Toolchains {
+  installed: Toolchain[];
+  /** The one that is used when none is chosen. */
+  defaultHome: string | null;
+  downloads: ToolchainDownload[];
+}
+
+export interface ToolchainReleases {
+  releases: Array<{ release: string; longTerm: boolean }>;
+  /** Where they come from. */
+  source: string;
 }

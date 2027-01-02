@@ -7,5 +7,6 @@ import { TerminalsService } from './terminals.service';
 @Module({
   controllers: [TerminalController],
   providers: [TerminalsService],
+  exports: [TerminalsService],
 })
 export class TerminalFeatureModule {}

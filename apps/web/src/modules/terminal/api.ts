@@ -10,5 +10,9 @@ export const terminalApi = {
   input: (id: string, data: string) => request<void>(`/terminals/${id}/input`, { method: 'POST', ...jsonBody({ data }) }),
   resize: (id: string, cols: number, rows: number) => request<void>(`/terminals/${id}/size`, { method: 'PUT', ...jsonBody({ cols, rows }) }),
   rename: (id: string, name: string) => request<TerminalInfo>(`/terminals/${id}/name`, { method: 'PUT', ...jsonBody({ name }) }),
+  /** For programs that were started for the user. */
+  stop: (id: string) => request<void>(`/terminals/${id}/stop`, { method: 'POST' }),
+  /** Gives the terminal it is in then. */
+  restart: (id: string) => request<{ id: string }>(`/terminals/${id}/restart`, { method: 'POST' }),
   close: (id: string) => request<void>(`/terminals/${id}`, { method: 'DELETE' }),
 };

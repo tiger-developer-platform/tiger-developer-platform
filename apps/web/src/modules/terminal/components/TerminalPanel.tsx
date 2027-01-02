@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 
 import { errorMessage } from '../../../core/api/client';
 import ContextMenu from '../../../core/components/ContextMenu';
-import { ChevronDown, Maximize2, Minimize2, Plus, Terminal as TerminalIcon, X } from '../../../core/icons';
+import { ChevronDown, Maximize2, Minimize2, Play, Plus, RefreshCw, Square, Terminal as TerminalIcon, X } from '../../../core/icons';
 import { confirmDialog } from '../../../core/lib/dialogs';
 import { fontStack } from '../../../core/lib/fonts';
 import type { MenuEntry } from '../../../core/lib/menu';
@@ -31,7 +31,7 @@ function measureSize(area: HTMLElement | null, font: string, fontSize: number) {
 }
 
 /** Terminals in tabs; they go on while the panel is hidden. */
-export default function TerminalPanel({ settings, visible, focusRequest, folderRequest, maximized, onToggleMaximized, onHide, openSettings }: PanelProps) {
+export default function TerminalPanel({ settings, visible, focusRequest, request, maximized, onToggleMaximized, onHide, openSettings }: PanelProps) {
   const { views, activeId, ready } = useSyncExternalStore(terminalStore.subscribe, terminalStore.getSnapshot);
   const active = views.find((view) => view.info.id === activeId) ?? null;
   const theme = useTheme();
@@ -76,15 +76,16 @@ export default function TerminalPanel({ settings, visible, focusRequest, folderR
     [folder, font, fontSize],
   );
 
-  /** The last folder request that was answered. */
+  /** The last request that was answered. */
   const opened = useRef(0);
   // The first one opens with the panel. Only when it is shown: closing the last one hides it.
   const openFirst = useRef(() => undefined as void);
   useEffect(() => {
     openFirst.current = () => {
-      if (folderRequest && folderRequest.id !== opened.current) {
-        opened.current = folderRequest.id;
-        void open(shell, folderRequest.folder);
+      if (request && request.id !== opened.current) {
+        opened.current = request.id;
+        if ('terminalId' in request) selectTerminal(request.terminalId);
+        else void open(shell, request.folder);
       } else if (terminalStore.getSnapshot().views.length === 0) void open(shell);
     };
   });
@@ -92,7 +93,7 @@ export default function TerminalPanel({ settings, visible, focusRequest, folderR
     if (!visible || !ready) return;
     const timer = setTimeout(() => openFirst.current());
     return () => clearTimeout(timer);
-  }, [visible, ready, folderRequest]);
+  }, [visible, ready, request]);
 
   const hide = useRef(onHide);
   useEffect(() => {
@@ -155,6 +156,15 @@ export default function TerminalPanel({ settings, visible, focusRequest, folderR
       else if (view) void close([view]);
     });
   });
+
+  const rerun = async ({ info }: TerminalView) => {
+    setError(null);
+    try {
+      selectTerminal((await terminalApi.restart(info.id)).id);
+    } catch (failure) {
+      setError(errorMessage(failure, 'It could not be run.'));
+    }
+  };
 
   const rename = async (commit: boolean) => {
     const change = renaming;
@@ -252,7 +262,7 @@ export default function TerminalPanel({ settings, visible, focusRequest, folderR
                 }`}
               >
                 {selected && <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-0.5 bg-blue-500" />}
-                <TerminalIcon size={12} className="shrink-0" />
+                {view.info.task ? <Play size={11} className={`shrink-0 ${view.info.exit ? '' : 'text-emerald-400'}`} /> : <TerminalIcon size={12} className="shrink-0" />}
                 {renaming?.id === id ? (
                   <input
                     autoFocus
@@ -296,6 +306,16 @@ export default function TerminalPanel({ settings, visible, focusRequest, folderR
           <ChevronDown size={12} />
         </button>
         <div className="flex-1" />
+        {active?.info.task && (
+          <>
+            <button type="button" onClick={() => void rerun(active)} title={active.info.exit ? 'Run again' : 'Stop it and run again'} aria-label="Run again" className={buttonClass}>
+              <RefreshCw size={13} />
+            </button>
+            <button type="button" disabled={Boolean(active.info.exit)} onClick={() => void terminalApi.stop(active.info.id).catch(() => undefined)} title="Stop; a second time ends the program at once" aria-label="Stop" className={`mr-2 disabled:opacity-40 ${active.info.exit ? '' : '!text-red-400'} ${buttonClass}`}>
+              <Square size={13} />
+            </button>
+          </>
+        )}
         <button type="button" onClick={onToggleMaximized} title={maximized ? 'Restore the panel' : 'Maximize the panel'} className={buttonClass}>
           {maximized ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
         </button>

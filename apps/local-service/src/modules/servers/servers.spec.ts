@@ -22,7 +22,7 @@ import type { ServerContext, ServerRecipe } from './server-recipe';
 import { ServersService } from './servers.service';
 import { checkExtra, parseSettings } from './settings';
 import { ServerSoftwareService } from './software.service';
-import { compareVersions, newestFirst } from './versions';
+import { compareVersions, newestFirst } from '../../core/software/versions';
 
 const fields: ServerSettingField[] = [
   { name: 'size', label: 'Size', kind: 'number', default: 5, min: 1, max: 10 },
@@ -546,7 +546,7 @@ describe('Running servers', () => {
       console.log(child.pid);
       setInterval(() => {}, 1000);`;
     const ts = await import('typescript');
-    const source = fs.readFileSync(path.join(process.cwd(), 'src/modules/servers/process.ts'), 'utf8');
+    const source = fs.readFileSync(path.join(process.cwd(), 'src/core/software/process.ts'), 'utf8');
     fs.writeFileSync(path.join(root, 'process.cjs'), ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText);
     const { spawn } = await import('node:child_process');
     const app = spawn(process.execPath, ['-e', script], { stdio: ['ignore', 'pipe', 'inherit'] });

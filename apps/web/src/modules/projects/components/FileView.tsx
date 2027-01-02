@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { EditorSelection } from '@codemirror/state';
+import type { EditorView } from '@codemirror/view';
+import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
 
 import { errorMessage } from '../../../core/api/client';
 import ContextMenu from '../../../core/components/ContextMenu';
@@ -18,6 +20,7 @@ interface FileViewProps {
   visible: boolean;
   onSave: (overwrite: boolean) => void;
   onLocate: () => void;
+  menuOf: (view: EditorView, compare: () => void) => MenuEntry[];
 }
 
 const barButton = 'shrink-0 rounded border border-(--c-343a46) px-2 py-0.5 text-[11px] hover:bg-(--c-252a34) hover:text-white';
@@ -26,7 +29,7 @@ const footButton = 'shrink-0 rounded px-1.5 py-0.5 hover:bg-(--c-252a34) hover:t
 const Centered = ({ children }: { children: ReactNode }) => <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-xs text-(--c-858d9b)">{children}</div>;
 
 /** A file of a project in the editor. */
-export default function FileView({ tab, projectName, visible, onSave, onLocate }: FileViewProps) {
+export default function FileView({ tab, projectName, visible, onSave, onLocate, menuOf }: FileViewProps) {
   const { id, projectId, path } = tab;
   const status = useSyncExternalStore(documents.subscribe, () => documents.statusOf(id));
   const theme = useTheme();
@@ -55,6 +58,16 @@ export default function FileView({ tab, projectName, visible, onSave, onLocate }
   const showMenu = (button: HTMLElement, items: MenuEntry[]) => {
     const { left, top } = button.getBoundingClientRect();
     setMenu({ x: left, y: top - items.length * 30 - 12, items });
+  };
+  const showTextMenu = (event: MouseEvent) => {
+    const view = documents.viewOf(id);
+    // Not in the search box, which has the menu of any text field.
+    if (!view || !view.scrollDOM.contains(event.target as Node)) return;
+    event.preventDefault();
+    const at = view.posAtCoords({ x: event.clientX, y: event.clientY });
+    if (at !== null && !view.state.selection.ranges.some((range) => !range.empty && range.from <= at && at <= range.to)) view.dispatch({ selection: EditorSelection.cursor(at) });
+    view.focus();
+    setMenu({ x: event.clientX, y: event.clientY, items: menuOf(view, () => setComparing(true)) });
   };
   const revert = () => documents.revert(id).catch((error: unknown) => void alertDialog(errorMessage(error, 'The file could not be read.')));
 
@@ -96,7 +109,7 @@ export default function FileView({ tab, projectName, visible, onSave, onLocate }
           )}
         </div>
       )}
-      <div ref={hostRef} className="min-h-0 flex-1 overflow-hidden" />
+      <div ref={hostRef} onContextMenu={showTextMenu} className="min-h-0 flex-1 overflow-hidden" />
       <div className="flex h-6 shrink-0 items-center gap-1 border-t border-(--c-292d36) bg-(--c-171a21) px-2 text-[11px] text-(--c-858d9b)">
         <button type="button" onClick={onLocate} title="Show in the tree" className="min-w-0 flex-1 truncate rounded px-1 text-left hover:text-white">
           {projectName} › {path.replaceAll('/', ' › ')}

@@ -713,4 +713,18 @@ export const migrations: Migration[] = [
       );
     `,
   },
+  {
+    version: 31,
+    description: 'How to run the programs of projects',
+    up: `
+      CREATE TABLE IF NOT EXISTS run_configurations (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        type TEXT NOT NULL,
+        name TEXT NOT NULL,
+        settings_json TEXT NOT NULL,
+        secrets_encrypted TEXT NOT NULL DEFAULT ''
+      );
+    `,
+  },
 ];

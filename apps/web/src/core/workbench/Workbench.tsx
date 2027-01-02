@@ -165,7 +165,8 @@ export default function Workbench({ modules, useModules, panel: bottomPanel }: W
     },
     quickOpen,
     setQuickOpen,
-    openTerminal: panel ? panelState.openFolder : undefined,
+    openTerminal: panel ? (folder) => panelState.ask({ folder }) : undefined,
+    showTerminal: panel ? (terminalId) => panelState.ask({ terminalId }) : undefined,
   };
 
   const contributions = useModules(shell);
@@ -872,7 +873,7 @@ export default function Workbench({ modules, useModules, panel: bottomPanel }: W
                     settings={settings}
                     visible={panelState.open}
                     focusRequest={panelState.focusRequest}
-                    folderRequest={panelState.folderRequest}
+                    request={panelState.request}
                     maximized={panelState.maximized}
                     onToggleMaximized={() => panelState.setMaximized((maximized) => !maximized)}
                     onHide={panelState.hide}

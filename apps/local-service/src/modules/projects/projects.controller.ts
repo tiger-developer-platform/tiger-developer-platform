@@ -1,18 +1,10 @@
-import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, UseGuards, type CanActivate } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, UseGuards } from '@nestjs/common';
 import type { Project, ProjectFile, ProjectFileList, ProjectFileStamp, ProjectFolder, SavedProjectFile } from '@tiger-developer-platform/contracts';
 
-import { SESSION_TOKEN_ENV } from '../../core/auth/session-token.guard';
+import { TokenRequired } from '../../core/auth/token-required.guard';
 import { MoveToCollectionDto } from '../../core/item-collections/item-collections.dto';
 import { AddProjectDto, CreateEntryDto, FoldersDto, MoveEntryDto, PathDto, RenameProjectDto, SaveFileDto, StampsDto } from './projects.dto';
 import { ProjectsService } from './projects.service';
-
-/** Without a token (only in development) any program could read and change the user's files. */
-class TokenRequired implements CanActivate {
-  canActivate(): boolean {
-    if (!process.env[SESSION_TOKEN_ENV]) throw new ForbiddenException('Projects work only in the desktop app.');
-    return true;
-  }
-}
 
 @Controller('projects')
 @UseGuards(TokenRequired)

@@ -1,4 +1,6 @@
-import type { Project } from '@tiger-developer-platform/contracts';
+import { indentRange } from '@codemirror/language';
+import type { EditorView } from '@codemirror/view';
+import type { Project, RunConfiguration } from '@tiger-developer-platform/contracts';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import { errorMessage } from '../../core/api/client';
@@ -15,10 +17,19 @@ import FileQuickOpen from './components/FileQuickOpen';
 import FileView from './components/FileView';
 import ProjectsPanel, { type NameEdit } from './components/ProjectsPanel';
 import { FileIcon } from './components/ui';
+import RunBar from './components/RunBar';
+import RunDialog from './components/RunDialog';
 import { documents } from './lib/documents';
+import { textMenu } from './lib/editorMenu';
+import { fromBase64, readFile } from './lib/encoding';
+import { canFormat, canFormatRange, findConfig, formatText } from './lib/format';
 import { folderOf, fullPath, isWithin, join, movedPath, nameOf } from './lib/paths';
+import { startsPrograms } from './lib/runLines';
+import { freeName, newConfiguration, shortTarget, targetField } from './lib/runs';
+import { runsApi } from './runsApi';
 import { createFileTab, isFileTab, type ProjectFileTab } from './tabs';
 import { keyOf, useProjects, type TreeItem } from './useProjects';
+import { useRuns } from './useRuns';
 
 const FilePane = stableComponent(FileView);
 
@@ -39,6 +50,8 @@ export function useProjectsWorkbench(shell: ShellApi<ProjectFileTab>): ModuleWor
   const summary = useSyncExternalStore(documents.subscribe, documents.getSummary);
   const [edit, setEdit] = useState<NameEdit | null>(null);
   const [recent, setRecent] = useState(() => readStorage<string[]>(RECENT_KEY, []));
+  /** The run configurations are edited; `id`: the one that is shown first. */
+  const [editingRuns, setEditingRuns] = useState<{ id: string | null } | null>(null);
   const [wrap, setWrap] = useState(() => readStorage<boolean>(WRAP_KEY, false));
 
   const fileTabs = store.tabs.filter(isFileTab);
@@ -91,6 +104,9 @@ export function useProjectsWorkbench(shell: ShellApi<ProjectFileTab>): ModuleWor
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [tabsRef]);
 
+  const canRun = shell.showTerminal !== undefined;
+  const runs = useRuns(canRun, projects);
+
   const openFile = (item: TreeItem, { keep = true, focus = true, line = null }: { keep?: boolean; focus?: boolean; line?: number | null } = {}) => {
     const key = keyOf(item);
     setRecent((previous) => {
@@ -127,6 +143,89 @@ export function useProjectsWorkbench(shell: ShellApi<ProjectFileTab>): ModuleWor
   const saveAll = async () => {
     for (const tab of dirtyTabs) await save(tab);
   };
+
+  // --- Formatting -------------------------------------------------------------
+
+  const readText = async (projectId: string, path: string) => readFile(fromBase64((await projectsApi.read(projectId, path)).data))?.text ?? '';
+
+  const format = async ({ id, projectId, path }: ProjectFileTab, selection = false) => {
+    const view = documents.viewOf(id);
+    if (!view) return;
+    const { from, to } = selection ? view.state.selection.main : { from: 0, to: view.state.doc.length };
+    if (selection ? !canFormatRange(path) : !canFormat(path)) {
+      view.dispatch({ changes: indentRange(view.state, from, to), userEvent: 'indent' });
+      return;
+    }
+    const before = view.state.doc;
+    try {
+      const config = await findConfig(
+        path,
+        async (folders) => (await projectsApi.folders(projectId, folders)).map((folder) => ({ path: folder.path, names: folder.entries?.map(({ name }) => name) ?? [] })),
+        (file) => readText(projectId, file),
+      );
+      const text = await formatText(path, before.toString(), config, selection ? { from, to } : undefined);
+      // What was typed meanwhile is not lost.
+      if (view.state.doc.eq(before)) documents.setText(id, text);
+    } catch (error) {
+      await alertDialog(`The file could not be formatted. It may have an error in it.\n\n${errorMessage(error, '').split('\n').slice(0, 12).join('\n')}`);
+    }
+    view.focus();
+  };
+
+  // --- Running ------------------------------------------------------------------
+
+  const run = async (configuration: RunConfiguration) => {
+    runs.select(configuration.id);
+    for (const tab of dirtyTabs.filter((item) => item.projectId === configuration.projectId)) if (!(await save(tab))) return;
+    try {
+      const { terminalId } = await runsApi.start(configuration.id);
+      shell.showTerminal?.(terminalId);
+    } catch (error) {
+      fail(error, 'It could not be run.');
+    }
+    await runs.refresh();
+  };
+  const stopRun = async (configuration: RunConfiguration) => {
+    await runsApi.stop(configuration.id).catch((error: unknown) => fail(error, 'It could not be stopped.'));
+    await runs.refresh();
+  };
+  const showRun = ({ id }: RunConfiguration) => {
+    const terminal = runs.runOf(id)?.terminalId;
+    if (terminal) shell.showTerminal?.(terminal);
+  };
+
+  /** Runs the program that starts in a file, with its configuration or a new one. */
+  const runFile = async ({ projectId, path }: TreeItem, line: number | null) => {
+    try {
+      for (const tab of dirtyTabs.filter((item) => item.projectId === projectId)) if (!(await save(tab))) return;
+      const type = runs.types.find(({ extensions }) => extensions.some((extension) => path.toLowerCase().endsWith(extension)));
+      if (!type) return;
+      const targets = await runsApi.targets(projectId, type.id, path);
+      const target = (line !== null && targets.find((item) => item.line === line)) || targets[0];
+      if (!target) {
+        await alertDialog(`There is nothing in "${nameOf(path)}" that can be run.`);
+        return;
+      }
+      const field = targetField(type);
+      const own = (await runs.reload()).filter((item) => item.projectId === projectId);
+      const known = own.filter((item) => item.type === type.id && item.settings[field] === target.value);
+      const configuration = known.find(({ id }) => id === runs.selected?.id) ?? known[0] ?? (await runsApi.create(newConfiguration(projectId, type, freeName(shortTarget(target.value), own), target.value)));
+      await runs.reload();
+      await run(configuration);
+    } catch (error) {
+      fail(error, 'It could not be run.');
+    }
+  };
+  const runnable = (path: string) => canRun && startsPrograms(path);
+
+  const runLine = useRef<(id: string, line: number) => void>(() => undefined);
+  useEffect(() => {
+    runLine.current = (id, line) => {
+      const tab = tabsRef.current.filter(isFileTab).find((item) => item.id === id);
+      if (tab) void runFile(tab, line);
+    };
+  });
+  useEffect(() => documents.setRunListener(canRun ? (id, line) => runLine.current(id, line) : null), [canRun]);
 
   const closeTabs = async (tabs: ProjectFileTab[]) => {
     for (const tab of tabs) {
@@ -263,7 +362,7 @@ export function useProjectsWorkbench(shell: ShellApi<ProjectFileTab>): ModuleWor
     ];
     if (path) {
       return [
-        ...(folder ? [] : [{ label: 'Open', onSelect: () => openFile(item) }, { separator: true } as const]),
+        ...(folder ? [] : [{ label: 'Open', onSelect: () => openFile(item) }, ...(runnable(path) ? [{ label: `Run "${nameOf(path)}"`, onSelect: () => void runFile(item, null) }] : []), { separator: true } as const]),
         ...create,
         ...placeEntries(project, path, folder),
         { separator: true },
@@ -274,11 +373,36 @@ export function useProjectsWorkbench(shell: ShellApi<ProjectFileTab>): ModuleWor
     return [
       ...create,
       ...(missing ? [] : [...placeEntries(project, '', true), { separator: true } as const]),
+      ...(canRun && !missing ? [{ label: 'Run Configurations…', onSelect: () => setEditingRuns({ id: runs.configurations.find((item) => item.projectId === project.id)?.id ?? null }) }] : []),
       { label: 'Collapse Folders', onSelect: () => catalog.collapseAll(project.id) },
       { separator: true },
       { label: 'Rename…', shortcut: 'F2', onSelect: () => setEdit({ ...item, mode: 'rename' }) },
       groups.moveEntry(project),
       { label: 'Remove from List…', onSelect: () => void removeProject(project) },
+    ];
+  };
+
+  /** The menu of the text in the editor. */
+  const editorMenu = (tab: ProjectFileTab, view: EditorView, compare: () => void): MenuEntry[] => {
+    const project = projectOf(tab.projectId);
+    const line = view.state.doc.lineAt(view.state.selection.main.head).number;
+    const dirty = isDirty(tab);
+    return [
+      ...(runnable(tab.path) ? [{ label: `Run "${nameOf(tab.path)}"`, onSelect: () => void runFile(tab, null) }, { separator: true } as const] : []),
+      ...textMenu(view, { document: () => void format(tab), selection: () => void format(tab, true), shortcut: shell.key('formatSql') }),
+      { separator: true },
+      {
+        label: 'File',
+        onSelect: () => undefined,
+        submenu: [
+          { label: 'Save', shortcut: shell.key('saveQuery'), disabled: !dirty, onSelect: () => void save(tab) },
+          { label: 'Compare with Saved…', disabled: !dirty, onSelect: compare },
+          { separator: true },
+          { label: 'Show in the Tree', onSelect: () => locate(tab) },
+          ...(project ? placeEntries(project, tab.path, false) : []),
+          { label: 'Copy Path with Line', onSelect: () => copy(`${tab.path}:${line}`) },
+        ],
+      },
     ];
   };
 
@@ -311,7 +435,7 @@ export function useProjectsWorkbench(shell: ShellApi<ProjectFileTab>): ModuleWor
         markers: isDirty(tab) ? <span title="Not saved" className="size-1.5 shrink-0 rounded-full bg-amber-400" /> : undefined,
       };
     },
-    renderTab: (tab) => <FilePane tab={tab} projectName={projectOf(tab.projectId)?.name ?? 'Project'} visible={shell.visibleTabIds.has(tab.id)} onSave={(overwrite) => void save(tab, overwrite)} onLocate={() => locate(tab)} />,
+    renderTab: (tab) => <FilePane tab={tab} projectName={projectOf(tab.projectId)?.name ?? 'Project'} visible={shell.visibleTabIds.has(tab.id)} onSave={(overwrite) => void save(tab, overwrite)} onLocate={() => locate(tab)} menuOf={(view, compare) => editorMenu(tab, view, compare)} />,
     tabMenu: (tab) => {
       const project = projectOf(tab.projectId);
       return [
@@ -352,6 +476,15 @@ export function useProjectsWorkbench(shell: ShellApi<ProjectFileTab>): ModuleWor
         { separator: true },
         { label: 'Save File', shortcut: shell.key('saveQuery'), disabled: !activeTab || (!isDirty(activeTab) && summary[activeTab.id]?.disk !== 'deleted'), onSelect: () => void (activeTab && save(activeTab)) },
         { label: 'Save All Files', disabled: dirtyTabs.length === 0, onSelect: () => void saveAll() },
+        { label: 'Format File', shortcut: shell.key('formatSql'), global: true, disabled: !activeTab || summary[activeTab.id] === undefined, onSelect: () => void (activeTab && format(activeTab)) },
+        ...(canRun
+          ? [
+              { separator: true } as const,
+              { label: 'Run Program', shortcut: shell.key('runProgram'), global: true, disabled: !runs.selected, onSelect: () => void (runs.selected && run(runs.selected)) },
+              { label: 'Stop Program', shortcut: shell.key('stopProgram'), global: true, disabled: !runs.selected || (runs.runOf(runs.selected.id)?.state ?? 'ended') === 'ended', onSelect: () => void (runs.selected && stopRun(runs.selected)) },
+              { label: 'Edit Run Configurations…', disabled: !projects?.length, onSelect: () => setEditingRuns({ id: null }) },
+            ]
+          : []),
       ],
       viewTools: [{ label: 'Word Wrap in Files', checked: wrap, onSelect: () => setWrap((on) => !on) }],
     },
@@ -360,6 +493,7 @@ export function useProjectsWorkbench(shell: ShellApi<ProjectFileTab>): ModuleWor
       icon: <FileCode2 size={19} />,
       content: (
         <ProjectsPanel
+          runBar={canRun && projects && projects.length > 0 ? <RunBar runs={runs} projects={projects} runKey={shell.key('runProgram')} stopKey={shell.key('stopProgram')} onRun={(item) => void run(item)} onStop={(item) => void stopRun(item)} onShow={showRun} onEdit={() => setEditingRuns({ id: null })} /> : null}
           catalog={catalog}
           groups={groups}
           active={activeTab}
@@ -380,7 +514,21 @@ export function useProjectsWorkbench(shell: ShellApi<ProjectFileTab>): ModuleWor
         />
       ),
     },
-    overlays: groups.dialog,
+    overlays: (
+      <>
+        {groups.dialog}
+        {editingRuns && projects && (
+          <RunDialog
+            runs={runs}
+            projects={projects}
+            initialId={editingRuns.id ?? runs.selected?.id ?? null}
+            projectId={activeTab?.projectId ?? runs.selected?.projectId ?? projects[0]?.id ?? ''}
+            onRun={(item) => void run(item)}
+            onClose={() => setEditingRuns(null)}
+          />
+        )}
+      </>
+    ),
     searchPlaceholder: 'Go to file',
     renderQuickOpen: (_state, _commands, close) => (
       <FileQuickOpen

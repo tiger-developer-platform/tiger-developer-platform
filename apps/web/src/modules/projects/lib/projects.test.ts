@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { CASES } from './changeCase.ts';
 import { findIndent, fromBase64, readFile, toBase64, writeFile } from './encoding.ts';
 import { parseFileQuery, searchFiles } from './fileSearch.ts';
+import { canFormat, findConfig, formatText, readConfig } from './format.ts';
 import { imageType, languageOf } from './languages.ts';
 import { foldersTo, fullPath, isWithin, movedPath } from './paths.ts';
+import { startsProgram } from './runLines.ts';
+import { freeName, pastedVariables, shortTarget } from './runs.ts';
 
 const bytesOf = (...bytes: number[]) => Uint8Array.from(bytes);
 
@@ -80,4 +84,51 @@ test('files are found by name first, then by folder', () => {
   assert.deepEqual(parseFileQuery('main.ts:20'), { text: 'main.ts', line: 20 });
   assert.deepEqual(parseFileQuery('main.ts:'), { text: 'main.ts', line: null });
   assert.deepEqual(parseFileQuery('src\\a b'), { text: 'src/ab', line: null });
+});
+
+test('files are formatted with the indentation they have', async () => {
+  assert.equal(await formatText('a.ts', 'function f( ){\n    return {a:1}\n}', {}), 'function f() {\n    return { a: 1 };\n}\n');
+  assert.equal(await formatText('a.ts', 'const a = "x"', { singleQuote: true, semi: false }), "const a = 'x'\n");
+  assert.equal(await formatText('a.json', '{"a":[1,2]}', {}), '{ "a": [1, 2] }\n');
+  assert.equal(await formatText('a.yml', 'a:   1', {}), 'a: 1\n');
+  assert.equal(await formatText('a.scss', 'a{b{color:red}}', {}), 'a {\n  b {\n    color: red;\n  }\n}\n');
+  assert.equal(await formatText('a.sql', 'select 1', {}), 'SELECT\n  1\n');
+  assert.equal(await formatText('A.java', 'class A{public static void main(String[] a){System.out.println("ğ");}}', {}), 'class A {\n\n    public static void main(String[] a) {\n        System.out.println("ğ");\n    }\n}\n');
+  await assert.rejects(formatText('a.ts', 'function (', {}));
+  assert.deepEqual([canFormat('pom.xml'), canFormat('x/App.java'), canFormat('.prettierrc')], [false, true, true]);
+});
+
+test('only a part is formatted when it is selected', async () => {
+  assert.equal(await formatText('a.ts', 'let a  =  1;\nlet b  =  2;\n', {}, { from: 13, to: 25 }), 'let a  =  1;\nlet b = 2;\n');
+});
+
+test('the options of Prettier are those of the nearest file', async () => {
+  const files: Record<string, string> = { 'package.json': '{"prettier":{"semi":false,"plugins":["x"]}}', 'web/package.json': '{}', 'web/src/.prettierrc': '# ours\ntabWidth: 4\nsingleQuote: true # yes\nplugins:\n  - x\n' };
+  const names = (folder: string) => Object.keys(files).filter((file) => file.slice(0, Math.max(0, file.lastIndexOf('/'))) === folder).map((file) => file.slice(file.lastIndexOf('/') + 1));
+  const find = (path: string) => findConfig(path, (folders) => Promise.resolve(folders.map((folder) => ({ path: folder, names: names(folder) }))), (path) => Promise.resolve(files[path]));
+  assert.deepEqual(await find('web/src/a/b.ts'), { tabWidth: 4, singleQuote: true });
+  assert.deepEqual(await find('web/b.ts'), { semi: false });
+  assert.deepEqual(readConfig('.prettierrc', '{"printWidth": 90}'), { printWidth: 90 });
+});
+
+test('names are changed between the styles of code', () => {
+  const change = (label: string, text: string) => CASES.find(([name]) => name === label)![1](text);
+  assert.deepEqual(CASES.map(([, to]) => to('parseHTMLFile id')), ['PARSEHTMLFILE ID', 'parsehtmlfile id', 'parseHtmlFileId', 'ParseHtmlFileId', 'parse_html_file_id', 'PARSE_HTML_FILE_ID', 'parse-html-file-id']);
+  assert.equal(change('camelCase', 'USER_NAME'), 'userName');
+});
+
+test('the lines that start a program are found', () => {
+  assert.ok(startsProgram('A.java', '  public static void main(String[] args) {'));
+  assert.ok(startsProgram('A.java', 'static public void main(final String... a)'));
+  assert.ok(!startsProgram('A.java', '  private static void main(String[] args) {'));
+  assert.ok(!startsProgram('A.java', '  void mainly() {'));
+  assert.ok(!startsProgram('a.ts', 'public static void main(String[] args) {'));
+});
+
+test('run configurations get names and variables', () => {
+  assert.deepEqual(['com.example.Outer$Main', 'App'].map(shortTarget), ['Main', 'App']);
+  assert.equal(freeName('App', [{ name: 'App' }, { name: 'App (2)' }] as never), 'App (3)');
+  assert.deepEqual(pastedVariables('# x\nA=1\nexport B="two words"\n'), [{ name: 'A', value: '1' }, { name: 'B', value: 'two words' }]);
+  assert.deepEqual(pastedVariables('A=1;B=x;y;C='), [{ name: 'A', value: '1' }, { name: 'B', value: 'x;y' }, { name: 'C', value: '' }]);
+  assert.equal(pastedVariables('just text'), null);
 });

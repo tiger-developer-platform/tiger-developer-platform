@@ -133,8 +133,8 @@ describe('output that is kept', () => {
     events = [];
     ready = true;
   });
-  afterEach(() => {
-    service.onModuleDestroy();
+  afterEach(async () => {
+    await service.onModuleDestroy();
     rmSync(folder, { recursive: true, force: true });
     if (token === undefined) delete process.env[SESSION_TOKEN_ENV];
     else process.env[SESSION_TOKEN_ENV] = token;
@@ -186,7 +186,8 @@ describe('output that is kept', () => {
     await until(() => shown(id).includes('> '));
     ready = false;
     service.write(id, 'yes\r');
-    await until(() => shown(id).includes('y\r\ny'));
+    // The program may have to wait before its first line.
+    await until(() => shown(id).includes('yes'));
     // It stops as soon as what was on its way has come, which takes longer on a busy computer.
     let size = -1;
     while (shown(id).length !== size) {

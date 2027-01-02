@@ -3,9 +3,9 @@ import { execFile } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
-import { removeFolder } from '../software.service';
+import { removeFolder } from '../../../core/software/software-store';
 import type { ReadText, ServerArtifact, ServerContext, ServerRecipe } from '../server-recipe';
-import { compareVersions, newestFirst } from '../versions';
+import { compareVersions, newestFirst } from '../../../core/software/versions';
 
 /** PostgreSQL itself publishes only its source code and installers; these are built from that source. */
 const PROJECT = 'theseus-rs/postgresql-binaries';

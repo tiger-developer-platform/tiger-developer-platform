@@ -98,6 +98,13 @@ export class ProjectsService {
     return Promise.all(files.map(async ({ projectId, path: name }) => ({ projectId, path: name, stamp: (await roots.get(projectId)?.stamp(name)) ?? null })));
   }
 
+  /** The folder of a project, which has to be there. */
+  async folderOf(id: string): Promise<string> {
+    const { path: root } = this.row(id);
+    if (!(await isFolder(root))) throw new NotFoundException(`The folder ${root} was not found.`);
+    return root;
+  }
+
   private open(id: string): ProjectFiles {
     return new ProjectFiles(this.row(id).path);
   }
